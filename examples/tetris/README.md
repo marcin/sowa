@@ -1,8 +1,8 @@
 # Przykładowy projekt: tetris
 
-Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, Linuksie, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą. Słychać lądowanie klocka, usuwane wiersze i koniec gry.
+Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, Linuksie, w przeglądarce, na iPhonie i na Androidzie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą. Słychać lądowanie klocka, usuwane wiersze i koniec gry.
 
-![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek, a pod planszą pięć przycisków](screenshot.png)
+![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek, a pod planszą pięć przycisków](assets/screenshot.png)
 
 Przykład pokazuje:
 
@@ -46,6 +46,16 @@ compiler/target/release/sowa build --target ios-simulator examples/tetris
 xcrun simctl install booted examples/tetris/.sowa/ios/tetris.app
 xcrun simctl launch booted app.sowa.tetris
 ```
+
+Na Androidzie (macOS na Apple Silicon z Javą i Android SDK, bez rustc). Gdy emulator jest włączony albo telefon podłączony:
+
+```sh
+compiler/target/release/sowa build --target android examples/tetris
+adb install -r examples/tetris/.sowa/android/tetris.apk
+adb shell am start -n app.sowa.tetris/android.app.NativeActivity
+```
+
+Ikona aplikacji to [assets/icon.png](assets/icon.png).
 
 Sprawdzenie:
 

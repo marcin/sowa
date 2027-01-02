@@ -1343,6 +1343,7 @@ fn res_desc(v: &Value) -> String {
                 "cors" if s == "*" => tr("access from any site in a browser", "dostęp z każdej strony w przeglądarce").into(),
                 "cors" => t!("access from site {}", "dostęp ze strony {}", s),
                 "processes" if ty == "Server" => t!("processes: {}", "procesy: {}", s),
+                "max_body_mb" if ty == "Server" => t!("request body up to {} MB", "treść żądania do {} MB", s),
                 "log" if s == "false" => tr("no log of requests", "bez logu zapytań").into(),
                 "log" => continue,
                 "ca" => t!("trusted certificate from {}", "zaufany certyfikat z {}", s),

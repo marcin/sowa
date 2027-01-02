@@ -849,7 +849,9 @@ impl<'a> Ck<'a> {
                         ("processes", _) => tr("must be a whole number from 1 to 256", "musi być liczbą całkowitą od 1 do 256").into(),
                         ("log", Value::Bool(_)) => continue,
                         ("log", _) => tr("must be true or false", "musi być true albo false").into(),
-                        _ => tr("is not a field of Server (the fields are listen, cors, static, processes, log and only)", "nie jest polem Server (są listen, cors, static, processes, log i only)").into(),
+                        ("max_body_mb", Value::Int(1..=1024)) => continue,
+                        ("max_body_mb", _) => tr("must be a whole number from 1 to 1024", "musi być liczbą całkowitą od 1 do 1024").into(),
+                        _ => tr("is not a field of Server (the fields are listen, cors, static, processes, log, max_body_mb and only)", "nie jest polem Server (są listen, cors, static, processes, log, max_body_mb i only)").into(),
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
@@ -1985,7 +1987,7 @@ impl<'a> Ck<'a> {
                         let el = arg(0, sc).and_then(|t| self.elem(&t))?;
                         self.base(&el, 0).filter(|k| is_num(k)).map(|k| named(&k))
                     }
-                    "bytes" | "to_bytes" | "slice" => n("Bytes"),
+                    "bytes" | "to_bytes" | "slice" | "sha256" => n("Bytes"),
                     "empty_map" => n("Map"),
                     "drop_key" => arg(0, sc),
                     "has_key" => n("Bool"),
@@ -2822,7 +2824,7 @@ impl<'a> Ck<'a> {
             "sqrt" => &[&["Int", "Float"]],
             "get" | "put" | "drop_key" | "has_key" | "keys" | "values" => &[&["Map"]],
             "group_by" | "sort_by" | "bytes" | "sum" | "distinct" => &[&["List"]],
-            "to_text" | "to_hex" => &[&["Bytes"]],
+            "to_text" | "to_hex" | "sha256" => &[&["Bytes"]],
             "slice" => &[&["Bytes"], &["Int"], &["Int"]],
             "len" => &[&["String", "List", "Map", "Bytes"]],
             "at" | "replace_at" => &[&["List", "Bytes"], &["Int"]],

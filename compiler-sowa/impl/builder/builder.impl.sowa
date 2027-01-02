@@ -49,7 +49,7 @@ fn helper_names() -> List<String>
     "b_sort_by_ b_group_by_ b_len_ b_at_ b_replace_at_ b_join_ b_split_ b_chars_ b_char_ b_trim_ b_lower_ b_upper_",
     "b_remove_ b_drop_prefix_ b_pad_left_ b_starts_with_ b_contains_ b_matches_ b_only_digits_",
     "b_nip_checksum_ok_ b_valid_email_ b_put_ b_drop_key_ b_keys_ b_values_ b_bytes_ b_to_bytes_",
-    "b_to_text_ b_to_hex_ b_slice_ b_bit_and_ b_bit_or_ b_bit_xor_ b_shift_left_ b_shift_right_ b_empty_map_",
+    "b_to_text_ b_to_hex_ b_slice_ b_sha256_ b_bit_and_ b_bit_or_ b_bit_xor_ b_shift_left_ b_shift_right_ b_empty_map_",
     "b_password_hash_ b_password_matches_",
   ], " "), " ")
 

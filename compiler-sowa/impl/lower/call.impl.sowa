@@ -857,7 +857,7 @@ fn builtin_kind(name: String, vs: List<lower.state.Val>) -> lower.state.Kind
     return lower.state.KBool
   if contains(["segments", "split", "chars"], name)
     return lower.state.KList(item: lower.state.KText)
-  if contains(["bytes", "to_bytes", "slice"], name)
+  if contains(["bytes", "to_bytes", "slice", "sha256"], name)
     return lower.state.KBytes
   if name == "distinct" && len(vs) > 0 && lower.lower_kinds.is_list(at(vs, 0).kind)
     return at(vs, 0).kind

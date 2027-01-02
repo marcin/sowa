@@ -32,7 +32,11 @@ pub enum Public {
 }
 
 const HTTP_MAX_HEAD: usize = 16 << 10;
-const HTTP_MAX_BODY: usize = 1 << 20;
+// Najdłuższa treść żądania w bajtach (`max_body_mb` w sowa.toml).
+pub static MAX_BODY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1 << 20);
+fn http_max_body() -> usize {
+    MAX_BODY.load(std::sync::atomic::Ordering::Relaxed)
+}
 // Opis kawałka treści: liczba bajtów i dopiski po średniku.
 const HTTP_MAX_CHUNK_LINE: usize = 256;
 // Bez postępu w zaczętym żądaniu albo w wysyłaniu odpowiedzi.
@@ -313,7 +317,7 @@ fn http_parse<'a>(b: &'a [u8], raw: bool, had: &mut Chunks) -> Got<'a> {
         }
     } else {
         let len = len.unwrap_or(0);
-        if len > HTTP_MAX_BODY {
+        if len > http_max_body() {
             return Got::Bad(413);
         }
         let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
@@ -332,6 +336,7 @@ fn http_parse<'a>(b: &'a [u8], raw: bool, had: &mut Chunks) -> Got<'a> {
 // (szesnastkowo), te bajty i CRLF, a ostatni ma zero bajtów. Dopisków po średniku i nagłówków po treści program nie
 // dostaje, ale muszą być poprawne.
 fn http_chunks<'a>(b: &'a [u8], start: usize, had: &mut Chunks) -> Result<(std::borrow::Cow<'a, [u8]>, usize), Got<'a>> {
+    let most = http_max_body();
     let mut x = if had.at > start { *had } else { Chunks { at: start, len: 0 } };
     let mut at = loop {
         *had = x;
@@ -342,7 +347,7 @@ fn http_chunks<'a>(b: &'a [u8], start: usize, had: &mut Chunks) -> Result<(std::
         x.len += n;
         x.at = from + n + 2;
         // Opisy kawałków też zajmują pamięć, a mogą być dużo dłuższe niż sama treść.
-        if x.len > HTTP_MAX_BODY || x.at - start - x.len > HTTP_MAX_BODY {
+        if x.len > most || x.at - start - x.len > most {
             return Err(Got::Bad(413));
         }
         match b.get(from + n..x.at) {
@@ -389,7 +394,8 @@ fn http_chunk<'a>(b: &[u8], at: usize) -> Result<Option<(usize, usize)>, Got<'a>
         return Err(Got::Bad(400));
     }
     // Liczba, która nie mieści się w limicie, i tak skończy się błędem, więc dokładna nie jest potrzebna.
-    let n = l[..digits].iter().fold(0usize, |n, &d| (n * 16 + (d as char).to_digit(16).unwrap_or(0) as usize).min(HTTP_MAX_BODY + 1));
+    let most = http_max_body() + 1;
+    let n = l[..digits].iter().fold(0usize, |n, &d| (n * 16 + (d as char).to_digit(16).unwrap_or(0) as usize).min(most));
     Ok(Some((n, at + l.len() + 2)))
 }
 

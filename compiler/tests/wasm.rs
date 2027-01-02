@@ -180,6 +180,8 @@ fn okno_dzwiek_i_pliki_na_stronie() {
       terminal.write("dotyk " + to_string(point) + "\n")
     for point in window.fingers()
       terminal.write("palec " + to_string(point) + "\n")
+  size = window.size()
+  terminal.write("rozmiar " + to_string(size.width) + "x" + to_string(size.height) + "\n")
 
 fn saved(result: FileSaved | FileError) -> String
   match result
@@ -212,7 +214,7 @@ fn saved(result: FileSaved | FileError) -> String
                 a+ż|left+a+ż\n\
                 |a+ż\n\
                 space|a+ż\n\
-                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\n\
+                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 100x50\n\
                 kod 0\n\
                 dźwięk 46305 0,0.5,-1\n\
                 dźwięk 46308 0.999969482421875\n\
@@ -223,7 +225,7 @@ fn saved(result: FileSaved | FileError) -> String
                 dźwięk zamknięty\n\
                 obrazy 8, klatki 12, tytuł Próba, zatrzymane klawisze 5\n";
     let files = r#"[["inne/plik","x"],["dane/a/zapis","\u0000ÿÅ"],["dane/b","Å¼Ã³"]]"#;
-    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("75px", "99px")));
+    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("75px", "99px").replace("100x50", "100x100")));
     // Program dostaje tylko to, co da mu strona.
     for (given, want) in [
         (&["sound", "files"][..], "Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)"),

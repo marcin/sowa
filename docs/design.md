@@ -383,7 +383,7 @@ Reguły:
 
 ### Bajty i bity: `Bytes`
 
-`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
+`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy. `sha256(b)` to skrót SHA-256, zawsze 32 bajty. Do haseł się nie nadaje, bo liczy się za szybko: do nich są [`password_hash` i `password_matches`](#hasła).
 
 `File(name: "faktura.pdf", content: b)` to bajty z nazwą pliku. Ten wbudowany typ przyjmuje [odpowiedź serwera](#plik-w-odpowiedzi).
 
@@ -543,7 +543,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 | `write(path, bytes)` | `FileSaved \| FileError`; brakujące katalogi powstają same |
 
 - **`FileError` to `NoFile | FileRefused`.** `NoFile`: nie ma takiego pliku. `FileRefused`: każda inna przeszkoda, np. brak praw, katalog zamiast pliku albo ścieżka poza `dir`.
-- **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
+- **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego. Na iPhonie leży w danych aplikacji, na początku jest pusty i znika razem z aplikacją.
 - **`read_line` czeka na jeden wiersz.** Najpierw pokazuje się wszystko, co program wypisał. `read_line` nie odróżnia pustego wiersza od końca wejścia; gdy to ważne albo wierszy jest wiele, służy do tego pętla po `lines()`.
 - **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Gdy program w trakcie pętli zmieni ten plik, pętla i tak przejdzie po wierszach z chwili, w której się zaczęła. Każde inne użycie `lines` daje zwykłą listę.
 - **`chunks` czyta duży plik po kawałku.** Każdy kawałek to wiele całych wierszy, zwykle kilka MB, więc praca nad nim [dzieli się między rdzenie](compilation.md#pętle-na-wielu-rdzeniach). Kawałki złożone razem to dokładnie cała treść. Pętla po `chunks` tak jak po `lines` nie wczytuje całości, a `return` kończy czytanie. Tekst z kawałka daje `to_text(chunk)`, a zły UTF-8 to wtedy `NotText`, a nie błąd programu:
@@ -564,7 +564,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 
 #### Okno
 
-`Window` to jedno okno z obrazem i klawiatura. Biała kropka, którą strzałka przesuwa w prawo:
+`Window` to jedno okno z obrazem, klawiatura i dotyk. Biała kropka, którą strzałka przesuwa w prawo:
 
 ```
 fn main(window: Window)
@@ -587,15 +587,20 @@ fn picture(x: Int) -> List<Int>
 | `show(pixels, width)` | pokazuje obraz; `pixels` to `List<Int>`, kolory punktów wiersz po wierszu od góry |
 | `pressed()` | `List<String>`: klawisze naciśnięte od ostatniego pytania; przytrzymany klawisz jest tu raz |
 | `held()` | `List<String>`: klawisze, które są teraz trzymane |
+| `touched()` | `List<Int>`: punkty obrazu dotknięte od ostatniego pytania |
+| `fingers()` | `List<Int>`: punkty obrazu, na których palce są teraz |
+| `size()` | `WindowSize` z polami `width` i `height`: największy obraz, który pokaże się bez zmniejszania |
 | `set_title(text)` | zmienia tytuł okna, na początku `Sowa` |
 
 - **Kolor to liczba:** `czerwony * 65536 + zielony * 256 + niebieski`, każda składowa od 0 do 255. Wysokość obrazu wynika z długości listy. Niepełny wiersz i kolor spoza zakresu to błąd programu.
-- **Okno otwiera pierwszy `show`.** Wcześniej `is_open` też daje prawdę, więc wystarcza jedna pętla. Bez ekranu, np. na serwerze, dopiero to pierwsze `show` jest błędem, więc program, który okna nie otwiera, działa wszędzie. Mały obraz jest powiększany całkowitą liczbę razy, bez rozmywania.
+- **Okno otwiera pierwszy `show`.** Wcześniej `is_open` też daje prawdę, więc wystarcza jedna pętla. Bez ekranu, np. na serwerze, dopiero to pierwsze `show` jest błędem, więc program, który okna nie otwiera, działa wszędzie. Mały obraz jest powiększany bez rozmywania: na komputerze całkowitą liczbę razy, a na telefonie aż wypełni całą szerokość albo wysokość.
 - **`show` trzyma stałe tempo: najwyżej 60 obrazów na sekundę.** Czeka tyle, ile trzeba, więc program nie potrzebuje zegara, żeby gra szła równo. Gdy obliczenia trwają dłużej, obrazów jest mniej, a zaległych nikt nie nadrabia.
-- **Klawisze zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy ani zamknięcia okna.
+- **Klawisze i dotyk zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy, palców ani zamknięcia okna.
+- **Dotknięty punkt to numer na liście `pixels`** z ostatniego `show`: kolumna to `point % width`, a wiersz `point / width`. Mysz z wciśniętym przyciskiem jest jednym palcem. Dotknięcie obok obrazu się nie liczy.
+- **`size()` mówi, ile jest miejsca**, zwykle więcej, niż obraz potrzebuje. Gra na cały ekran z pikselami powiększonymi 4 razy robi obraz o szerokości `window.size().width / 4`. Na telefonie to część ekranu bez wycięcia, a na iPhonie także bez paska na dole, na macOS i Linuksie przed pierwszym `show` 4/5 ekranu, a potem wnętrze okna, na stronie karta przeglądarki. Rozmiar może się zmienić, np. po obróceniu telefonu. W testach to zawsze 1280 na 720.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
-- **Działa na macOS, na Linuksie (X11, a na Waylandzie przez XWayland) i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
+- **Działa na macOS, na Linuksie (X11, a na Waylandzie przez XWayland), w przeglądarce** (`sowa build --target wasm`), **na iPhonie** (`sowa build --target ios`, [szczegóły](rationale-2027.md#sowa-na-iphonie-i-dotyk-2027-01-02)) **i na Androidzie** (`sowa build --target android`, [szczegóły](rationale-2027.md#sowa-na-androidzie-2027-01-02)). Na innym systemie pierwsze użycie okna to błąd programu.
 
 Całe programy z oknem to [examples/tetris](../examples/tetris/) i [doom](https://github.com/sowalang/doom).
 
@@ -628,7 +633,7 @@ fn beep() -> List<Int>
 - **`play` nie czeka na koniec dźwięku.** Następny `play` gra po poprzednim, a nie razem z nim.
 - **Koniec programu ucisza dźwięk.**
 - **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
-- **Działa na macOS, na Linuksie (ALSA, także przez PipeWire i PulseAudio) i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
+- **Działa na macOS, na Linuksie (ALSA, także przez PipeWire i PulseAudio), na telefonie i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
 
 Dźwięk liczony próbka po próbce jest w [tasman](https://github.com/sowalang/tasman1).
 
@@ -749,17 +754,18 @@ fn handle(req: Request, db: Db) -> Response
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody. Log wyłącza [`log = false`](#kilka-procesów-serwera).
 
-W `sowa.toml` serwer ma pięć pól, wszystkie do wyboru. Trzy opisujemy tutaj, a `processes` i `log` [niżej](#kilka-procesów-serwera):
+W `sowa.toml` serwer ma sześć pól, wszystkie do wyboru. Cztery opisujemy tutaj, a `processes` i `log` [niżej](#kilka-procesów-serwera):
 
 ```toml
 [resources]
-web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public" }
+web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public", max_body_mb = 20 }
 ```
 
 - **`listen` to adres i port.** Bez tego pola serwer działa pod `127.0.0.1:7777`, czyli widać go tylko z tego komputera. Dostęp z sieci trzeba wpisać, np. `0.0.0.0:7777`. `sowa review` pokazuje adres także wtedy, gdy jest domyślny.
 - **`cors` wpuszcza strony spod innego adresu.** Bez tego pola obca strona nie odczyta odpowiedzi, a jej `POST`, `PUT`, `PATCH` i `DELETE` dostaną 403 i [nie dojdą do programu](#żądania-z-obcej-strony). Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
 - **`static` to katalog z plikami strony**: HTML, CSS, skrypty, obrazki. `GET /app.js` daje plik `app.js`, a `GET /` plik `index.html`. Plik ma pierwszeństwo przed programem. `sowa build` wkłada te pliki do programu.
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
+- **`max_body_mb` to największa treść żądania**, od 1 do 1024 MB (1 MB to 1024 × 1024 bajtów). Bez tego pola limit to 1 MB, a na dłuższą treść serwer odpowiada sam kodem 413. Cała treść jest w pamięci, zanim program ją zobaczy, więc 100 osób, które naraz przesyłają po 20 MB, to 2 GB. Podnieś limit tylko tyle, ile trzeba, a całą pamięć programu ogranicz przez [`max_memory_mb`](#limity-programu-program-w-sowatoml). `sowa review` pokazuje to pole.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
 
@@ -1140,6 +1146,8 @@ name = "hello"
 ```
 
 Inny katalog podaje się w `[project]`, np. `src = "spec"`.
+
+Obrazki projektu, np. zrzut ekranu do README, leżą w `assets/`. Nie trzeba ich nigdzie wpisywać. `assets/icon.png` to ikona aplikacji na telefon (`sowa build --target ios` i `--target android`): kwadratowy PNG bez przezroczystości, najlepiej 1024 na 1024.
 
 Plik w `src/` to specyfikacja modułu, bez ciał funkcji, i ma rozszerzenie `.sowa`. Plik w `impl/` ma tę samą nazwę i rozszerzenie `.impl.sowa`. Powtarza linię `fn`, a pod nią ma kod:
 

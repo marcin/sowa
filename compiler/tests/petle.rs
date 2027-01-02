@@ -909,3 +909,165 @@ fn kilka_elementow_dopisanych_naraz() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// `for`, które podmienia elementy innej listy, i przeskakiwanie bajtów. Lista ma od 0 do 20 elementów, bo `for`
+// idzie po osiem, a reszta osobno. Lista `zeros` jest potrzebna do końca, więc podmiana nie może jej zmienić.
+const PICKED: &str = r#"fn counted(places: List<Int>, zeros: Bytes) -> Bytes
+  var out = zeros
+  for place in places
+    out = replace_at(out, place, at(out, place) + 1)
+  return out
+
+fn summed(places: List<Int>, zeros: List<Int>) -> List<Int>
+  var out = zeros
+  var turn = 0
+  for place in places
+    if at(zeros, place) == 0
+      out = replace_at(out, place, at(out, place) + turn)
+    turn = turn + 1
+  return out
+
+fn until(places: List<Int>, zeros: List<Int>, last: Int) -> List<Int>
+  var out = zeros
+  for place in places
+    out = replace_at(out, place, 7)
+    if place == last
+      return out
+  return out
+
+fn grid(rows: List<List<Int>>, zeros: Bytes) -> Bytes
+  var out = zeros
+  for row in rows
+    for place in row
+      out = replace_at(out, place, at(out, place) + 1)
+  return out
+
+fn below(b: Bytes, x: Int, from: Int) -> Int
+  var i = from
+  while i < len(b) && at(b, i) < x
+    i = i + 1
+  return i
+
+fn at_most(b: Bytes, x: Int, from: Int) -> Int
+  var i = from
+  while i < len(b) && at(b, i) <= x
+    i = i + 1
+  return i
+
+fn above(b: Bytes, x: Int, from: Int) -> Int
+  var i = from
+  while i < len(b) && x < at(b, i)
+    i = i + 1
+  return i
+
+fn at_least(b: Bytes, x: Int, from: Int) -> Int
+  var i = from
+  while i < len(b) && x <= at(b, i)
+    i = i + 1
+  return i
+
+fn equal(b: Bytes, x: Int, from: Int) -> Int
+  var i = from
+  while i < len(b) && at(b, i) == x
+    i = i + 1
+  return i
+
+fn other(b: Bytes, from: Int) -> Int
+  var i = from
+  while i < len(b) && at(b, i) != 0
+    i = i + 1
+  return i
+
+fn skipped(b: Bytes, x: Int, from: Int) -> List<Int>
+  return [below(b, x, from), at_most(b, x, from), above(b, x, from), at_least(b, x, from), equal(b, x, from), other(b, from)]
+
+fn places(count: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < count
+    out = out + [i * 3 % 10]
+    i = i + 1
+  return out
+
+fn run_of(byte: Int, count: Int) -> Bytes
+  var out = bytes([])
+  var i = 0
+  while i < count
+    out = out + bytes([byte])
+    i = i + 1
+  return out
+
+fn main(terminal: Terminal)
+  none = bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  zeros = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  full = bytes([255, 255, 255, 255, 255, 255, 255, 255, 255, 255])
+  var count = 0
+  while count <= 20
+    terminal.write(to_string(counted(places(count), none)) + to_string(summed(places(count), zeros)) + to_string(until(places(count), zeros, 2)) + "\n")
+    count = count + 1
+  terminal.write(to_string(counted([], full)) + to_string(grid([places(3), [], places(17)], none)) + to_string(none) + to_string(zeros) + "\n")
+  for size in [0, 1, 7, 8, 9, 63, 64, 71, 72, 73, 136, 137, 200]
+    b = run_of(5, size) + bytes([0, 255]) + run_of(5, 3)
+    for x in [-9007199254740991, -1, 0, 5, 6, 255, 256, 9007199254740991]
+      terminal.write(to_string(skipped(b, x, 0) + skipped(b, x, size) + skipped(b, x, size + 1) + skipped(b, x, size + 9)) + "\n")
+LAST
+"#;
+
+#[test]
+fn podmiana_w_petli_for_i_przeskakiwanie_bajtow() {
+    let last = [
+        "",
+        "counted([1, 2, 3, 10, 4, 5, 6, 7, 8], none)", // zły numer w środku ósemki
+        "counted([1, 2, 3, 4, 5, 6, 7, 8, 9, -1], none)", // w reszcie
+        "counted([1, 2, 3, 4], full)",                 // bajt ponad 255
+        "counted([0], bytes([]))",
+        "summed([1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 10], zeros)",
+        "below(none, 5, -1)",
+        "other(none, -3)",
+    ];
+    std::thread::scope(|s| {
+        for (i, call) in last.iter().enumerate() {
+            s.spawn(move || {
+                let line = if call.is_empty() { String::new() } else { format!("  terminal.write(to_string({call}) + \"\\n\")") };
+                let code = one(&format!("podmiana-for{i}"), &PICKED.replace("LAST", &line));
+                assert!(code.contains("chunks_exact(8)"), "pętla for nie idzie po osiem");
+                assert_eq!(code.matches(" = skip_bytes(").count(), 6, "pętla po bajtach nie jest jednym wywołaniem");
+            });
+        }
+    });
+}
+
+// Zmienna ustawiana na początku każdego obrotu pętli wewnętrznej nie jest potrzebna w następnym, także gdy ta
+// pętla jest w innej. Lista ze słownika przechodzi więc do put bez kopiowania.
+const GROUPED: &str = r#"fn grouped(rows: List<List<String>>) -> Map<String, List<Int>>
+  var found = empty_map()
+  var number = 0
+  for row in rows
+    for word in row
+      numbers = get(found, word) as List<Int> or []
+      found = put(found, word, numbers + [number])
+    number = number + 1
+  return found
+
+// Tu lista z poprzedniego obrotu jest jeszcze potrzebna, więc musi zostać.
+fn before(rows: List<List<String>>) -> List<List<String>>
+  var out = []
+  var last = ["-"]
+  for row in rows
+    for word in row
+      next = last + [word]
+      out = out + [last]
+      if word != "b"
+        last = next
+  return out + [last]
+
+fn main(terminal: Terminal)
+  rows = [["a", "b"], [], ["b", "c", "a"], ["a"]]
+  terminal.write(to_string(grouped(rows)) + to_string(before(rows)) + to_string(rows) + "\n")
+"#;
+
+#[test]
+fn zagniezdzona_petla_nie_kopiuje_listy() {
+    let code = one("zagniezdzona", GROUPED);
+    assert!(code.contains("lpush(v_numbers, "), "{code}");
+}

@@ -1713,10 +1713,10 @@ impl<'a> Gen<'a> {
         (self.par, self.maps) = (false, false);
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec);
-        // Bez [program] kod programu jest taki jak bez limitów, a bez `processes` i `log` taki jak bez ustawień serwera.
+        // Bez [program] kod programu jest taki jak bez limitów, a bez `processes`, `log` i `max_body_mb` taki jak bez ustawień serwera.
         let setup = match crate::project::server_setup(&project.toml) {
-            [0, 0] => String::new(),
-            [n, quiet] => format!("    server_setup({}, {});\n", n, quiet == 1),
+            [0, 0, 0] => String::new(),
+            [n, quiet, body] => format!("    server_setup({}, {}, {});\n", n, quiet == 1, body),
         };
         let limits = match crate::project::program_limits(&project.toml, &mut vec![]) {
             [0, 0, 0] => String::new(),
@@ -2024,6 +2024,10 @@ impl<'a> Gen<'a> {
                 }
                 let split = self.par_loop(s, cx, out, ind);
                 let (it, irt) = self.ex(iter, cx);
+                if let Some(code) = if split { None } else { self.for_views(s, &it, &irt, cx, ind) } {
+                    out.push_str(&code);
+                    return;
+                }
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
@@ -2263,7 +2267,13 @@ impl<'a> Gen<'a> {
             return None;
         }
         let ExprKind::Ident(list) = &xs.value.kind else { return None };
-        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) || cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
+        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) {
+            return None;
+        }
+        if cx.get(list)?.0 == Rt::Bytes {
+            return self.skip_run(i, &xs.value, test, cx);
+        }
+        if cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
             return None;
         }
         let ik = cx.get(i).filter(|(t, k)| *t == Rt::Int && *k != REF)?.1;
@@ -3798,7 +3808,7 @@ impl<'a> Gen<'a> {
                 | "char" | "to_hex" | "password_hash" => Rt::Str,
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Rt::Bool,
-                "bytes" | "to_bytes" | "slice" => Rt::Bytes,
+                "bytes" | "to_bytes" | "slice" | "sha256" => Rt::Bytes,
                 "replace_at" => match first {
                     Some(t @ (Rt::Bytes | Rt::List(_))) => t,
                     t => t.unwrap_or(Rt::Dyn).of_unknown(),

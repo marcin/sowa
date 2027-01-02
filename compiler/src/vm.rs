@@ -2673,7 +2673,7 @@ impl<'a> Vm<'a> {
             "len" => Kt::Int,
             "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
-            "bytes" | "to_bytes" | "slice" => Kt::Bytes,
+            "bytes" | "to_bytes" | "slice" | "sha256" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             "replace_at" => match &ts[0] {
                 Kt::List(t) => Kt::list(join(t, &ts[2])),
@@ -2707,6 +2707,7 @@ impl<'a> Vm<'a> {
             "to_bytes" => Some(rt::b_to_bytes),
             "to_text" => Some(rt::b_to_text),
             "to_hex" => Some(rt::b_to_hex),
+            "sha256" => Some(rt::b_sha256),
             _ => None,
         };
         let two: Option<fn(V, V) -> R> = match name {
@@ -3435,8 +3436,8 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
         let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
         rt::program_limits(seconds, memory, request);
         // Kilka procesów ma tylko gotowy program (runtime/server.rs).
-        let [_, quiet] = crate::project::server_setup(&project.toml);
-        rt::server_setup(0, quiet == 1);
+        let [_, quiet, body] = crate::project::server_setup(&project.toml);
+        rt::server_setup(0, quiet == 1, body);
         rt::sent_headers(crate::check::header_types(project, env).iter().map(|n| vm.intern(n)).collect());
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })

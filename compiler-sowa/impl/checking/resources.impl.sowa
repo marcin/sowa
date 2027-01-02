@@ -240,9 +240,16 @@ fn server_problem(project: load.Project, part: String, f: load.toml.TomlField) -
       if f.value is load.toml.TomlBool
         return names.text.no_text()
       return Text(en: "must be true or false", pl: "musi być true albo false")
+    "max_body_mb" =>
+      match f.value
+        load.toml.TomlInt n =>
+          if n.value >= 1 && n.value <= 1024
+            return names.text.no_text()
+        _ => _ = f
+      return Text(en: "must be a whole number from 1 to 1024", pl: "musi być liczbą całkowitą od 1 do 1024")
     _ => return Text(
-      en: "is not a field of Server (the fields are listen, cors, static, processes, log and only)",
-      pl: "nie jest polem Server (są listen, cors, static, processes, log i only)",
+      en: "is not a field of Server (the fields are listen, cors, static, processes, log, max_body_mb and only)",
+      pl: "nie jest polem Server (są listen, cors, static, processes, log, max_body_mb i only)",
     )
 
 fn processes_problem(project: load.Project, part: String, value: load.toml.TomlValue) -> Text

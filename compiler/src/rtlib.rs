@@ -72,7 +72,24 @@ pub fn build(rustc: &Path, dir: &Path, kind: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::runtime::{Str, split_, utf8};
+    use crate::runtime::{Str, sha_blocks, sha_plain, split_, utf8};
+
+    // Na procesorze bez instrukcji SHA-256 liczy zwykły kod, a testy programów go wtedy nie sprawdzają.
+    #[test]
+    fn sha256_bez_instrukcji_procesora() {
+        let data: Vec<u8> = (0..64 * 9).map(|i| (i * 7 % 251) as u8).collect();
+        for n in 0..=9 {
+            let (mut a, mut b) = ([7u32; 8], [7u32; 8]);
+            sha_blocks(&mut a, &data[..64 * n]);
+            sha_plain(&mut b, &data[..64 * n]);
+            assert_eq!(a, b, "{n}");
+        }
+        let (mut s, mut abc) = ([0x6a09e667u32, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], [0; 64]);
+        abc[..4].copy_from_slice(b"abc\x80");
+        abc[63] = 24;
+        sha_plain(&mut s, &abc);
+        assert_eq!(s, [0xba7816bf, 0x8f01cfea, 0x414140de, 0x5dae2223, 0xb00361a3, 0x96177a9c, 0xb410ff61, 0xf20015ad]);
+    }
 
     // Kawałki poprawnych i zepsutych znaków w losowej kolejności: utf8 musi dać to samo co biblioteka Rusta.
     #[test]

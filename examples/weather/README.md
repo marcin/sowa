@@ -2,7 +2,7 @@
 
 Pogoda w terminalu dla podanego miejsca: teraz, na najbliższe 24 godziny i na siedem dni. Dane są z [Open-Meteo](https://open-meteo.com/), które nie wymaga klucza ani konta.
 
-![Pogoda w Krakowie: rysunek słońca za chmurą, 18°, wykres temperatury na 24 godziny i paski temperatur na siedem dni](screenshot.png)
+![Pogoda w Krakowie: rysunek słońca za chmurą, 18°, wykres temperatury na 24 godziny i paski temperatur na siedem dni](assets/screenshot.png)
 
 Przykład pokazuje:
 

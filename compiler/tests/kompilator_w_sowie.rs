@@ -333,6 +333,7 @@ mod bootstrap {
         // processes i log = false też idą do nagłówka, za limitami.
         ("procesy", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 4, log = false }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
         ("jeden-proces", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 1, log = true }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
+        ("limit-tresci", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", max_body_mb = 20 }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
         (
             "bez-logu-z-limitem",
             &[
@@ -407,12 +408,18 @@ mod bootstrap {
             ],
         ),
         ("pominiete", DROPPED),
+        ("sha256", SHA256),
     ];
     // Programy, które natywny.rs uruchamia.
     const DROPPED: &[(&str, &str)] = &[
         ("sowa.toml", include_str!("natywny/dropped_values/sowa.toml")),
         ("src/main.sowa", include_str!("natywny/dropped_values/src/main.sowa")),
         ("impl/main.impl.sowa", include_str!("natywny/dropped_values/impl/main.impl.sowa")),
+    ];
+    const SHA256: &[(&str, &str)] = &[
+        ("sowa.toml", include_str!("natywny/sha256/sowa.toml")),
+        ("src/main.sowa", include_str!("natywny/sha256/src/main.sowa")),
+        ("impl/main.impl.sowa", include_str!("natywny/sha256/impl/main.impl.sowa")),
     ];
     const MIN_MAX: &[(&str, &str)] = &[
         ("sowa.toml", include_str!("natywny/mniejsza_i_wieksza/sowa.toml")),
@@ -607,7 +614,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
         (
             "procesy-tekst",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = \"auto\", log = \"no\", proceses = 2 }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = \"auto\", log = \"no\", max_body_mb = 0, proceses = 2 }\n"),
                 ("src/main.sowa", "fn main(web: Server)\n"),
                 ("impl/main.impl.sowa", "fn main(web: Server)\n  return\n"),
             ],
@@ -634,6 +641,15 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nwindow = { type = \"Window\" }\nweb = { type = \"Server\", processes = 2 }\n"),
                 ("src/main.sowa", "fn main(window: Window, web: Server)\n"),
                 ("impl/main.impl.sowa", "fn main(window: Window, web: Server)\n  return\n"),
+            ],
+        ),
+        // Wynik window.size() to WindowSize z polami width i height, a ta nazwa jest zajęta.
+        (
+            "rozmiar-okna",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nwindow = { type = \"Window\" }\n"),
+                ("src/main.sowa", "type WindowSize\n  width: Int\n\nfn main(window: Window)\n"),
+                ("impl/main.impl.sowa", "fn main(window: Window)\n  size = window.size()\n  _a = size.width + size.height\n  _b = size.depth\n  _c = size.width + \"a\"\n  _d = window.size(1)\n"),
             ],
         ),
         ("lambda-zle", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::WRONG)]),
@@ -745,7 +761,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 (
                     "impl/main.impl.sowa",
                     "fn main(terminal: Terminal, rnd: Random)\n  a = password_hash(\"a\")\n  b = password_hash(1, rnd.token())\n  c = password_matches(\"a\", [b]) + 1\n  \
-                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d))\n",
+                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d) + to_hex(sha256(\"a\")) + sha256())\n",
                 ),
             ],
         ),

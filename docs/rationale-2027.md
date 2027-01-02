@@ -645,7 +645,7 @@ Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
 - **Wymaga uprawnienia.** `Server` z adresem w `sowa.toml` mówi człowiekowi, że program słucha w sieci. Biblioteka nie ma własnych uprawnień.
 - **Musi chronić każdy program.** Ustawień ciasteczek i odpowiedzi 403 dla obcej strony nie da się wyłączyć w nieczytanym `impl/`.
 - **Musi znać typy aplikacji.** `sowa check` zna pola `Request` i warianty `Response`, więc zła nazwa odpowiedzi to błąd kompilacji.
-- **Wolniejsza wersja w Sowie byłaby mniej bezpieczna**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01): kto wykradł bazę, zgaduje hasła szybkim programem, więc wolny skrót po naszej stronie oznacza słabszą ochronę przy tym samym czekaniu. Samo długie liczenie już nie wystarcza, bo przenosi je na inne rdzenie [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). Obrazki i PDF-y pisze się więc w Sowie, a gdy to za wolne, jako [biblioteki w Ruście](libraries.md#kod-w-ruście), które na razie nie mogą być z gita i liczą na miejscu.
+- **Wolniejsza wersja w Sowie byłaby mniej bezpieczna**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01): kto wykradł bazę, zgaduje hasła szybkim programem, więc wolny skrót po naszej stronie oznacza słabszą ochronę przy tym samym czekaniu. Samo długie liczenie już nie wystarcza, bo przenosi je na inne rdzenie [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). Obrazki i PDF-y pisze się więc w Sowie, a gdy to za wolne, jako [biblioteki w Ruście](libraries.md#kod-w-ruście), które na razie nie mogą być z gita i liczą na miejscu. Jedyny wyjątek to [`sha256`](#skrót-danych-sha256-2027-01-02).
 
 ### Odrzucone
 
@@ -1053,13 +1053,42 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 - **Osobny typ na chwilę w UTC.** Dziś kompilator nie wykryje porównania `clock.utc()` z `clock.now()`. Osobny typ by je wykrył, ale to jeszcze jedno pojęcie do poznania.
 
+## Skrót danych: `sha256` (2027-01-02)
+
+**Stan: zrobione.** Opis: [Bajty i bity](design.md#bajty-i-bity-bytes).
+
+### Problem
+
+SHA-256 liczyła biblioteka `crypto`, w samej Sowie ok. 120 MB/s. Serwer, który liczy skrót przesłanego pliku, spędzał na tym ok. 88% czasu i obsługiwał ok. 6 razy mniej zapytań niż program w Ruście (Axum).
+
+### Decyzja
+
+`sha256(b)` to funkcja w języku i liczy ją runtime. **To świadomy wyjątek od [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01)**, według której samo długie liczenie nie wystarcza. Powody:
+
+- **Runtime i tak ma SHA-256**, bo potrzebuje go `password_hash`. Dochodzi sama nazwa i użycie instrukcji procesora.
+- **Biblioteka tej szybkości nie osiągnie.** Procesory mają do SHA-256 osobne instrukcje, a Sowa do nich nie sięga. Z nimi program z `sowa build` liczy ok. 1,4 GB/s (Linux, x86-64), czyli ponad 10 razy szybciej.
+- **Algorytm jest jeden i się nie zmieni.** Wynik zależy tylko od bajtów, więc nie ma ustawień ani nowych wersji.
+
+Reszta kryptografii, także HMAC, SHA-384 i SHA-512, zostaje w `crypto`. Ta biblioteka traci własne `sha256` i używa wbudowanego, żeby nie było dwóch.
+
+Zalecenie dla haseł się nie zmienia: służy do nich `password_hash`, bo zwykły skrót da się zgadywać miliardami na sekundę.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| szybszy kod w bibliotece | dwie próby: jedna dała tyle samo, druga wychodziła poza zakres `Int` |
+| kod w Ruście w bibliotece z gita | kompilator go nie sprawdza, a dziś w ogóle na to [nie pozwala](libraries.md#kod-w-ruście) |
+| `sha256` także w `crypto` | dwie nazwy na to samo |
+| liczenie w osobnym wątku serwera, jak `password_hash` | 1 MB trwa poniżej 1 ms, a przekazanie pracy też kosztuje |
+
 ## Ile coś trwało: `clock.elapsed_ms()` (2027-01-02)
 
 **Stan: propozycja, zrobiona w obu kompilatorach.** Opis dla piszącego program: [Czas](design.md#czas).
 
 ### Problem
 
-Program nie mógł zmierzyć, ile trwało jego własne działanie. `DateTime` ma dokładność jednej sekundy, a zegar komputera można w trakcie przestawić. Publiczne porównania szybkości języków, np. [related_post_gen](https://github.com/jinyus/related_post_gen), wymagają, żeby program sam wypisał czas liczenia bez wczytywania danych, a to bywa kilka milisekund.
+Program nie mógł zmierzyć, ile trwało jego własne działanie. `DateTime` ma dokładność jednej sekundy, a zegar komputera można w trakcie przestawić. Publiczne porównania szybkości języków, np. [related_post_gen](https://github.com/zupat/related_post_gen), wymagają, żeby program sam wypisał czas liczenia bez wczytywania danych, a to bywa kilka milisekund.
 
 ### Decyzja
 
@@ -1482,6 +1511,24 @@ Klient, który nie zna z góry długości treści, wysyła ją w kawałkach (`Tr
 - **Serwer sam odpowiada 415, gdy program czyta `req.body as Invoice`, a treść nie jest podpisana jako JSON:** ten sam zapis czyta też formularz, a wiele prostych klientów nie podaje rodzaju treści. Dziś działające programy zaczęłyby odmawiać.
 - **Nagłówki po treści w `Request`:** prawie nikt ich nie wysyła, a program nie wiedziałby, czy nagłówek przyszedł przed treścią, czy po niej.
 
+## Większa treść żądania: `max_body_mb` (2027-01-02)
+
+**Stan: propozycja, zrobiona w obu kompilatorach.** Reguły: [Server](design.md#serwer).
+
+Serwer przyjmował najwyżej 1 MB treści i nie dało się tego zmienić. Zdjęcie z telefonu ma zwykle kilka MB, więc program, który przyjmuje zdjęcia, odpowiadał kodem 413. Teraz limit podnosi `max_body_mb` przy serwerze, od 1 do 1024.
+
+- **Domyślnie dalej 1 MB.** Treść czeka w pamięci, więc większy limit pozwala obcej osobie zająć jej więcej. Decyduje o tym człowiek: pole stoi w `sowa.toml`, a `sowa review` pokazuje `treść żądania do 20 MB`.
+- **Treść dalej jest w całości w pamięci.** To wystarcza na zdjęcia i dokumenty. Pliki po kilka GB wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+- **Limit jest jeden dla całego serwera**, bo serwer czyta treść, zanim program zobaczy adres.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| wyższy limit domyślny | każdy program potrzebowałby więcej pamięci na obce żądania, także ten, który przyjmuje tylko krótkie formularze |
+| pole w `[program]` obok `max_memory_mb` | tamte limity może obniżyć gospodarz przez zmienne środowiska, a ten należy do jednego serwera |
+| osobny limit dla każdego adresu | w `sowa.toml` powstałaby druga lista adresów obok `handle` |
+
 ## Treść żądania jako bajty (2027-01-02)
 
 **Stan: zrobione.** Reguły: [Server](design.md#serwer).
@@ -1499,7 +1546,7 @@ type Request
 - **Serwer daje same bajty.** Formularz z plikami (`multipart/form-data`) rozkłada na części biblioteka, np. soweb. Taki kod nie potrzebuje żadnych uprawnień, więc może być w bibliotece i zmieniać się bez nowej wersji języka.
 - **Typ jest jeden dla całego programu**, bo serwer czyta treść, zanim program zobaczy adres. Program z plikami robi tekst sam, przez `to_text(req.body)`, i sam odpowiada, gdy to nie jest tekst.
 - **Programy z `body: String` działają tak jak dotąd**, razem z kodem 400 dla treści, która nie jest tekstem.
-- **Limit 1 MB zostaje.** Większe pliki wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+- **Limit 1 MB zostaje domyślny.** Większy ustawia [`max_body_mb`](#większa-treść-żądania-max_body_mb-2027-01-02).
 
 ### Odrzucone
 
@@ -1511,7 +1558,7 @@ type Request
 
 ## Sowa na iPhonie i dotyk (2027-01-02)
 
-**Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).
+**Stan: przyjęte.** `sowa build --target ios`, dotyk i `window.size()` działają i są w [design.md](design.md#okno). Dotyku używa [Tetris](../examples/tetris/), który uruchamia się na prawdziwym iPhonie.
 
 Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'a, bez HTML-a, JavaScriptu i WebAssembly? Może. Tetris to jeden plik z kodem maszynowym (0,7 MB), a cały jego kod jest w Sowie.
 
@@ -1519,7 +1566,7 @@ Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'
 
 Kod maszynowy na iOS i na macOS jest ten sam, bo procesor jest ten sam. `--target ios` robi więc zwykły program z `--native`, zmienia w nim zapisaną platformę, dokłada `Info.plist` i podpisuje. Okno w runtime samo rozpoznaje iPhone'a i zamiast okna macOS otwiera obraz na całym ekranie. Nie trzeba rustc ani projektu w Xcode, ale `codesign` z macOS tak.
 
-### Propozycja: dotyk
+### Dotyk
 
 | `Window` | Wynik |
 |---|---|
@@ -1541,16 +1588,80 @@ Mysz z wciśniętym przyciskiem jest jednym palcem, więc ten sam program dział
 | dotyk jako klawisze (`left`, `space`) | runtime musiałby wiedzieć, gdzie program narysował przyciski |
 | zdarzenia „początek, ruch, koniec” | trzeba znać ich kolejność i pilnować, który palec jest który |
 
+Człowiek wybrał liczbę zamiast `Point`: nie dodaje pojęcia, a tych samych numerów używa `show`.
+
+### Rozmiar ekranu
+
+Obraz o stałym rozmiarze zostawia na telefonie czarne pasy, bo ma inne proporcje niż ekran. `window.size()` podaje, ile miejsca ma program, więc sam dobiera rozmiar obrazu:
+
+```
+fn columns(size: WindowSize) -> Int
+  return size.width / 4
+```
+
+Rozmiar jest w tych samych punktach, w których okno powiększa obraz: obraz tej wielkości pokaże się 1 do 1.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| `List<Int>` z dwiema liczbami | nie widać, która jest szerokością |
+| osobne `width()` i `height()` | między dwoma pytaniami telefon mógł się obrócić |
+| typ o nazwie `Size` | zająłby nazwę, której programy chcą dla siebie |
+
+Na telefonie obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe, np. 4,9 raza. Przy całkowitym gra o szerokości 246 punktów zajmowałaby na iPhonie 82% szerokości. Jedne piksele są przez to o punkt szersze od innych, ale na gęstym ekranie telefonu tego nie widać. Na komputerze okno ma od razu rozmiar obrazu, więc powiększenie zostaje całkowite.
+
+### Pliki na iPhonie
+
+`Files` z `dir = "data"` zapisuje w danych aplikacji, w `Library/Application Support/data`. System nie pozwala pisać nigdzie indziej, a katalogu nikt nie mógłby tam założyć, więc program zakłada go sam. Katalog z projektu nie trafia do aplikacji. Pliki, które mają w niej być od początku, wbudowuje `static`.
+
+| Inny sposób | Dlaczego nie |
+|---|---|
+| osobny zasób na ustawienia i postęp gry | drugi sposób na to samo, a `to_json` i `as` już zapisują i czytają dowolny typ |
+| katalog `Documents` | jest na pliki, które człowiek sam ogląda i przenosi |
+
+### Ikona i `assets/`
+
+Ikona leży w `assets/icon.png`, a `--target ios` i `--target android` same ją znajdują i zmniejszają programem `sips` z macOS. Wpis w `sowa.toml` byłby drugim miejscem z tą samą informacją.
+
 ### Otwarte pytania
 
-- **Liczba czy `Point`?** Liczba nie dodaje pojęć, a `Point` nie wymaga dzielenia i reszty.
-- **Rozmiar ekranu.** Obraz ma dziś stały rozmiar i jest powiększany całkowitą liczbę razy, więc na telefonie zostają czarne pasy. Gra na cały ekran musiałaby go znać, np. przez `window.size()`.
 - **Palce bez tożsamości.** `fingers()` nie mówi, który palec jest który. Przyciskom to wystarcza, a rysowaniu dwoma palcami naraz nie.
 
 ### Czego jeszcze nie ma
 
-- **`Files`, `ExecutableFiles`, `Server` i `Tcp` na iPhonie.** Te programy działają poza głównym wątkiem, a okno na iOS musi być w głównym. `--target ios` odrzuca je z komunikatem.
-- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu. Sprawdzony jest symulator: obraz, dotyk, dźwięk i 60 klatek na sekundę.
+- **`ExecutableFiles`, `Server` i `Tcp` na iPhonie.** `--target ios` odrzuca je z komunikatem. Programów do uruchomienia aplikacja na iPhonie tworzyć nie może.
+- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu.
 - **Próby w App Store.**
-- **Ikony i nazwy aplikacji.** Identyfikator to na razie `app.sowa.NAZWA`.
-- **Androida.** Procesor jest ten sam, ale system i format programu inne.
+- **Nazwy aplikacji.** Pod ikoną stoi nazwa projektu, a identyfikator to na razie `app.sowa.NAZWA`.
+
+## Sowa na Androidzie (2027-01-02)
+
+**Stan: przyjęte.** `sowa build --target android` działa. Okno, dotyk, `window.size()` i dźwięk są takie same jak [na iPhonie](#sowa-na-iphonie-i-dotyk-2027-01-02), więc program się nie zmienia. [Tetris](../examples/tetris/) jest sprawdzony w emulatorze, a na prawdziwym telefonie jeszcze nie.
+
+### Jak powstaje aplikacja
+
+Kod maszynowy funkcji z Sowy jest ten sam co z `--native`, bo procesor jest ten sam. Inny jest system: na macOS i iOS runtime woła te same biblioteki, a na Androidzie inne i w innym formacie pliku. Dlatego `sowa` ma w sobie drugi gotowy runtime, zbudowany razem z kompilatorem. `--target android` dopisuje do niego kod programu, a narzędzia z Android SDK robią z tego plik APK. Aplikacja nie ma ani linii w Javie czy Kotlinie: system uruchamia kod maszynowy przez gotową klasę `NativeActivity`.
+
+Budowanie nie potrzebuje rustc, NDK ani Android Studio. Potrzebuje SDK z `build-tools` i platformą 36 albo nowszą oraz Javy, bo bez niej nie działa program podpisujący.
+
+Android 11 to najstarsza wersja, na której aplikacja się zainstaluje. Działa tylko na telefonach z 64-bitowym procesorem ARM, czyli na prawie wszystkich.
+
+### Co robi telefon, a co program
+
+- **Aplikacja w tle stoi.** `show` czeka, aż człowiek do niej wróci, więc gra sama się zatrzymuje.
+- **Obrócenie telefonu nie zaczyna programu od nowa.** Zmienia się tylko `window.size()`.
+- **Przycisk powrotu zamyka aplikację**, a `pressed()` i `held()` są na Androidzie zawsze puste.
+- **Tekst z `Terminal` i błąd programu trafiają do dziennika**: `adb logcat -s sowa`.
+
+### Co odrzuciliśmy
+
+| Inny sposób | Dlaczego nie |
+|---|---|
+| strona z WebAssembly w aplikacji | działa już w przeglądarce, a celem była aplikacja bez HTML-a i JavaScriptu |
+| biblioteka z NDK (`native-activity`, GameActivity) | trzeba by ją pobierać, a potrzebne jest kilkadziesiąt funkcji, które system już ma |
+| `rustup target add aarch64-linux-android` i rustc u człowieka | druga ścieżka budowania, wolniejsza i z kolejnym programem do zainstalowania |
+
+### Czego jeszcze nie ma
+
+- **`Files`, `ExecutableFiles`, `Server`, `Tcp`, `Http` i `Db` na Androidzie.** `--target android` odrzuca je z komunikatem. `Http` i `Db` potrzebują bibliotek, których Android nie udostępnia aplikacjom.
+- **Podpisu do Google Play.** Aplikacja ma podpis do prób. Sklep wymaga własnego klucza i formatu AAB zamiast APK.
+- **Budowania poza macOS na Apple Silicon.** Własny kompilator Sowy działa na razie tylko tam.

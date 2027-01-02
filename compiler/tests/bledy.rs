@@ -741,6 +741,7 @@ fn zle_argumenty_funkcji_wbudowanych() {
   d4 = join(xs) // błąd: join & argument
   d5 = password_hash("a") // błąd: password_hash & argument
   d6 = password_matches("a", "b", "c") // błąd: password_matches & argument
+  d7 = sha256(b, b) // błąd: sha256 & argument
   return true
 "#,
     );
@@ -811,6 +812,7 @@ fn zle_argumenty_funkcji_wbudowanych() {
   g10 = password_hash(b, "a") // błąd: password_hash & String & Bytes
   g11 = password_hash("a", 1) // błąd: password_hash & String & Int
   g12 = password_matches("a", xs) // błąd: password_matches & String & List
+  g13 = sha256("a") // błąd: sha256 & Bytes & String
   return true
 "#,
     );

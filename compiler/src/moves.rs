@@ -399,6 +399,11 @@ fn needed(ss: &[Stmt], mut live: HashSet<String>) -> HashSet<String> {
                 live.extend(other);
                 live.extend(expr_names(cond));
             }
+            // Pętla może nie zrobić ani jednego obrotu, więc zostaje też wszystko, co potrzebne po niej.
+            Stmt::While { cond: first, body, .. } | Stmt::For { iter: first, body, .. } => {
+                live.extend(needed(body, live.clone()));
+                live.extend(expr_names(first));
+            }
             _ => live.extend(block_names(std::slice::from_ref(s))),
         }
     }

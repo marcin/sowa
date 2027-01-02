@@ -70,4 +70,39 @@ impl Gen<'_> {
         let f = if *rt == Rt::Bytes { "run_fill_bytes" } else { "run_fill" };
         (xt == *el).then(|| format!("{f}(o, {}, {end}, {x})", v(i)))
     }
+
+    // `while i < len(b) && at(b, i) < x` z samym `i = i + 1`, gdzie b to bajty, a x liczba albo zmienna.
+    // Każde porównanie to zakres bajtów, więc pętla w runtime sprawdza wiele naraz.
+    pub(super) fn skip_run(&mut self, i: &str, b: &Expr, test: &Expr, cx: &mut Cx) -> Option<String> {
+        let ExprKind::Bin { op, l, r } = &test.kind else { return None };
+        let ExprKind::Ident(list) = &b.kind else { return None };
+        let spot = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, .. } if name == "at") && first_at(e, list, i).is_some();
+        let (op, x) = match (spot(l), spot(r)) {
+            (true, false) => (*op, r),
+            (false, true) => (["<", ">", "<=", ">="].iter().zip([">", "<", ">=", "<="]).find(|o| o.0 == op).map_or(*op, |o| o.1), l),
+            _ => return None,
+        };
+        let plain = match &x.kind {
+            ExprKind::Int(_) => true,
+            ExprKind::Ident(n) => n != i && cx.get(n).is_some_and(|x| x.0 == Rt::Int),
+            _ => false,
+        };
+        let ik = cx.get(i).filter(|(t, k)| *t == Rt::Int && *k != REF)?.1;
+        if !plain || cx.par.is_some() {
+            return None;
+        }
+        let (b, x) = (by_ref(&self.ex(b, cx).0), self.ex(x, cx).0);
+        let range = match op {
+            "<" => format!("0, i64::saturating_sub({x}, 1), true"),
+            "<=" => format!("0, {x}, true"),
+            ">" => format!("i64::saturating_add({x}, 1), 255, true"),
+            ">=" => format!("{x}, 255, true"),
+            "==" => format!("{x}, {x}, true"),
+            "!=" => format!("{x}, {x}, false"),
+            _ => return None,
+        };
+        cx.used(i);
+        cx.observe(ik, &Rt::Int);
+        Some(format!("{i} = skip_bytes({b}, {i}, {range})?;", i = v(i)))
+    }
 }
