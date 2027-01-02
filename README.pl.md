@@ -203,6 +203,7 @@ sowa add https://github.com/sowalang/postgres
 | [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza |
 | [`soos`](https://github.com/sowalang/soos) | mały system operacyjny, prototyp: program do uruchomienia, a nie biblioteka do dodania |
 | [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
+| [`sojob`](https://github.com/sowalang/sojob) | zadania w tle zapisane w PostgreSQL, z ponawianiem |
 | [`crypto`](https://github.com/sowalang/crypto) | skróty, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; jeszcze bez niezależnego audytu |
 | [`time`](https://github.com/sowalang/time) | terminy, różnice dat i strefy czasowe |
 | [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
@@ -211,7 +212,7 @@ sowa add https://github.com/sowalang/postgres
 | [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
 | [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
 
-Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time` i `pdf` wymagają Sowy 0.3.1 albo nowszej, a `mailer` 0.3.2. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
+Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time`, `pdf` i `sojob` wymagają Sowy 0.3.1 albo nowszej, a `mailer` 0.3.2. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 
