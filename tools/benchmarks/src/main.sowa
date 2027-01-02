@@ -1,0 +1,7 @@
+desc
+  Druga połowa run.sh: dane dla mierzonych programów i tabela wyników. Powłoka tylko buduje i uruchamia.
+
+fn main(terminal: Terminal)
+  desc
+    `posts N` pisze N wpisów w JSON-ie. `table` czyta wyniki ze stdin i pisze tabelę w Markdownie. Złe argumenty
+    albo wyniki dają kod 2.

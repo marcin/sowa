@@ -1,0 +1,18 @@
+fn main(terminal: Terminal, files: Files)
+  example
+    files.write("rounds.txt", "1000000\n") == FileSaved
+    starts_with(run_main().output, "3.14159")
+  example
+    r = run_main()
+    r.code == 1
+    r.errors == "rounds.txt must contain a number\n"
+  example
+    files.write("rounds.txt", "dużo") == FileSaved
+    run_main().code == 1
+
+fn pi(rounds: Int(value >= 0)) -> Float
+  example round(pi(1), 6) == 2.666667
+  example round(pi(2), 6) == 3.466667
+
+  // Każdy następny wyraz przenosi wynik na drugą stronę π.
+  property (pi(rounds % 1000) > 3.141592653589793) == (rounds % 2 == 0)

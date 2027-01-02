@@ -1,0 +1,25 @@
+type Post
+  _id: String
+  title: String
+  tags: List<String>
+
+type RelatedPosts
+  _id: String
+  tags: List<String>
+  related: List<Post>
+
+fn main(terminal: Terminal, files: Files, clock: Clock)
+  desc
+    Czyta posts.json i zapisuje do related_posts_sowa.json pięć najbardziej podobnych wpisów dla każdego.
+    Wypisuje czas samego liczenia, bez czytania i zapisu.
+
+fn related_posts(posts: List<Post>) -> List<RelatedPosts>(len(value) == len(posts))
+  desc
+    Dla każdego wpisu pięć innych, które mają z nim najwięcej wspólnych tagów, od najbliższego. Przy równej
+    liczbie tagów wygrywa wcześniejszy wpis. Gdy wszystkich wpisów jest mniej niż sześć, podobnych też jest mniej.
+
+  example
+    sowa = Post(_id: "1", title: "Sowa", tags: ["rust", "wasm"])
+    gra = Post(_id: "2", title: "Gra", tags: ["godot"])
+    strona = Post(_id: "3", title: "Strona", tags: ["rust", "wasm", "vue"])
+    at(related_posts([sowa, gra, strona]), 0) == RelatedPosts(_id: "1", tags: ["rust", "wasm"], related: [strona, gra])

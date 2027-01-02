@@ -8,3 +8,6 @@ compiler/target/
 examples/bmd_web/impl/public/app.wasm
 examples/bmd_web/impl/public/sowa.js
 examples/*/rust/target/
+# Dane i wynik programu z benchmarku.
+examples/benchmarks/related_posts/posts.json
+examples/benchmarks/related_posts/related_posts_sowa.json

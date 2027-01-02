@@ -1,0 +1,37 @@
+fn sample() -> String
+  desc Wyniki, jakie zapisuje run.sh. Python nie ma pomiaru na 60 tys. wpisów.
+
+  return join([
+    "5 tys.;Python;1.2s", "5 tys.;Sowa;11.4ms", "5 tys.;Rust;8.3ms",
+    "60 tys.;Sowa;1020ms", "60 tys.;Rust;919.5ms", "60 tys.;Rust;1.1s", "60 tys.;Rust;918.5ms",
+  ], "\n")
+
+test Tabela ma mediany, a najszybszy w ostatniej kolumnie jest na górze
+  r = run_main(args: ["table"], input: sample())
+  r.code == 0
+  r.output == join([
+    "| Język | 5 tys. | 60 tys. |",
+    "|---|---:|---:|",
+    "| Rust | 8,3 ms | 920 ms |",
+    "| **Sowa** | **11,4 ms** | **1020 ms** |",
+    "| Python | 1200 ms | – |",
+    "",
+  ], "\n")
+
+test Języki bez ostatniej kolumny są na dole, też od najszybszego
+  lines = split(run_main(args: ["table"], input: "a;Ruby;9s\na;Python;8s\na;Rust;10s\nb;Rust;12.4s\n").output, "\n")
+  lines.map(l => at(split(l + "| ", "|"), 1)) == [" Język ", "---", " Rust ", " Python ", " Ruby ", " "]
+
+test Zły wynik i złe argumenty dają kod 2
+  run_main(args: ["table"], input: "a;Rust;1.5h\n").code == 2
+  run_main(args: ["table"], input: "a;Rust\n").code == 2
+  run_main(args: ["table"], input: "").code == 2
+  run_main(args: ["posts", "dużo"]).code == 2
+  run_main(args: ["speed"]).code == 2
+
+test Dane mają podaną liczbę wpisów i używają wszystkich tagów
+  some = posts(300)
+  len(some) == 300
+  len(distinct(some.map(p => p._id))) == 300
+  tags = ["docker", "course", "game", "asp.net"]
+  tags.filter(t => some.filter(p => contains(p.tags, t)) == []) == []

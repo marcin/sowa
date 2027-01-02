@@ -1,0 +1,56 @@
+fn main(terminal: Terminal, files: Files, clock: Clock)
+  example
+    files.write("posts.json", to_json(sample_posts(8))) == FileSaved
+    r = run_main()
+    r.code == 0
+    r.output == "Processing time (w/o IO): 0ms\n"
+    saved = files.read("related_posts_sowa.json") as String or ""
+    saved == to_json(related_posts(sample_posts(8)))
+  example
+    r = run_main()
+    r.code == 1
+    r.errors == "cannot read posts.json\n"
+  example
+    files.write("posts.json", "[1, 2]") == FileSaved
+    r = run_main()
+    r.code == 1
+    r.errors == "posts.json has an unexpected format\n"
+
+fn related_posts(posts: List<Post>) -> List<RelatedPosts>(len(value) == len(posts))
+  example related_posts([]) == []
+  example at(related_posts([Post(_id: "1", title: "Sam", tags: ["rust"])]), 0).related == []
+
+  // Ten sam wynik co z porównania każdego wpisu z każdym. Liczniki przeglądane są po 64, stąd te wielkości.
+  example [1, 2, 5, 6, 7, 63, 64, 65, 130, 200].filter(n => not same_as_slow(sample_posts(n))) == []
+
+// Wpisy o powtarzających się tagach. Kilka ma po jednym tagu, którego nie ma nikt inny.
+fn sample_posts(count: Int(value >= 0)) -> List<Post>
+  example len(sample_posts(3)) == 3
+
+  var out = []
+  var i = 0
+  while i < count
+    id = to_string(i)
+    var tags = ["own" + id]
+    if i % 17 != 3
+      tags = distinct([i * 7 % 11, i * 5 % 13, i * i % 9, i * 3 % 7]).map(n => "tag" + to_string(n))
+    out = out + [Post(_id: id, title: "Wpis " + id, tags: tags)]
+    i = i + 1
+  return out
+
+fn same_as_slow(posts: List<Post>) -> Bool
+  example same_as_slow([])
+
+  return related_posts(posts).map(r => r.related.map(p => p._id)) == posts.map(p => slow_related(p, posts))
+
+// Numery pięciu najbliższych wpisów. sort_by nie zmienia kolejności równych, więc wygrywa wcześniejszy.
+fn slow_related(post: Post, posts: List<Post>) -> List<String>
+  example slow_related(Post(_id: "1", title: "Sam", tags: []), []) == []
+
+  others = posts.filter(p => p._id != post._id)
+  closest = sort_by(others, p => 0 - len(p.tags.filter(t => contains(post.tags, t)))).map(p => p._id)
+  var out = []
+  for id in closest
+    if len(out) < 5
+      out = out + [id]
+  return out

@@ -1,0 +1,12 @@
+# Podobne wpisy po wspólnych tagach, z benchmarku related_post_gen.
+[project]
+name = "related_posts"
+
+# posts.json leży w katalogu projektu, a zbudowany program czyta go z katalogu, w którym działa.
+[resources]
+files = { type = "Files", dir = "." }
+clock = { type = "Clock" }
+
+[resources.test]
+files = { type = "Files", dir = "memory" }
+clock = { type = "Clock", now = "2027-01-02T10:00:00" }

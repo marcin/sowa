@@ -1,0 +1,11 @@
+type Post
+  _id: String
+  title: String
+  tags: List<String>
+
+fn posts(count: Int(value >= 0)) -> List<Post>(len(value) == count)
+  desc
+    Wpisy jak w benchmarku related_post_gen: każdy ma cztery albo pięć różnych tagów z 28. Przy każdym
+    uruchomieniu są te same.
+
+  property posts(50).filter(p => len(distinct(p.tags)) != len(p.tags) || len(p.tags) < 4 || len(p.tags) > 5) == []
