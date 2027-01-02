@@ -903,7 +903,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ## Biblioteka `crypto` (2027-01-01)
 
-**Stan: wydana wersja 0.2.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.
+**Stan: wydana wersja 0.3.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, szyfrowanie AES-256-GCM, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.
 
 ### Problem
 
@@ -964,8 +964,8 @@ Programy trzymają w bazie telefony, tokeny do cudzych usług i klucze API. Kto 
 - **Szyfrowanie pliku po kawałku.** Teraz całe dane muszą się zmieścić w pamięci. Kawałki trzeba by ponumerować i oznaczyć ostatni, żeby nikt ich nie przestawił ani nie uciął.
 - **Zmiana klucza.** Program sam musi wiedzieć, którym kluczem zaszyfrował daną wartość.
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
-- **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+- **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć. Szyfrowanie sprawdziły [pomiary](#szyfrowanie-2027-01-02), ale nowa wersja kompilatora może to zmienić.
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. `crypto` 0.3.0 znów wymaga nowych wydań, a doszedł do nich `sojob`. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 

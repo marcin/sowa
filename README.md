@@ -204,7 +204,7 @@ sowa add https://github.com/sowalang/postgres
 | [`soos`](https://github.com/sowalang/soos) | small operating system, a prototype: a program to run, not a library to add |
 | [`postgres`](https://github.com/sowalang/postgres) | PostgreSQL client: queries, transactions and bulk inserts |
 | [`sojob`](https://github.com/sowalang/sojob) | background jobs stored in PostgreSQL, with retries |
-| [`crypto`](https://github.com/sowalang/crypto) | hashes, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
+| [`crypto`](https://github.com/sowalang/crypto) | hashes, encryption, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
 | [`time`](https://github.com/sowalang/time) | due dates, days between dates and time zones |
 | [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
 | [`mailer`](https://github.com/sowalang/mailer) | email with attachments, through an SMTP server |
