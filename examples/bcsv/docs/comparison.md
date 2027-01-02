@@ -113,7 +113,18 @@ Program po `sowa build` ma 1017 KB, po `sowa build --native` 1298 KB, a orygina�
 - **Oba programy czytają plik kawałkami.** Kopia robi to przez `files.chunks()` i `terminal.chunks()`, po kilka MB naraz. Wcześniej wczytywała cały plik: `headers` na 560 MB trwało 67 ms i zajmowało 683 MB. Kawałek zamieniony na tekst nie jest kopiowany.
 - **Oba wypisują wynik od razu.** Pierwszy wiersz z `select 1` na 560 MB jest po 2,4 ms. Gdy kopia zbierała cały wynik w pamięci, był po 141 ms, a program zajmował do 344 MB.
 - **Oryginał szuka znaków blokami (SIMD) i nie tworzy listy wierszy.** Kopia dzieli kawałek funkcją `split`, więc każda linia trafia najpierw na listę.
-- **Kopia używa wielu rdzeni.** Kompilator [sam dzieli pętle](../../../docs/compilation.md#pętle-na-wielu-rdzeniach), bo funkcje w `impl/`, które liczą, nie mają uprawnień. W kodzie przykładu nic o tym nie ma. Na mniejszym komputerze przewaga maleje. Na pliku 56 MB bez cudzysłowów `select`, oba `filter` i `stats` trwają przy 8 wątkach 25, 24, 16 i 25 ms, a przy 4 wątkach 37, 36, 20 i 30 ms, czyli poza `filter city` dłużej niż w oryginale. Z cudzysłowami Blood wygrywa już przy 8 wątkach: `filter amount` trwa w Sowie 79 ms na 67 MB i 593 ms na 532 MB, a `stats` na 532 MB 334 ms. Oryginał ma opcję `--jobs`, ale domyślnie używa jednego rdzenia i tak był mierzony.
+- **Kopia używa wielu rdzeni.** Kompilator [sam dzieli pętle](../../../docs/compilation.md#pętle-na-wielu-rdzeniach), bo funkcje w `impl/`, które liczą, nie mają uprawnień. W kodzie przykładu nic o tym nie ma. Na mniejszym komputerze przewaga maleje. Na pliku 56 MB bez cudzysłowów `select`, oba `filter` i `stats` trwają przy 8 wątkach 25, 24, 16 i 25 ms, a przy 4 wątkach 37, 36, 20 i 30 ms, czyli poza `filter city` dłużej niż w oryginale. Z cudzysłowami Blood wygrywa już przy 8 wątkach: `filter amount` trwa w Sowie 79 ms na 67 MB i 593 ms na 532 MB, a `stats` na 532 MB 334 ms.
+- **Oryginał też umie użyć wielu rdzeni, ale trzeba o to poprosić.** Opcja `--jobs` działa w `count`, `stats` i `index`, a tabele wyżej są bez niej. Z `--jobs 4` oryginał jest 2–5 razy szybszy od Sowy na wszystkich rdzeniach (2 stycznia 2027, Blood 0.0.30):
+
+  | Polecenie | Plik | Sowa | Blood, `--jobs 4` |
+  |---|---|---|---|
+  | `count` | 56 MB | 7,6 ms | **3,4 ms** |
+  | `count` | 560 MB | 51 ms | **18 ms** |
+  | `count` | 532 MB, z cudzysłowami | 105 ms | **22 ms** |
+  | `stats` | 56 MB | 21 ms | **6,9 ms** |
+  | `stats` | 560 MB | 160 ms | **52 ms** |
+  | `stats` | 532 MB, z cudzysłowami | 247 ms | **69 ms** |
+
 - **Cudzysłowy kosztują najwięcej.** Wiersz z cudzysłowem kopia przegląda dwa razy: raz, żeby sprawdzić, czy się kończy, a drugi raz w poleceniu, które potrzebuje komórek. Pierwsze przejście dzieli linię tylko po cudzysłowach i nie robi listy komórek. `count` nie robi drugiego, więc zyskał najwięcej: na jednym rdzeniu 96 ms zamiast 272.
 
 W `impl/` dużo dały trzy krótkie drogi dla częstych przypadków:

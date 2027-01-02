@@ -166,11 +166,11 @@ Jednej rzeczy trzeba pilnować samemu: lista zmienia się w miejscu tylko wtedy,
 
 | Co | Czas |
 |---|---|
-| `sowa check` | 3,9 ms |
+| `sowa check` (2 stycznia 2027) | 5,9 ms |
 | `sowa build --native` | 6,7 ms |
 | `sowa build` (przez rustc) | 0,52 s |
 
-Kompilacja zaczyna się bez katalogu `.sowa`; dwa pierwsze wiersze to mediana z 20 uruchomień, a trzeci z 3.
+Kompilacja zaczyna się bez katalogu `.sowa`; pierwszy wiersz to mediana z 40 uruchomień, drugi z 20, a trzeci z 3.
 
 Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje procesorowi 0,13 ms w programie z `sowa build` i 0,17 ms z `--native` (6000 klatek bez okna, mediana z 5 uruchomień). Przy 60 klatkach na sekundę na klatkę jest 16,7 ms. W prawdziwym oknie klatka kosztuje ok. 2,5 ms pracy procesora, bo większość to macOS: przeliczenie kolorów na kolory monitora i wysłanie obrazu na ekran.
 
@@ -186,7 +186,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 | start: wczytanie mapy i tekstur | 4,6 ms | 7,2 ms |
 | pamięć | 8 MB | 8–9 MB |
 
-Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [comparison.md](https://github.com/sowalang/doom/blob/main/docs/comparison.md).
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](https://github.com/sowalang/doom/blob/main/docs/porownanie.md).
 
 ## Starsze pomiary
 

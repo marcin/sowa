@@ -76,7 +76,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=faktury@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -125,7 +125,7 @@ fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
 
 ```toml
 [resources]
-mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }
+mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=faktury@webid.pl", only = ["mailer"] }
 ```
 
 Uprawnienia nie da się utworzyć w kodzie, więc każde `mail: Tcp` w programie pochodzi od `main`, który dostaje je od runtime według `[resources]`. Biblioteka `mailer`, która wysyła e-maile, nie ma jak podać innego serwera. Funkcji w rodzaju `http_post("https://gdzies.com", invoice)` nie ma, a `Http` jest przypięty do jednego adresu z `sowa.toml`. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.webid.pl”.
