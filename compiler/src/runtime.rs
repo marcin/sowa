@@ -9350,6 +9350,13 @@ pub trait WindowApi {
     fn fingers(&self) -> Vec<i64>;
     // Największy obraz, który pokaże się bez zmniejszania: szerokość i wysokość.
     fn size(&self) -> Result<(i64, i64), Ctl>;
+    // Język z ustawień systemu, w jego zapisie: pl-PL, pl_PL.UTF-8 albo pl.
+    fn language(&self) -> String;
+}
+// Sam język, małymi literami. Gdy system go nie podaje (np. LANG=C), to angielski.
+fn language_code(all: &str) -> String {
+    let code = all.split(['-', '_', '.', '@']).next().unwrap_or_default().to_ascii_lowercase();
+    if matches!(code.len(), 2 | 3) && code.bytes().all(|b| b.is_ascii_lowercase()) { code } else { "en".into() }
 }
 fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
     let keys = |ks: Vec<String>| Ok(list(ks.iter().map(|k| s(k)).collect()));
@@ -9364,6 +9371,7 @@ fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
             let (width, height) = w.size()?;
             mk("WindowSize", vec![("width", V::Int(width)), ("height", V::Int(height))])
         }
+        "language" => Ok(s(&language_code(&w.language()))),
         "set_title" => {
             w.set_title(&st(&a, "window.set_title")?)?;
             Ok(V::Unit)
@@ -9443,6 +9451,9 @@ impl WindowApi for NoWindow {
     }
     fn size(&self) -> Result<(i64, i64), Ctl> {
         Ok((1280, 720))
+    }
+    fn language(&self) -> String {
+        "en".into()
     }
 }
 
@@ -10358,6 +10369,10 @@ mod x11 {
             let (width, height) = if s.window == 0 { unsafe { s.largest(a)? } } else { s.room };
             Ok((width as i64, height as i64))
         }
+        fn language(&self) -> String {
+            let set = |name| std::env::var(name).ok().filter(|x| !x.is_empty());
+            set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG")).unwrap_or_default()
+        }
     }
 }
 
@@ -10561,6 +10576,11 @@ mod mac {
         msg!(a, (a.class)(c"NSString".as_ptr()), "stringWithUTF8String:", *const c_char = t.as_ptr() => Id)
     }
 
+    unsafe fn string(a: &Api, t: Id) -> String {
+        let t = if t.is_null() { std::ptr::null() } else { msg!(a, t, "UTF8String" => *const c_char) };
+        if t.is_null() { String::new() } else { CStr::from_ptr(t).to_string_lossy().into_owned() }
+    }
+
     unsafe fn largest(screen: &Screen) -> Size {
         let all = (screen.bounds)((screen.display)());
         Size(0.8 * all.w, 0.8 * all.h)
@@ -10683,8 +10703,7 @@ mod mac {
             Some(n) => n.to_string(),
             None => {
                 let t = msg!(a, e, "charactersIgnoringModifiers" => Id);
-                let t = if t.is_null() { std::ptr::null() } else { msg!(a, t, "UTF8String" => *const c_char) };
-                if t.is_null() { String::new() } else { CStr::from_ptr(t).to_string_lossy().to_lowercase() }
+                string(a, t).to_lowercase()
             }
         };
         if msg!(a, e, "modifierFlags" => usize) & COMMAND != 0 {
@@ -10796,6 +10815,18 @@ mod mac {
                 }
             })?;
             Ok((width as i64, height as i64))
+        }
+        // Nie potrzebuje ekranu ani głównego wątku.
+        fn language(&self) -> String {
+            let Some(a) = api() else { return String::new() };
+            // SAFETY: napis systemu żyje, dopóki jest pula, a tu powstaje jego kopia.
+            unsafe {
+                let pool = (a.push)();
+                let all = msg!(a, (a.class)(c"NSLocale".as_ptr()), "preferredLanguages" => Id);
+                let out = string(a, msg!(a, all, "firstObject" => Id));
+                (a.pop)(pool);
+                out
+            }
         }
     }
 
@@ -11004,6 +11035,8 @@ mod page {
         fn window_keys(what: i32) -> usize;
         // 0 szerokość, 1 wysokość.
         fn window_size(what: i32) -> i32;
+        // Długość jak w window_keys.
+        fn window_language() -> usize;
         fn speaker_open() -> i32;
         fn speaker_play(samples: *const i16, count: usize);
         fn files_open() -> i32;
@@ -11062,6 +11095,9 @@ mod page {
         }
         fn size(&self) -> Result<(i64, i64), Ctl> {
             Ok(unsafe { (window_size(0) as i64, window_size(1) as i64) })
+        }
+        fn language(&self) -> String {
+            String::from_utf8_lossy(&taken(unsafe { window_language() })).into_owned()
         }
     }
 
@@ -14266,7 +14302,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                     None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
             }
-            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers" | "size") => {
+            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers" | "size" | "language") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
             (Cap::Tcp(t), "url" | "needs_tls" | "login" | "open" | "push" | "ask" | "more" | "start_tls" | "nonce" | "recall" | "remember" | "done" | "close") => {

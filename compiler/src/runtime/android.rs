@@ -42,6 +42,10 @@ unsafe extern "C" {
     fn AMotionEvent_getPointerId(event: Ptr, i: usize) -> i32;
     fn AMotionEvent_getX(event: Ptr, i: usize) -> f32;
     fn AMotionEvent_getY(event: Ptr, i: usize) -> f32;
+    fn AConfiguration_new() -> Ptr;
+    fn AConfiguration_delete(c: Ptr);
+    fn AConfiguration_fromAssetManager(c: Ptr, assets: Ptr);
+    fn AConfiguration_getLanguage(c: Ptr, out: *mut [u8; 2]);
     fn ANativeActivity_finish(activity: *mut Activity);
     fn ANativeWindow_getWidth(window: Ptr) -> i32;
     fn ANativeWindow_getHeight(window: Ptr) -> i32;
@@ -61,7 +65,12 @@ pub struct Activity {
     vm: Ptr,
     env: Env,
     me: Ptr,
-    // Dalszych pól program nie używa.
+    data: Ptr,
+    outside: Ptr,
+    version: i32,
+    own: Ptr,
+    assets: Ptr,
+    // Dalszego pola program nie używa.
 }
 // ANativeActivityCallbacks
 #[repr(C)]
@@ -487,6 +496,17 @@ impl WindowApi for Android {
         // SAFETY: okno jest na ekranie.
         let [_, _, w, h] = with_window(|s| unsafe { room(s, ANativeWindow_getWidth(s.window), ANativeWindow_getHeight(s.window)) });
         Ok((w as i64, h as i64))
+    }
+    fn language(&self) -> String {
+        let mut two = [0; 2];
+        // SAFETY: aplikacja żyje do końca programu, a ustawienia są tylko na czas pytania.
+        unsafe {
+            let c = AConfiguration_new();
+            AConfiguration_fromAssetManager(c, (*ACTIVITY.load(Relaxed)).assets);
+            AConfiguration_getLanguage(c, &mut two);
+            AConfiguration_delete(c);
+        }
+        String::from_utf8_lossy(&two).into_owned()
     }
 }
 

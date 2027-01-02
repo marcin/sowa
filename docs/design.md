@@ -590,6 +590,7 @@ fn picture(x: Int) -> List<Int>
 | `touched()` | `List<Int>`: punkty obrazu dotknięte od ostatniego pytania |
 | `fingers()` | `List<Int>`: punkty obrazu, na których palce są teraz |
 | `size()` | `WindowSize` z polami `width` i `height`: największy obraz, który pokaże się bez zmniejszania |
+| `language()` | `String`: język z ustawień systemu albo przeglądarki, np. `pl` albo `en` |
 | `set_title(text)` | zmienia tytuł okna, na początku `Sowa` |
 
 - **Kolor to liczba:** `czerwony * 65536 + zielony * 256 + niebieski`, każda składowa od 0 do 255. Wysokość obrazu wynika z długości listy. Niepełny wiersz i kolor spoza zakresu to błąd programu.
@@ -598,6 +599,7 @@ fn picture(x: Int) -> List<Int>
 - **Klawisze i dotyk zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy, palców ani zamknięcia okna.
 - **Dotknięty punkt to numer na liście `pixels`** z ostatniego `show`: kolumna to `point % width`, a wiersz `point / width`. Mysz z wciśniętym przyciskiem jest jednym palcem. Dotknięcie obok obrazu się nie liczy.
 - **`size()` mówi, ile jest miejsca**, zwykle więcej, niż obraz potrzebuje. Gra na cały ekran z pikselami powiększonymi 4 razy robi obraz o szerokości `window.size().width / 4`. Na telefonie to część ekranu bez wycięcia, a na iPhonie także bez paska na dole, na macOS i Linuksie przed pierwszym `show` 4/5 ekranu, a potem wnętrze okna, na stronie karta przeglądarki. Rozmiar może się zmienić, np. po obróceniu telefonu. W testach to zawsze 1280 na 720.
+- **`language()` to sam język, bez kraju:** `pl-PL` to `pl`. Gdy system go nie podaje, a także w testach, to `en`. Program sam decyduje, jakie języki zna, np. `polish = window.language() == "pl"`.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
 - **Działa na macOS, na Linuksie (X11, a na Waylandzie przez XWayland), w przeglądarce** (`sowa build --target wasm`), **na iPhonie** (`sowa build --target ios`, [szczegóły](rationale-2027.md#sowa-na-iphonie-i-dotyk-2027-01-02)) **i na Androidzie** (`sowa build --target android`, [szczegóły](rationale-2027.md#sowa-na-androidzie-2027-01-02)). Na innym systemie pierwsze użycie okna to błąd programu.

@@ -31,6 +31,7 @@ globalThis.requestAnimationFrame = (f) => setImmediate(() => { ticks++; f(clock 
 globalThis.document = {};
 globalThis.addEventListener = () => {};
 globalThis.innerWidth = 100;
+Object.defineProperty(globalThis, "navigator", { value: { language: "pl-PL" } });
 
 // Element jest jeden, tak jak na stronie z przyciskiem „Uruchom jeszcze raz”, a za drugim razem karta jest wyższa.
 const canvas = new EventTarget();

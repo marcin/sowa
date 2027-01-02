@@ -1609,6 +1609,16 @@ Rozmiar jest w tych samych punktach, w których okno powiększa obraz: obraz tej
 
 Na telefonie obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe, np. 4,9 raza. Przy całkowitym gra o szerokości 246 punktów zajmowałaby na iPhonie 82% szerokości. Jedne piksele są przez to o punkt szersze od innych, ale na gęstym ekranie telefonu tego nie widać. Na komputerze okno ma od razu rozmiar obrazu, więc powiększenie zostaje całkowite.
 
+### Język człowieka
+
+Gra w dwóch językach ma od razu pokazać ten, w którym człowiek używa telefonu. `window.language()` podaje jego kod, np. `pl`.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| razem z krajem, `pl-PL` | każdy program musiałby odciąć kraj, a `== "pl"` po cichu by nie działało |
+| lista języków w kolejności z ustawień | prawie każdy program potrzebuje tylko pierwszego |
+| osobny zasób | nowe uprawnienie na jeden napis, a pyta o niego tylko program z ekranem |
+
 ### Pliki na iPhonie
 
 `Files` z `dir = "data"` zapisuje w danych aplikacji, w `Library/Application Support/data`. System nie pozwala pisać nigdzie indziej, a katalogu nikt nie mógłby tam założyć, więc program zakłada go sam. Katalog z projektu nie trafia do aplikacji. Pliki, które mają w niej być od początku, wbudowuje `static`.
