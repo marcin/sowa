@@ -799,6 +799,43 @@ process InvoiceWorker supervised(restart: 3/min)
 ```
 Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
+### Operator `|>` (2027-01-02)
+
+Do przemyślenia na kiedyś. Operator z Elixira podaje wartość z lewej jako pierwszy argument funkcji z prawej. Kilka wywołań czyta się wtedy od góry do dołu, a nie od środka. Dziś w [kompilatorze w Sowie](../compiler-sowa/impl/tidy/tidy.impl.sowa) jest:
+
+```
+return tidy.work.closed(shorten(rotate(tidy.choose.choose(early(parity_all(used))))))
+```
+
+Z operatorem byłoby:
+
+```
+return used
+  |> parity_all()
+  |> early()
+  |> tidy.choose.choose()
+  |> rotate()
+  |> shorten()
+  |> tidy.work.closed()
+```
+
+Od metod różni się tym, że dalej widać, z którego pliku jest funkcja.
+
+Dlaczego nie teraz:
+
+- **Rzadko by się przydał.** Trzy lub więcej wywołań jedno w drugim mają 4 z 956 linii w przykładzie z fakturami i 152 z 21 828 w kompilatorze w Sowie.
+- **To drugi zapis tego samego.** `total(x)` i `x |> total()` znaczyłyby to samo, a Sowa chce [jednego sposobu na jedną rzecz](design.md).
+- **Jest prostszy sposób:** zmienna na każdy krok. Jej nazwa mówi, co już policzono.
+
+Pytania, gdyby wrócić do tematu:
+
+- Czy `x |> f()` z jednym krokiem to błąd, żeby prosty przypadek miał jeden zapis?
+- Co robi `try` w środku, gdy krok może zwrócić błąd?
+- Jak wejść w metodę listy, np. `filter`, skoro nie jest funkcją?
+- Czy `|>` nie myli się z `|` w typach (`Order | NotFound`)?
+
+Wrócić, gdy takich linii będzie dużo w zwykłej aplikacji, a nie tylko w kompilatorze.
+
 ## Pytania o luki w specyfikacji (2026-12-29)
 
 Opis: [approval.md](approval.md#sowa-ask-pytania-o-luki). Lista mutacji, które przeżyły (`mark_paid: != → ==`), mówi coś tylko temu, kto czyta kod w `impl/`. `sowa ask` zamienia ją na pytanie o dane i wynik. Odrzucone:
@@ -896,6 +933,24 @@ Jak robią to inni: w Go liczy się sam katalog i pliku nie widać. W Rails, Eli
 - **Nazwy z sąsiednich plików w katalogu bez przedrostka:** krócej, ale nowa funkcja w jednym pliku psułaby drugi, a w dużym dziale znów nie byłoby widać, gdzie szukać.
 
 Koszty: wywołania są dłuższe (`billing.reports.sales.total(x)`), a skrótu nie ma. Podział pliku w katalogu zmienia nazwy w całym programie.
+
+## Typy nie mają metod (2027-01-02)
+
+Pisze się `billing.invoice.total(invoice)`, a nie `invoice.total()`. Metody mają tylko listy (`map`, `filter`, `reverse`) i uprawnienia (`db.query(...)`). Podobnie jest w Elixirze: `Invoice.total(invoice)`. Powody:
+
+- **Widać, gdzie jest kod.** Nazwa funkcji to ścieżka do pliku ([wyżej](#nazwa-pliku-w-nazwie-2027-01-02)). Przy `invoice.total()` trzeba najpierw ustalić typ zmiennej.
+- **Jest jeden zapis.** Z metodami działałoby i `total(invoice)`, i `invoice.total()`.
+- **Nie ma pytania, czyja to metoda.** Faktura w PDF to `invoice.to_pdf()` czy `pdf.from(invoice)`? W Rails takie rzeczy trafiają do modelu, aż ma tysiące linii.
+- **Nic nie jest ukryte.** W Rails `invoice.client` może po cichu zapytać bazę. W Sowie to zwykłe pole, a zapytanie widać po `db` w nawiasie.
+
+Koszty: zapis jest dłuższy, a kilka wywołań naraz czyta się od środka: `c(b(a(x)))`. Na to drugie jest [szkic `|>`](#operator--2027-01-02).
+
+W przykładzie z fakturami metody niewiele by skróciły. Z 58 wywołań z nazwą pliku tylko 5 bierze typ z tego samego pliku, np. `accounts.company.nip_text(nip)`. Reszta bierze kwotę, datę, tekst, zapytanie HTTP albo typ z innego pliku.
+
+Odrzucone:
+
+- **Metody w bloku typu (jak w Ruby i Swifcie):** tracą wszystko z listy wyżej, a zyskują krótszy zapis.
+- **`x.f()` jako drugi zapis `f(x)` (jak w D i Nimie):** ta sama funkcja miałaby dwa zapisy, a z krótszego nie byłoby widać pliku.
 
 ## Testy w `tests/` i test całego programu (2026-12-30)
 
