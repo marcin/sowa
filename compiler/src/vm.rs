@@ -2271,6 +2271,7 @@ impl<'a> Vm<'a> {
             ("read" | "read_line" | "url" | "token", 0) => Kt::Str,
             ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
+            ("touched" | "fingers", 0) => Kt::list(Kt::Int),
             ("chunks", 0) => Kt::list(Kt::Bytes),
             ("is_open" | "needs_tls", 0) => Kt::Bool,
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
@@ -3433,6 +3434,9 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
         };
         let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
         rt::program_limits(seconds, memory, request);
+        // Kilka procesów ma tylko gotowy program (runtime/server.rs).
+        let [_, quiet] = crate::project::server_setup(&project.toml);
+        rt::server_setup(0, quiet == 1);
         rt::sent_headers(crate::check::header_types(project, env).iter().map(|n| vm.intern(n)).collect());
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })

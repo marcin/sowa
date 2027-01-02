@@ -11,6 +11,10 @@
 | Enter | po końcu gry zaczyna nową |
 | Esc | zamyka okno |
 
+## Przyciski
+
+Pod planszą jest pięć przycisków dla palca albo myszy ({with_buttons}). Każdy zastępuje klawisz ({keys_at}), od lewej: w lewo, w prawo, szybciej w dół, upuść i obróć. Po końcu gry jest tam jeden przycisk, który zaczyna nową. Nie sięga pod „upuść”, żeby szybkie stukanie nie zaczęło od razu nowej gry.
+
 ## Punkty
 
 Pełny wiersz znika ({clear_lines}). Im więcej wierszy zniknie naraz, tym więcej punktów, a na wyższym poziomie wszystko liczy się wielokrotnie ({points}).

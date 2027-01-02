@@ -7819,13 +7819,29 @@ fn out_dump(to: fn(&[u8])) {
 }
 // Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
 fn out_raw(b: &[u8]) {
-    use std::io::Write;
     if b.is_empty() {
         return;
     }
     if TESTS.get() {
         return RUN.with(|r| r.borrow_mut().iter_mut().for_each(|r| r.output.extend_from_slice(b)));
     }
+    // Kilka procesów pisze do jednego logu. System nie miesza zapisów, które mają najwyżej tyle bajtów (PIPE_BUF).
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    {
+        const WHOLE: usize = if cfg!(target_os = "linux") { 4096 } else { 512 };
+        let mut rest = b;
+        while rest.len() > WHOLE && processes::split() {
+            let n = rest[..WHOLE].iter().rposition(|c| *c == b'\n').map_or(WHOLE, |i| i + 1);
+            out_all(&rest[..n]);
+            rest = &rest[n..];
+        }
+        out_all(rest);
+    }
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    out_all(b);
+}
+fn out_all(b: &[u8]) {
+    use std::io::Write;
     let mut o = std::io::stdout().lock();
     if let Err(e) = o.write_all(b).and_then(|_| o.flush()) {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
@@ -9231,13 +9247,19 @@ pub trait WindowApi {
     fn set_title(&self, title: &str) -> Result<(), Ctl>;
     fn pressed(&self) -> Vec<String>;
     fn held(&self) -> Vec<String>;
+    // Numery punktów obrazu: dotknięte od ostatniego pytania i te, na których palec jest teraz.
+    fn touched(&self) -> Vec<i64>;
+    fn fingers(&self) -> Vec<i64>;
 }
 fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
     let keys = |ks: Vec<String>| Ok(list(ks.iter().map(|k| s(k)).collect()));
+    let points = |ps: Vec<i64>| Ok(list(ps.into_iter().map(V::Int).collect()));
     match name {
         "is_open" => Ok(V::Bool(w.is_open())),
         "pressed" => keys(w.pressed()),
         "held" => keys(w.held()),
+        "touched" => points(w.touched()),
+        "fingers" => points(w.fingers()),
         "set_title" => {
             w.set_title(&st(&a, "window.set_title")?)?;
             Ok(V::Unit)
@@ -9299,6 +9321,12 @@ impl WindowApi for NoWindow {
         vec![]
     }
     fn held(&self) -> Vec<String> {
+        vec![]
+    }
+    fn touched(&self) -> Vec<i64> {
+        vec![]
+    }
+    fn fingers(&self) -> Vec<i64> {
         vec![]
     }
 }
@@ -9498,7 +9526,11 @@ mod mac_sound {
             let a = &self.0;
             // SAFETY: opisy żyją przez całe wywołania, a rozmiary to rozmiary tych struktur.
             unsafe {
-                let found = (a.find)(null_mut(), &wanted);
+                let mut found = (a.find)(null_mut(), &wanted);
+                if found.is_null() {
+                    // 'rioc': na iPhonie jest tylko to wyjście.
+                    found = (a.find)(null_mut(), &Component { subkind: 0x7269_6f63, ..wanted });
+                }
                 let mut unit = null_mut();
                 !found.is_null()
                     && (a.new)(found, &mut unit) == 0
@@ -9659,21 +9691,29 @@ mod mac {
         new_class: unsafe extern "C" fn(Id, *const c_char, usize) -> Id,
         add_method: unsafe extern "C" fn(Id, Id, extern "C" fn(Id, Id, Id), *const c_char) -> bool,
         register: unsafe extern "C" fn(Id),
-        session: unsafe extern "C" fn() -> Id,
-        display: unsafe extern "C" fn() -> u32,
-        bounds: unsafe extern "C" fn(u32) -> Rect,
         srgb: *const Id,
         space: unsafe extern "C" fn(Id) -> Id,
         data: unsafe extern "C" fn(Id, *const u8, isize) -> Id,
         provider: unsafe extern "C" fn(Id) -> Id,
         image: unsafe extern "C" fn(usize, usize, usize, usize, usize, Id, u32, Id, *const f64, bool, u32) -> Id,
         release: unsafe extern "C" fn(Id),
+        // Na iPhonie nie jest potrzebne i tam go nie ma.
+        screen: Option<Screen>,
+    }
+    #[repr(C)]
+    struct Screen {
+        session: unsafe extern "C" fn() -> Id,
+        display: unsafe extern "C" fn() -> u32,
+        bounds: unsafe extern "C" fn(u32) -> Rect,
     }
     fn api() -> Option<&'static Api> {
         static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
         API.get_or_init(|| {
+            // Ten sam program działa na macOS i na iPhonie. UIKit jest pod tą ścieżką tylko na iPhonie.
+            let libs = [phone::UIKIT, c"/System/Library/Frameworks/AppKit.framework/AppKit"];
+            let screen = dlfuns(&libs[1..], [c"CGSessionCopyCurrentDictionary", c"CGMainDisplayID", c"CGDisplayBounds"]);
             let p = dlfuns(
-                &[c"/System/Library/Frameworks/AppKit.framework/AppKit"],
+                &libs,
                 [
                     c"objc_msgSend",
                     c"objc_getClass",
@@ -9683,9 +9723,6 @@ mod mac {
                     c"objc_allocateClassPair",
                     c"class_addMethod",
                     c"objc_registerClassPair",
-                    c"CGSessionCopyCurrentDictionary",
-                    c"CGMainDisplayID",
-                    c"CGDisplayBounds",
                     c"kCGColorSpaceSRGB",
                     c"CGColorSpaceCreateWithName",
                     c"CFDataCreate",
@@ -9694,8 +9731,28 @@ mod mac {
                     c"CFRelease",
                 ],
             )?;
-            // SAFETY: pola Api stoją w tej samej kolejności co nazwy.
-            Some(unsafe { transmute::<[*mut u8; 17], Api>(p) })
+            // SAFETY: każde pole dostaje funkcję, którą nazywa, a pola Screen stoją w kolejności nazw.
+            unsafe {
+                let screen = screen.map(|s| transmute::<[*mut u8; 3], Screen>(s));
+                let [msg, class, sel, push, pop, new_class, add_method, register, srgb, space, data, provider, image, release] = p;
+                Some(Api {
+                    msg,
+                    class: transmute(class),
+                    sel: transmute(sel),
+                    push: transmute(push),
+                    pop: transmute(pop),
+                    new_class: transmute(new_class),
+                    add_method: transmute(add_method),
+                    register: transmute(register),
+                    srgb: srgb as *const Id,
+                    space: transmute(space),
+                    data: transmute(data),
+                    provider: transmute(provider),
+                    image: transmute(image),
+                    release: transmute(release),
+                    screen,
+                })
+            }
         })
         .as_ref()
     }
@@ -9729,6 +9786,26 @@ mod mac {
         pressed: Vec<String>,
         // Czas ostatniego obrazu w sekundach.
         last: f64,
+        // Szerokość i wysokość obrazu, a potem punkty pod palcem albo kursorem z wciśniętym przyciskiem.
+        // Palec rozpoznaje numer, bo naraz może ich być kilka.
+        size: (usize, usize),
+        fingers: Vec<(usize, i64)>,
+        touched: Vec<i64>,
+    }
+    impl State {
+        // Miejsce na obrazie powiększonym do `w` na `h`, od lewego górnego rogu. Poza obrazem palca nie ma.
+        fn finger(&mut self, id: usize, new: bool, (x, y): (f64, f64), (w, h): (f64, f64)) {
+            let (wide, high) = (self.size.0 as f64, self.size.1 as f64);
+            self.fingers.retain(|f| f.0 != id);
+            if x < 0.0 || y < 0.0 || x >= w || y >= h {
+                return;
+            }
+            let point = (y * high / h) as i64 * self.size.0 as i64 + (x * wide / w) as i64;
+            self.fingers.push((id, point));
+            if new {
+                self.touched.push(point);
+            }
+        }
     }
     // Stan czyta i zmienia tylko główny wątek.
     struct Mac(RefCell<State>);
@@ -9742,7 +9819,8 @@ mod mac {
         let Some(a) = api() else { return terr(tr("Window: the AppKit library is missing", "Window: nie ma biblioteki AppKit")) };
         // SAFETY: funkcje systemu; słownik sesji oddajemy.
         unsafe {
-            let session = (a.session)();
+            let Some(screen) = &a.screen else { return Ok(a) };
+            let session = (screen.session)();
             if session.is_null() {
                 return terr(tr("Window: there is no screen to open a window on", "Window: nie ma ekranu, na którym można otworzyć okno"));
             }
@@ -9806,7 +9884,8 @@ mod mac {
         msg!(a, app, "setActivationPolicy:", isize = 0 => bool);
         msg!(a, app, "finishLaunching" => ());
         let (w, h) = (width as f64, height as f64);
-        let screen = (a.bounds)((a.display)());
+        let Some(screen) = &a.screen else { return phone::create(a, s) };
+        let screen = (screen.bounds)((screen.display)());
         let times = (0.8 * screen.w / w).min(0.8 * screen.h / h).floor().max(1.0);
         let all = Rect { x: 0.0, y: 0.0, w: w * times, h: h * times };
         let win = msg!(a, class(c"NSWindow"), "alloc" => Id);
@@ -9875,12 +9954,34 @@ mod mac {
                     s.held.retain(|k| k.0 != code);
                 }
                 12 => modifier(a, s, e),
+                // Przycisk wciśnięty, puszczony i kursor przesunięty z wciśniętym przyciskiem.
+                kind @ (1 | 2 | 6) => {
+                    msg!(a, app, "sendEvent:", Id = e => ());
+                    mouse(a, s, e, kind);
+                }
                 _ => msg!(a, app, "sendEvent:", Id = e => ()),
             }
         }
         // Gdy pisze się już w innym oknie, o puszczeniu klawisza nikt tu nie powie.
         if !msg!(a, app, "isActive" => bool) {
             s.held.clear();
+        }
+    }
+    // Kursor z wciśniętym przyciskiem to jeden palec. Obraz jest pośrodku okna, a (0, 0) okna to lewy dolny róg.
+    unsafe fn mouse(a: &Api, s: &mut State, e: Id, kind: usize) {
+        if kind == 2 || msg!(a, e, "window" => usize) != s.window {
+            return s.fingers.clear();
+        }
+        let at = msg!(a, e, "locationInWindow" => Size);
+        let view = msg!(a, s.window as Id, "contentView" => Id);
+        let mut all = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+        let bounds = msg!(a, view, "valueForKey:", Id = text(a, "bounds") => Id);
+        msg!(a, bounds, "getValue:", *mut Rect = &mut all => ());
+        let times = (all.w / s.size.0 as f64).min(all.h / s.size.1 as f64);
+        let (w, h) = (s.size.0 as f64 * times, s.size.1 as f64 * times);
+        let (x, y) = (at.0 - (all.w - w) / 2.0, all.h - at.1 - (all.h - h) / 2.0);
+        if kind == 1 || !s.fingers.is_empty() {
+            s.finger(0, kind == 1, (x, y), (w, h));
         }
     }
     const COMMAND: usize = 1 << 20;
@@ -9938,8 +10039,12 @@ mod mac {
                 if s.window == 0 {
                     create(a, s, width, pixels.len() / width);
                 }
+                s.size = (width, pixels.len() / width);
                 if self.is_open() {
                     draw(a, s, &pixels, width);
+                }
+                if a.screen.is_none() {
+                    return phone::frame(a, s);
                 }
                 // Stałe tempo: następny obraz 1/60 s po poprzednim, a nie po końcu obliczeń. Po dłuższej
                 // przerwie program nie nadrabia zaległych obrazów.
@@ -9960,7 +10065,12 @@ mod mac {
             if window == 0 {
                 return Ok(());
             }
-            self.run(|a, _| unsafe { msg!(a, window as Id, "setTitle:", Id = text(a, title) => ()) })
+            // Na iPhonie okno nie ma paska z tytułem.
+            self.run(|a, _| unsafe {
+                if a.screen.is_some() {
+                    msg!(a, window as Id, "setTitle:", Id = text(a, title) => ())
+                }
+            })
         }
         // Klawisze zbiera show, więc te dwie metody niczego nie pytają systemu.
         fn pressed(&self) -> Vec<String> {
@@ -9974,6 +10084,190 @@ mod mac {
                 }
             }
             out
+        }
+        fn touched(&self) -> Vec<i64> {
+            std::mem::take(&mut self.0.borrow_mut().touched)
+        }
+        fn fingers(&self) -> Vec<i64> {
+            self.0.borrow().fingers.iter().map(|f| f.1).collect()
+        }
+    }
+
+    // Program z oknem. Na iPhonie pętlę głównego wątku prowadzi system, więc program rusza dopiero z niej.
+    pub fn launch(go: &dyn Fn()) {
+        phone::launch(go)
+    }
+
+    // Okno na iPhonie (`sowa build --target ios`): obraz na całym ekranie, a zamiast klawiszy palce. Wszystko
+    // dzieje się w głównym wątku: UIKit woła program, a show oddaje mu sterowanie do następnej klatki.
+    mod phone {
+        use super::*;
+        use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
+
+        pub const UIKIT: &CStr = c"/System/Library/Frameworks/UIKit.framework/UIKit";
+        #[repr(C)]
+        struct Ui {
+            main: unsafe extern "C" fn(c_int, *const Id, Id, Id) -> c_int,
+            run: unsafe extern "C" fn(Id, f64, bool) -> i32,
+            mode: *const Id,
+        }
+        // SAFETY: wskaźniki na funkcje i stałą systemu.
+        unsafe impl Sync for Ui {}
+        unsafe impl Send for Ui {}
+        fn ui() -> Option<&'static Ui> {
+            static UI: std::sync::OnceLock<Option<Ui>> = std::sync::OnceLock::new();
+            UI.get_or_init(|| {
+                let p = dlfuns(&[UIKIT], [c"UIApplicationMain", c"CFRunLoopRunInMode", c"kCFRunLoopDefaultMode"])?;
+                // SAFETY: pola Ui stoją w tej samej kolejności co nazwy.
+                Some(unsafe { transmute::<[*mut u8; 3], Ui>(p) })
+            })
+            .as_ref()
+        }
+
+        type Go<'a> = &'a dyn Fn();
+        static GO: AtomicPtr<Go> = AtomicPtr::new(std::ptr::null_mut());
+        // Okno, widok i to, co zebrały dotknięcia od ostatniego obrazu.
+        static VIEW: AtomicPtr<c_void> = AtomicPtr::new(NIL);
+        static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(NIL);
+        static TICK: AtomicBool = AtomicBool::new(false);
+        struct Touches(RefCell<Vec<Touch>>);
+        // SAFETY: czyta i zmienia je tylko główny wątek.
+        unsafe impl Sync for Touches {}
+        static TOUCHES: Touches = Touches(RefCell::new(Vec::new()));
+        struct Touch {
+            id: usize,
+            // 0 początek, 1 i 2 ruch albo bez ruchu, 3 i 4 koniec.
+            phase: isize,
+            x: f64,
+            y: f64,
+        }
+
+        pub fn launch(go: &dyn Fn()) {
+            let (Some(ui), Some(a)) = (ui(), api()) else { return go() };
+            let mut go: Go = go;
+            GO.store((&raw mut go).cast(), Relaxed);
+            // SAFETY: UIApplicationMain nie wraca, więc `go` żyje do końca programu. Metody mają typy, które podaje
+            // napis obok.
+            unsafe {
+                let class = |n: &CStr| (a.class)(n.as_ptr());
+                let method = |of: Id, name: &CStr, f: *const (), types: &CStr| {
+                    let f: extern "C" fn(Id, Id, Id) = transmute(f);
+                    (a.add_method)(of, (a.sel)(name.as_ptr()), f, types.as_ptr())
+                };
+                let app = (a.new_class)(class(c"UIResponder"), c"SowaApp".as_ptr(), 0);
+                method(app, c"application:didFinishLaunchingWithOptions:", ready as *const (), c"B@:@@");
+                method(app, c"sowaRun:", run as *const (), c"v@:@");
+                method(app, c"sowaTick:", tick as *const (), c"v@:@");
+                (a.register)(app);
+                let view = (a.new_class)(class(c"UIView"), c"SowaView".as_ptr(), 0);
+                for name in [c"touchesBegan:withEvent:", c"touchesMoved:withEvent:", c"touchesEnded:withEvent:", c"touchesCancelled:withEvent:"] {
+                    method(view, name, touch as *const (), c"v@:@@");
+                }
+                (a.register)(view);
+                let pool = (a.push)();
+                let name = text(a, "SowaApp");
+                (ui.main)(0, std::ptr::null(), NIL, name);
+                (a.pop)(pool);
+            }
+        }
+
+        extern "C" fn ready(me: Id, _: Id, _: Id, _: Id) -> bool {
+            let Some(a) = api() else { return false };
+            // SAFETY: główny wątek; okno i widok żyją do końca programu.
+            unsafe {
+                let class = |n: &CStr| (a.class)(n.as_ptr());
+                let window = msg!(a, class(c"UIWindow"), "new" => Id);
+                let control = msg!(a, class(c"UIViewController"), "new" => Id);
+                let view = msg!(a, class(c"SowaView"), "new" => Id);
+                msg!(a, view, "setMultipleTouchEnabled:", bool = true => ());
+                msg!(a, view, "setBackgroundColor:", Id = msg!(a, class(c"UIColor"), "blackColor" => Id) => ());
+                msg!(a, control, "setView:", Id = view => ());
+                msg!(a, window, "setRootViewController:", Id = control => ());
+                msg!(a, window, "makeKeyAndVisible" => ());
+                VIEW.store(view, Relaxed);
+                WINDOW.store(window, Relaxed);
+                // Ta metoda ma wrócić, a program nie wraca, więc rusza zaraz po niej.
+                msg!(a, me, "performSelector:withObject:afterDelay:", Id = (a.sel)(c"sowaRun:".as_ptr()), Id = NIL, f64 = 0.0 => ());
+            }
+            true
+        }
+        extern "C" fn run(me: Id, _: Id, _: Id) {
+            if let Some(a) = api() {
+                // SAFETY: główny wątek; pętlę systemu trzyma ten sam wątek do końca programu.
+                unsafe {
+                    let sel = (a.sel)(c"sowaTick:".as_ptr());
+                    let link = msg!(a, (a.class)(c"CADisplayLink".as_ptr()), "displayLinkWithTarget:selector:", Id = me, Id = sel => Id);
+                    let runs = msg!(a, (a.class)(c"NSRunLoop".as_ptr()), "mainRunLoop" => Id);
+                    msg!(a, link, "addToRunLoop:forMode:", Id = runs, Id = text(a, "kCFRunLoopDefaultMode") => ());
+                }
+            }
+            // SAFETY: launch zapisał adres przed startem aplikacji.
+            unsafe { (*GO.load(Relaxed))() };
+            std::process::exit(0)
+        }
+        extern "C" fn tick(_: Id, _: Id, _: Id) {
+            TICK.store(true, Relaxed);
+        }
+        extern "C" fn touch(me: Id, _: Id, touches: Id, _: Id) {
+            let Some(a) = api() else { return };
+            // SAFETY: główny wątek, a obiekty żyją przez to wywołanie.
+            unsafe {
+                let all = msg!(a, touches, "allObjects" => Id);
+                for i in 0..msg!(a, all, "count" => usize) {
+                    let t = msg!(a, all, "objectAtIndex:", usize = i => Id);
+                    let at = msg!(a, t, "locationInView:", Id = me => Size);
+                    TOUCHES.0.borrow_mut().push(Touch { id: t as usize, phase: msg!(a, t, "phase" => isize), x: at.0, y: at.1 });
+                }
+            }
+        }
+
+        // Obraz pod wyspą, narożnikami i paskiem na dole byłby zasłonięty, więc leży w bezpiecznej części ekranu.
+        pub unsafe fn create(a: &Api, s: &mut State) {
+            let layer = msg!(a, (a.class)(c"CALayer".as_ptr()), "new" => Id);
+            msg!(a, layer, "setMagnificationFilter:", Id = text(a, "nearest") => ());
+            let under = msg!(a, VIEW.load(Relaxed), "layer" => Id);
+            msg!(a, under, "addSublayer:", Id = layer => ());
+            (s.window, s.layer) = (WINDOW.load(Relaxed) as usize, layer as usize);
+            place(a, s);
+        }
+        // Powiększenie jest całkowite, w prawdziwych punktach ekranu, więc wszystkie piksele są równe.
+        unsafe fn place(a: &Api, s: &State) -> Rect {
+            let view = VIEW.load(Relaxed);
+            let all = msg!(a, view, "bounds" => Rect);
+            // Odstępy: góra, lewo, dół, prawo.
+            let Rect { x: top, y: left, w: bottom, h: right } = msg!(a, view, "safeAreaInsets" => Rect);
+            let dots = msg!(a, msg!(a, (a.class)(c"UIScreen".as_ptr()), "mainScreen" => Id), "nativeScale" => f64);
+            let (w, h) = (all.w - left - right, all.h - top - bottom);
+            let (wide, high) = (s.size.0.max(1) as f64, s.size.1.max(1) as f64);
+            let fits = (w / wide).min(h / high) * dots;
+            let times = if fits < 1.0 { fits } else { fits.floor() } / dots;
+            let size = (wide * times, high * times);
+            let round = |x: f64| (x * dots + 0.5).floor() / dots;
+            Rect { x: round(left + (w - size.0) / 2.0), y: round(top + (h - size.1) / 2.0), w: size.0, h: size.1 }
+        }
+
+        // Oddaje sterowanie systemowi do następnej klatki ekranu. W tle klatek nie ma, więc program czeka tu, aż
+        // człowiek do niego wróci.
+        pub unsafe fn frame(a: &Api, s: &mut State) {
+            let Some(ui) = ui() else { return };
+            let now = place(a, s);
+            let moves = (a.class)(c"CATransaction".as_ptr());
+            msg!(a, moves, "begin" => ());
+            msg!(a, moves, "setDisableActions:", bool = true => ());
+            msg!(a, s.layer as Id, "setFrame:", Rect = now => ());
+            msg!(a, moves, "commit" => ());
+            loop {
+                (ui.run)(*ui.mode, 0.1, true);
+                if TICK.swap(false, Relaxed) {
+                    break;
+                }
+            }
+            for t in TOUCHES.0.take() {
+                s.finger(t.id, t.phase == 0, (t.x - now.x, t.y - now.y), (now.w, now.h));
+                if t.phase > 2 {
+                    s.fingers.retain(|f| f.0 != t.id);
+                }
+            }
         }
     }
 }
@@ -9991,8 +10285,9 @@ mod page {
         // Wstrzymuje program do następnej klatki, a strona w tym czasie działa.
         fn window_show(pixels: *const u32, count: usize, width: usize);
         fn window_title(text: *const u8, len: usize);
-        // Nazwy klawiszy rozdzielone zerem; długość wyniku, a treść odbiera take.
-        fn window_keys(held: i32) -> usize;
+        // Nazwy klawiszy albo numery punktów (0 pressed, 1 held, 2 touched, 3 fingers) rozdzielone zerem;
+        // długość wyniku, a treść odbiera take.
+        fn window_keys(what: i32) -> usize;
         fn speaker_open() -> i32;
         fn speaker_play(samples: *const i16, count: usize);
         fn files_open() -> i32;
@@ -10042,6 +10337,12 @@ mod page {
         }
         fn held(&self) -> Vec<String> {
             names(unsafe { window_keys(1) })
+        }
+        fn touched(&self) -> Vec<i64> {
+            names(unsafe { window_keys(2) }).iter().filter_map(|n| n.parse().ok()).collect()
+        }
+        fn fingers(&self) -> Vec<i64> {
+            names(unsafe { window_keys(3) }).iter().filter_map(|n| n.parse().ok()).collect()
         }
     }
 
@@ -10161,7 +10462,8 @@ pub fn mk_small(sp: &Spec) -> R {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
             let x = match text {
                 Some(t) => match t.trim().parse::<i128>() {
-                    Ok(n) => Xoshiro::seeded(n as u64),
+                    // Każdy proces serwera losuje co innego.
+                    Ok(n) => Xoshiro::seeded((n as u64).wrapping_add(process_number())),
                     Err(_) => return terr(t!("Random: seed {} is not a number", "Random: ziarno {} nie jest liczbą", t)),
                 },
                 None => Xoshiro::fresh()?,
@@ -10174,6 +10476,14 @@ pub fn mk_small(sp: &Spec) -> R {
 }
 
 // ---------- Server ----------
+
+// Numer procesu serwera od 0 (`processes` w sowa.toml).
+fn process_number() -> u64 {
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    return processes::number() as u64;
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    0
+}
 
 mod server;
 pub use server::*;
@@ -13291,7 +13601,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                     None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
             }
-            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
+            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
             (Cap::Tcp(t), "url" | "needs_tls" | "login" | "open" | "push" | "ask" | "more" | "start_tls" | "nonce" | "recall" | "remember" | "done" | "close") => {
@@ -14195,6 +14505,15 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     }
 }
 
+// run_main programu z zasobem Window.
+#[cfg(target_os = "macos")]
+pub fn run_window(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
+    let spec = Cell::new(Some(spec));
+    mac::launch(&|| run_main(main, spec.take().unwrap_or_default()))
+}
+#[cfg(not(target_os = "macos"))]
+pub use run_main as run_window;
+
 // Funkcje programu wołane z JavaScriptu (codegen_rs/js.rs i load w sowa.js). Argumenty to linie, każda z JSON-em.
 #[cfg(target_family = "wasm")]
 pub mod js {
@@ -14279,6 +14598,18 @@ pub mod js {
 // Limity z [program] w sowa.toml; 0: bez limitu. Woła to program przed run_main.
 pub fn program_limits(seconds: u32, memory_mb: u32, request_seconds: u32) {
     limits::set(seconds, memory_mb, request_seconds);
+}
+
+// `processes` (0: jeden) i `log = false` z sowa.toml, gdy któreś z nich stoi przy serwerze. Program woła to na samym
+// początku, bo stąd wychodzi już kilka procesów, a dzielić się wolno tylko, póki nie ma wątków.
+pub fn server_setup(processes: u32, quiet: bool) {
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    {
+        QUIET.store(quiet, std::sync::atomic::Ordering::Relaxed);
+        processes::start(processes);
+    }
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    let _ = (processes, quiet);
 }
 
 // Czas i pamięć programu (max_seconds i max_memory_mb). Pilnuje ich osobny wątek, który powstaje tylko, gdy

@@ -532,6 +532,8 @@ fn method_kind(name: String, vs: List<lower.state.Val>) -> lower.state.Kind
       return lower.state.KBytes
     if contains(["args", "lines", "pressed", "held"], name)
       return lower.state.KList(item: lower.state.KText)
+    if name == "touched" || name == "fingers"
+      return lower.state.KList(item: lower.state.KInt)
     if name == "chunks"
       return lower.state.KList(item: lower.state.KBytes)
     if name == "is_open" || name == "needs_tls"

@@ -516,7 +516,7 @@ fn bledy_kompilacji() {
         ("static = \"impl/publc\"", "static wskazuje katalog, którego nie ma: impl/publc"),
         ("static = \"impl/web.impl.sowa\"", "static musi być katalogiem, a jest plikiem"),
         ("static = \"impl/link\"", "static nie może prowadzić przez dowiązanie symboliczne"),
-        ("statc = \"impl/public\"", "statc nie jest polem Server (są listen, cors, static i only)"),
+        ("statc = \"impl/public\"", "statc nie jest polem Server (są listen, cors, static, processes, log i only)"),
     ];
     for (i, (web, what)) in toml.iter().enumerate() {
         let errs = checked(&format!("toml-{}", i), &["check"], web, "", "");

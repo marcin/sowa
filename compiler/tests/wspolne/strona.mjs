@@ -18,6 +18,9 @@ const KEYS = {
   // Naciśnięty i puszczony między dwoma obrazami.
   4: [["keydown", { key: " ", code: "Space" }], ["keyup", { key: " ", code: "Space" }]],
   5: [["blur", {}]],
+  // Obraz 3x2 zajmuje na stronie 30x20 od punktu (10, 10). Drugi palec dotyka i puszcza, a mysz bez przycisku się nie liczy.
+  6: [["pointerdown", { pointerId: 1, clientX: 35, clientY: 15 }], ["pointerdown", { pointerId: 2, clientX: 10, clientY: 29 }], ["pointerup", { pointerId: 2 }]],
+  7: [["pointermove", { pointerId: 1, buttons: 1, clientX: 25, clientY: 25 }], ["pointermove", { pointerId: 3, buttons: 0, clientX: 15, clientY: 15 }]],
 };
 
 const files = new Files([["inne/plik", "x"]]);
@@ -46,6 +49,7 @@ for (let i = 0; i < 2; i++) {
   const window = new AbortController();
   let shown = 0, prevented = 0;
   Object.assign(canvas, {
+    setPointerCapture() {}, getBoundingClientRect: () => ({ left: 10, top: 10, width: 30, height: 20 }),
     tabIndex: -1, focus() { seen.push("fokus"); },
     getContext: () => ({
       createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(4 * width * height) }),

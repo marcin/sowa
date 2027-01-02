@@ -1,0 +1,171 @@
+// Wycinek obrazu jako tekst: co `step` punktów jeden znak.
+fn shown(pixels: List<Int>, left: Int, top: Int, width: Int, height: Int, step: Int) -> List<String>
+  var out = []
+  var y = top
+  while y < top + height
+    var row = ""
+    var x = left
+    while x < left + width
+      row = row + sign(at(pixels, y * picture_width() + x))
+      x = x + step
+    out = out + [row]
+    y = y + step
+  return out
+
+// "." tło, "o" przycisk, "+" szary napis, "#" biały napis, "!" czerwony napis.
+fn sign(color: Int) -> String
+  if color == rgb(14, 16, 28)
+    return "."
+  if color == rgb(44, 49, 78)
+    return "o"
+  if color == rgb(130, 138, 170)
+    return "+"
+  if color == rgb(240, 242, 250)
+    return "#"
+  if color == rgb(236, 88, 88)
+    return "!"
+  return "?"
+
+// Skrajne punkty obrazu z podanym znakiem, których dotknięcie zastępuje klawisz: lewy, górny, prawy i dolny.
+fn edges(pixels: List<Int>, over: Bool, key: String, signs: List<String>) -> List<Int>
+  var found = []
+  var i = 0
+  while i < len(pixels)
+    if contains(signs, sign(at(pixels, i))) && keys_at([i], over) == [key]
+      x = i % picture_width()
+      y = i / picture_width()
+      if len(found) == 0
+        found = [x, y, x, y]
+      else
+        found = [smaller(at(found, 0), x), at(found, 1), larger(at(found, 2), x), y]
+    i = i + 1
+  return found
+
+fn smaller(a: Int, b: Int) -> Int
+  if a < b
+    return a
+  return b
+
+fn larger(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b
+
+test Obraz ma pod grą pasek na przyciski
+  image = with_buttons(picture(new_game(T, I)), false)
+  len(image) == picture_width() * 316
+
+test Dotknięcie przycisku zastępuje klawisz, który jest na nim narysowany
+  image = with_buttons(picture(new_game(T, I)), false)
+  edges(image, false, "left", ["o", "#"]) == [12, 264, 47, 303]
+  edges(image, false, "right", ["o", "#"]) == [54, 264, 89, 303]
+  edges(image, false, "down", ["o", "#"]) == [96, 264, 131, 303]
+  edges(image, false, "space", ["o", "#"]) == [138, 264, 173, 303]
+  edges(image, false, "up", ["o", "#"]) == [180, 264, 215, 303]
+
+test Znaki stoją na środku przycisków
+  image = with_buttons(picture(new_game(T, I)), false)
+  edges(image, false, "left", ["#"]) == [23, 277, 37, 291]
+  edges(image, false, "right", ["#"]) == [65, 277, 79, 291]
+  edges(image, false, "down", ["#"]) == [107, 277, 121, 291]
+  edges(image, false, "space", ["#"]) == [149, 274, 163, 294]
+  edges(image, false, "up", ["#"]) == [191, 277, 205, 294]
+  shown(image, 12, 264, 204, 40, 3) == [
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooo#ooooo..oooooooooooo",
+    "oooooo#ooooo..oooooo#ooooo..oooooo#ooooo..oooooo#ooooo..ooooo##o#ooo",
+    "ooooo#oooooo..ooooooo#oooo..oooooo#ooooo..oooo#o#o#ooo..oooo#oo##ooo",
+    "oooo#####ooo..oooo#####ooo..oooo#o#o#ooo..ooooo###oooo..oooo#o###ooo",
+    "ooooo#oooooo..ooooooo#oooo..ooooo###oooo..oooooo#ooooo..oooo#ooooooo",
+    "oooooo#ooooo..oooooo#ooooo..oooooo#ooooo..oooooooooooo..oooo#ooo#ooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooo#####ooo..ooooo###oooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo",
+    "oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo..oooooooooooo"
+  ]
+
+test Po końcu gry jeden przycisk zaczyna nową
+  image = with_buttons(picture(new_game(T, I) with over: true), true)
+  edges(image, true, "enter", ["o", "#"]) == [12, 264, 131, 303]
+  edges(image, true, "enter", ["#"]) == [45, 281, 98, 287]
+  shown(image, 45, 281, 56, 7, 1) == [
+    "#ooo#oo#####oo#ooo#oooooooooo###oooo###ooo#ooo#oo#####oo",
+    "##oo#oo#oooooo#ooo#ooooooooo#ooo#oo#ooo#oo##o##oo#oooooo",
+    "#o#o#oo#oooooo#ooo#ooooooooo#oooooo#ooo#oo#o#o#oo#oooooo",
+    "#o#o#oo####ooo#o#o#ooooooooo#o###oo#####oo#o#o#oo####ooo",
+    "#oo##oo#oooooo#o#o#ooooooooo#ooo#oo#ooo#oo#ooo#oo#oooooo",
+    "#ooo#oo#oooooo##o##ooooooooo#ooo#oo#ooo#oo#ooo#oo#oooooo",
+    "#ooo#oo#####oo#ooo#oooooooooo###ooo#ooo#oo#ooo#oo#####oo"
+  ]
+
+test Dotyk liczy się tylko pod grą, a między przyciskami wygrywa bliższy
+  below = picture_width() * 264
+  keys_at([below - 1], false) == []
+  keys_at([below, below + 50, below + 51, below + 177, below + 227], false) == ["left", "left", "right", "up", "up"]
+  keys_at([below - 1, below + 134, below + 135], true) == ["enter"]
+
+test Napisy obok planszy
+  game = new_game(T, I)
+  image = picture(game)
+  shown(image, 144, 14, 35, 7, 1) == [
+    ".++++...+++....+++...++++...+++++..",
+    "+......+...+..+...+..+...+..+......",
+    "+......+......+...+..+...+..+......",
+    ".+++...+......+...+..++++...++++...",
+    "....+..+......+...+..+.+....+......",
+    "....+..+...+..+...+..+..+...+......",
+    "++++....+++....+++...+...+..+++++.."
+  ]
+  shown(image, 144, 50, 35, 7, 1) == [
+    "+.......+++...+...+..+++++...++++..",
+    "+........+....++..+..+......+......",
+    "+........+....+.+.+..+......+......",
+    "+........+....+.+.+..++++....+++...",
+    "+........+....+..++..+..........+..",
+    "+........+....+...+..+..........+..",
+    "+++++...+++...+...+..+++++..++++..."
+  ]
+  shown(image, 144, 86, 35, 7, 1) == [
+    "+......+++++..+...+..+++++..+......",
+    "+......+......+...+..+......+......",
+    "+......+......+...+..+......+......",
+    "+......++++...+...+..++++...+......",
+    "+......+......+...+..+......+......",
+    "+......+.......+.+...+......+......",
+    "+++++..+++++....+....+++++..+++++.."
+  ]
+  shown(image, 144, 122, 35, 7, 1) == [
+    "+...+..+++++..+...+..+++++.........",
+    "++..+..+......+...+....+...........",
+    "+.+.+..+.......+.+.....+...........",
+    "+.+.+..++++.....+......+...........",
+    "+..++..+.......+.+.....+...........",
+    "+...+..+......+...+....+...........",
+    "+...+..+++++..+...+....+..........."
+  ]
+  shown(picture(game with over: true), 144, 214, 70, 21, 1) == [
+    ".!!!....!!!...!...!..!!!!!..........!!!...!...!..!!!!!..!!!!..........",
+    "!...!..!...!..!!.!!..!.............!...!..!...!..!......!...!.........",
+    "!......!...!..!.!.!..!.............!...!..!...!..!......!...!.........",
+    "!.!!!..!!!!!..!.!.!..!!!!..........!...!..!...!..!!!!...!!!!..........",
+    "!...!..!...!..!...!..!.............!...!..!...!..!......!.!...........",
+    "!...!..!...!..!...!..!.............!...!...!.!...!......!..!..........",
+    ".!!!...!...!..!...!..!!!!!..........!!!.....!....!!!!!..!...!.........",
+    "......................................................................",
+    "......................................................................",
+    "......................................................................",
+    "......................................................................",
+    "......................................................................",
+    "......................................................................",
+    "......................................................................",
+    "#####..#...#..#####..#####..####.................#...#..#####..#...#..",
+    "#......##..#....#....#......#...#....#...........##..#..#......#...#..",
+    "#......#.#.#....#....#......#...#....#...........#.#.#..#......#...#..",
+    "####...#.#.#....#....####...####.................#.#.#..####...#.#.#..",
+    "#......#..##....#....#......#.#......#...........#..##..#......#.#.#..",
+    "#......#...#....#....#......#..#.....#...........#...#..#......##.##..",
+    "#####..#...#....#....#####..#...#................#...#..#####..#...#.."
+  ]

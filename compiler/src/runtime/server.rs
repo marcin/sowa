@@ -9,6 +9,8 @@
 // Połączenie zostaje otwarte na następne żądania. Żądania wysłane jedno za drugim bez czekania (potok)
 // dostają odpowiedzi w tej samej kolejności, jednym zapisem.
 // Bez TLS, HTTP/2 i Transfer-Encoding: chunked w żądaniu. HTTPS robi reverse proxy przed aplikacją.
+//
+// Z `processes` w sowa.toml takich pętli jest kilka, każda w osobnym procesie (`processes` na końcu pliku).
 
 use super::*;
 
@@ -408,6 +410,10 @@ impl Poll {
     fn fd(&self, i: usize) -> c_int {
         self.events[i].ident as c_int
     }
+    // Pilnuje gniazda, na którym słucha też inny proces.
+    fn listen(&self, fd: c_int) -> bool {
+        self.watch(fd, false, true)
+    }
     // Co się stało, w bitach libcurl: 1 dane, 2 miejsce na zapis, 4 błąd.
     fn what(&self, i: usize) -> c_int {
         let e = &self.events[i];
@@ -462,6 +468,13 @@ impl Poll {
         const MOD: c_int = 3;
         let mut e = Event { events: if write { OUT } else { IN }, data: fd as u64 };
         unsafe { epoll_ctl(self.fd, if new { ADD } else { MOD }, fd, &mut e) != -1 }
+    }
+    // Pilnuje gniazda, na którym słucha też inny proces: o nowym połączeniu system budzi jeden z nich, a nie wszystkie.
+    fn listen(&self, fd: c_int) -> bool {
+        const IN: u32 = 1;
+        const EXCLUSIVE: u32 = 1 << 28;
+        let mut e = Event { events: IN | EXCLUSIVE, data: fd as u64 };
+        unsafe { epoll_ctl(self.fd, 1, fd, &mut e) != -1 }
     }
     fn wait(&mut self, ms: i64) -> usize {
         unsafe { epoll_wait(self.fd, self.events.as_mut_ptr(), EVENTS as c_int, ms.min(c_int::MAX as i64) as c_int) }.max(0) as usize
@@ -791,7 +804,7 @@ impl Srv<'_> {
                 if self.open == 0 && !matches!(self.job, Job::Parked(_)) {
                     return;
                 }
-                if quit && self.owes() {
+                if quit && self.owes() && processes::first_to_say() {
                     out_write(tr("Sowa: finishing what has started; the next Ctrl+C stops at once\n", "Sowa: kończę to, co zaczęte; następne Ctrl+C kończy od razu\n"));
                 }
             }
@@ -826,6 +839,8 @@ impl Srv<'_> {
         }
         // Żądania, które już przyszły, dostaną jeszcze odpowiedź.
         self.accept(&l);
+        // Samo zamknięcie na Linuksie nie wystarcza, gdy to gniazdo ma jeszcze inny proces.
+        self.poll.leave(std::os::fd::AsRawFd::as_raw_fd(&l));
         drop(l);
         self.left = 0;
         for fd in 0..self.conns.len() {
@@ -942,7 +957,8 @@ impl Srv<'_> {
         use std::os::fd::AsRawFd;
         const ENFILE: i32 = 23;
         const EMFILE: i32 = 24;
-        for _ in 0..64 {
+        // Gdy procesów jest kilka, resztę połączeń biorą te, które mają akurat mniej pracy.
+        for _ in 0..if processes::split() && !self.stopping { 1 } else { 64 } {
             match l.accept() {
                 Ok((c, _)) => {
                     let c = if self.crew.is_some() { crew::make_room(c) } else { c };
@@ -1536,9 +1552,16 @@ fn say_error(e: &Ctl, hidden: &Hidden) {
     eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(e, hidden));
 }
 
+// `log = false` w sowa.toml.
+#[cfg(not(sowa_mini))]
+pub static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Wiersz w logu serwera.
 #[cfg(not(sowa_mini))]
 fn log(r: &HttpReq, code: u16, took: std::time::Duration) {
+    if QUIET.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let t = (took.as_micros() + 50) / 100;
     OUT.with(|o| {
         let mut o = o.borrow_mut();
@@ -1599,11 +1622,21 @@ mod quiet {
         fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
     }
     const ENDS: [c_int; 2] = [2, 15];
+    // Tym sygnałem proces nadrzędny zatrzymuje pozostałe (`processes`): SIGUSR1.
+    pub const STOP: c_int = if cfg!(target_os = "macos") { 30 } else { 10 };
     const USUAL: usize = 0;
     const IGNORED: usize = 1;
     static PIPE: AtomicI32 = AtomicI32::new(-1);
     static WHICH: AtomicI32 = AtomicI32::new(0);
 
+    // Ctrl+C i systemd dają sygnał wszystkim procesom naraz. Jeden z kilku słucha więc tylko nadrzędnego, bo inaczej
+    // dostałby dwa i skończył od razu.
+    extern "C" fn on_shared(_: c_int) {}
+    extern "C" fn on_stop(sig: c_int) {
+        WHICH.store(sig, SeqCst);
+        // SAFETY: w obsłudze sygnału wolno wołać write.
+        unsafe { write(PIPE.load(SeqCst), b"!".as_ptr().cast(), 1) };
+    }
     extern "C" fn on_end(sig: c_int) {
         WHICH.store(sig, SeqCst);
         // SAFETY: w obsłudze sygnału wolno wołać signal i write.
@@ -1625,10 +1658,16 @@ mod quiet {
             return None;
         }
         PIPE.store(write.into_raw_fd(), SeqCst);
+        let mut on: extern "C" fn(c_int) = on_end;
+        if processes::split() {
+            on = on_shared;
+            // SAFETY: on_stop woła tylko to, co wolno w obsłudze sygnału.
+            unsafe { signal(STOP, on_stop as extern "C" fn(c_int) as usize) };
+        }
         for s in ENDS {
-            // SAFETY: on_end woła tylko to, co wolno w obsłudze sygnału.
+            // SAFETY: on_end woła tylko to, co wolno w obsłudze sygnału, a on_shared nic.
             unsafe {
-                if signal(s, on_end as extern "C" fn(c_int) as usize) == IGNORED {
+                if signal(s, on as usize) == IGNORED {
                     signal(s, IGNORED);
                 }
             }
@@ -1641,7 +1680,7 @@ mod quiet {
         let sig = WHICH.load(SeqCst);
         // SAFETY: bez wskaźników.
         unsafe { raise(sig) };
-        // Pierwszy proces w kontenerze takiego sygnału nie dostaje.
+        // Pierwszy proces w kontenerze takiego sygnału nie dostaje, a jeden z kilku ma na STOP własną obsługę.
         std::process::exit(128 + sig)
     }
 }
@@ -1652,18 +1691,25 @@ pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
     use std::os::fd::AsRawFd;
     let listen = site.listen;
     let bad = |e: std::io::Error| terr(t!("Server: cannot listen on {}: {}", "Server: nie da się słuchać na {}: {}", listen, e));
-    let (l, poll) = match (std::net::TcpListener::bind(listen), Poll::new()) {
+    // Kolejny proces słucha tam, gdzie pierwszy.
+    let given = processes::listener();
+    let first = given.is_none();
+    let (l, poll) = match (given.map_or_else(|| std::net::TcpListener::bind(listen), Ok), Poll::new()) {
         (Ok(l), Ok(p)) => (l, p),
         (Err(e), _) | (_, Err(e)) => return bad(e),
     };
-    if l.set_nonblocking(true).is_err() || !poll.watch(l.as_raw_fd(), false, true) {
+    let fd = l.as_raw_fd();
+    if l.set_nonblocking(true).is_err() || !(if processes::split() { poll.listen(fd) } else { poll.watch(fd, false, true) }) {
         return bad(std::io::Error::last_os_error());
     }
     more_files();
-    let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
-    let host = if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host };
-    out_write(&t!("Sowa: server at http://{}:{}\n", "Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
-    out_flush();
+    if first {
+        let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
+        let host = if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host };
+        out_write(&t!("Sowa: server at http://{}:{}\n", "Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
+        out_flush();
+        processes::share(&l);
+    }
     // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
     let own = lookup("Request").ok().filter(|t| matches!(**t, Ty::Rec(..)));
     let req = match own {
@@ -1689,7 +1735,8 @@ pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
         site,
         handler,
         work,
-        job: if matches!(work, V::Unit) { Job::Off } else { Job::Rest(now) },
+        // Dwa wywołania nie trwają naraz także wtedy, gdy procesów jest kilka.
+        job: if matches!(work, V::Unit) || processes::number() != 0 { Job::Off } else { Job::Rest(now) },
         bell,
         stopping: false,
         req,
@@ -1717,4 +1764,309 @@ pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
     };
     srv.run(l);
     quiet::end()
+}
+
+// Kilka procesów serwera (`processes` w sowa.toml), każdy na swoim rdzeniu.
+//
+// Proces nadrzędny rozdziela je, zanim program zacznie wątki i otworzy cokolwiek, a potem tylko ich pilnuje. Każdy
+// wykonuje całe main, więc ma własne połączenia z bazą. Pierwszy dochodzi do `serve`, zajmuje adres i oddaje gniazdo
+// nadrzędnemu, a dopiero wtedy ruszają pozostałe i słuchają na tym samym gnieździe. Dzięki temu to, co main robi przed
+// `serve`, pierwszy raz dzieje się w jednym procesie, a program, który tym razem nie doszedł do `serve`, robi to raz.
+//
+// Program na macOS, który dzieli się, gdy ma już wątki, pada potem w bibliotekach systemu: woła je libcurl. Dlatego
+// `sowa run` zostaje przy jednym procesie, bo kompilator ma wtedy wątki.
+//
+// Koniec jednego procesu kończy wszystkie, z jego kodem, tak jak w programie z jednym.
+#[cfg(not(any(sowa_mini, target_family = "wasm")))]
+pub(super) mod processes {
+    use super::*;
+    use core::ffi::c_void;
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::SeqCst};
+
+    unsafe extern "C" {
+        fn fork() -> c_int;
+        fn waitpid(pid: c_int, status: *mut c_int, how: c_int) -> c_int;
+        fn kill(pid: c_int, sig: c_int) -> c_int;
+        fn raise(sig: c_int) -> c_int;
+        fn signal(sig: c_int, on: usize) -> usize;
+        fn sigfillset(set: *mut [u64; 32]) -> c_int;
+        fn pthread_sigmask(how: c_int, new: *const [u64; 32], old: *mut [u64; 32]) -> c_int;
+        fn sendmsg(fd: c_int, m: *const Msg, flags: c_int) -> isize;
+        fn recvmsg(fd: c_int, m: *mut Msg, flags: c_int) -> isize;
+        fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
+        fn _exit(code: c_int) -> !;
+    }
+
+    // Tyle najwyżej przyjmuje sowa.toml (check.rs).
+    pub const MOST: usize = 256;
+    // Procesy, które działają. Nadrzędny czyta je też w obsłudze sygnału.
+    static PIDS: [AtomicI32; MOST] = [const { AtomicI32::new(0) }; MOST];
+    // Sygnał, którym ktoś kończy program. 0: nikt.
+    static ASKED: AtomicI32 = AtomicI32::new(0);
+    // Ile ich jest i który to (od 0). Przy jednym oba to 0.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    // Gniazdo pierwszego procesu. -1: jeszcze go nie ma.
+    static LISTENER: AtomicI32 = AtomicI32::new(-1);
+    // Połączenie z procesem nadrzędnym.
+    static PARENT: AtomicI32 = AtomicI32::new(-1);
+
+    // Pamięć wspólna dla wszystkich procesów: czy któryś napisał już, że kończy to, co zaczęte.
+    static SAID: AtomicPtr<AtomicBool> = AtomicPtr::new(std::ptr::null_mut());
+
+    const HUP: c_int = 1;
+    const INT: c_int = 2;
+    const KILL: c_int = 9;
+    const TERM: c_int = 15;
+    const IGNORED: usize = 1;
+
+    pub fn split() -> bool {
+        COUNT.load(SeqCst) > 1
+    }
+    pub fn number() -> u32 {
+        NUMBER.load(SeqCst)
+    }
+
+    // Wiersz o zatrzymaniu ma być jeden, a nie po jednym z każdego procesu.
+    pub fn first_to_say() -> bool {
+        // SAFETY: pamięć z `start` jest do końca programu.
+        unsafe { SAID.load(SeqCst).as_ref() }.is_none_or(|said| !said.swap(true, SeqCst))
+    }
+
+    // Dzieli program na `n` procesów i wraca w każdym z nich, a w nadrzędnym nigdy. Przy jednym nic nie robi.
+    pub fn start(n: u32) {
+        if n < 2 || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
+            return;
+        }
+        COUNT.store(n, SeqCst);
+        // SAFETY: nowa pamięć z zerami, wspólna po fork (MAP_SHARED | MAP_ANON). Bez niej każdy napisze swoje.
+        let said = unsafe { mmap(std::ptr::null_mut(), size_of::<AtomicBool>(), 3, if cfg!(target_os = "macos") { 0x1001 } else { 0x21 }, -1, 0) };
+        if said as isize != -1 {
+            SAID.store(said.cast(), SeqCst);
+        }
+        // Sygnał do nadrzędnego dostają wszystkie procesy. Ten, który program miał pomijać (nohup), pomija dalej.
+        let stops = [HUP, INT, TERM].map(|sig| {
+            // SAFETY: pass woła tylko funkcje, które wolno wołać w obsłudze sygnału.
+            let before = unsafe { signal(sig, pass as extern "C" fn(c_int) as usize) };
+            if before == IGNORED {
+                unsafe { signal(sig, IGNORED) };
+            }
+            (sig, before)
+        });
+        // Koniec nadrzędnego zamyka te połączenia, po czym kończą się procesy (child).
+        let mut links = vec![];
+        let mut failed = None;
+        for i in 0..(n as usize).min(MOST) {
+            let (mine, theirs) = match UnixStream::pair() {
+                Ok(p) => p,
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            };
+            // Sygnał między sprawdzeniem ASKED a zapisaniem numeru procesu czeka, aż będzie wiadomo, komu go podać.
+            // SAFETY: zestawy sygnałów mają najwyżej tyle miejsca, a program nie ma jeszcze wątków.
+            let pid = unsafe {
+                let (mut all, mut before) = ([0; 32], [0; 32]);
+                sigfillset(&mut all);
+                let (block, restore) = if cfg!(target_os = "macos") { (1, 3) } else { (0, 2) };
+                pthread_sigmask(block, &all, &mut before);
+                let pid = if ASKED.load(SeqCst) == 0 { Some(fork()) } else { None };
+                if pid == Some(0) {
+                    for (sig, before) in stops {
+                        signal(sig, before);
+                    }
+                    // Zanim serwer ruszy, nie ma czego kończyć.
+                    signal(quiet::STOP, 0);
+                }
+                PIDS[i].store(pid.unwrap_or(0).max(0), SeqCst);
+                pthread_sigmask(restore, &before, std::ptr::null_mut());
+                pid
+            };
+            let Some(pid) = pid else { break };
+            if pid == 0 {
+                drop((links, mine));
+                NUMBER.store(i as u32, SeqCst);
+                return child(theirs);
+            }
+            if pid < 0 {
+                failed = Some(std::io::Error::last_os_error());
+                break;
+            }
+            drop(theirs);
+            if i == 0 {
+                match receive(&mine) {
+                    Some(l) => LISTENER.store(l, SeqCst),
+                    // Skończył się przed `serve`, np. program dostał inne polecenie.
+                    None => break,
+                }
+            }
+            links.push(mine);
+        }
+        // Zatrzymany serwer przestaje słuchać dopiero wtedy, gdy gniazda nie ma nikt.
+        drop(listener());
+        let code = supervise(failed.is_some());
+        if let Some(e) = failed {
+            eprintln!("{}", t!("program error: cannot start {} processes (processes in sowa.toml): {}", "błąd programu: nie da się uruchomić {} procesów (processes w sowa.toml): {}", n, e));
+        }
+        let asked = ASKED.load(SeqCst);
+        if asked != 0 {
+            // Kto czeka na program, widzi, że skończył go sygnał, tak jak przy jednym procesie.
+            unsafe {
+                signal(asked, 0);
+                raise(asked);
+            }
+            // Pierwszy proces w kontenerze takiego sygnału nie dostaje.
+            std::process::exit(128 + asked);
+        }
+        std::process::exit(code)
+    }
+
+    // Czeka na koniec wszystkich procesów. Gdy któryś skończy się sam, kończy też pozostałe, a program ma jego kod. Po
+    // sygnale każdy kończy w swoim czasie.
+    fn supervise(stop: bool) -> c_int {
+        let mut code = stop.then_some(1);
+        if stop {
+            pass_on(KILL);
+        }
+        while PIDS.iter().any(|p| p.load(SeqCst) != 0) {
+            let mut status = 0;
+            // SAFETY: czeka na dowolny proces potomny.
+            let pid = unsafe { waitpid(-1, &mut status, 0) };
+            if pid < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break;
+            }
+            // Proces numer 1 w kontenerze dostaje też cudze.
+            let Some(p) = PIDS.iter().find(|p| p.load(SeqCst) == pid) else { continue };
+            p.store(0, SeqCst);
+            if code.is_none() {
+                code = Some(if status & 127 == 0 { status >> 8 & 255 } else { 128 + (status & 127) });
+                if ASKED.load(SeqCst) == 0 {
+                    pass_on(KILL);
+                }
+            }
+        }
+        code.unwrap_or(1)
+    }
+
+    // Pierwszy sygnał pozwala dokończyć to, co zaczęte, a drugi kończy od razu, tak jak przy jednym procesie (`quiet`).
+    extern "C" fn pass(sig: c_int) {
+        let again = ASKED.swap(sig, SeqCst) != 0;
+        pass_on(if again || sig == HUP { KILL } else { quiet::STOP });
+    }
+    fn pass_on(sig: c_int) {
+        for p in PIDS.iter().map(|p| p.load(SeqCst)).filter(|p| *p != 0) {
+            // SAFETY: proces potomny, na którego koniec nadrzędny jeszcze czeka, więc numeru nie ma nikt inny.
+            unsafe { kill(p, sig) };
+        }
+    }
+
+    fn child(link: UnixStream) {
+        PARENT.store(link.as_raw_fd(), SeqCst);
+        // Nadrzędny nic nie pisze, więc odczyt kończy się dopiero razem z nim.
+        let watch = std::thread::Builder::new().stack_size(64 << 10).spawn(move || {
+            use std::io::Read;
+            while (&link).read(&mut [0]).is_err_and(|e| e.kind() == std::io::ErrorKind::Interrupted) {}
+            // SAFETY: kończy proces razem ze wszystkimi wątkami.
+            unsafe { _exit(128 + TERM) }
+        });
+        if let Err(e) = watch {
+            panic!("{}", e);
+        }
+    }
+
+    // Gniazdo dla kolejnego procesu.
+    pub fn listener() -> Option<std::net::TcpListener> {
+        let fd = LISTENER.swap(-1, SeqCst);
+        // SAFETY: proces ma własny deskryptor tego gniazda i bierze go raz.
+        (fd >= 0).then(|| unsafe { std::net::TcpListener::from_raw_fd(fd) })
+    }
+
+    #[cfg(target_os = "linux")]
+    type Size = usize;
+    #[cfg(not(target_os = "linux"))]
+    type Size = u32;
+    #[repr(C)]
+    struct Msg {
+        name: *mut c_void,
+        name_len: u32,
+        parts: *mut Part,
+        count: Size,
+        control: *mut Control,
+        control_len: Size,
+        flags: c_int,
+    }
+    #[repr(C)]
+    struct Part(*mut u8, usize);
+    // cmsghdr z jednym deskryptorem.
+    #[repr(C)]
+    struct Control {
+        len: Size,
+        level: c_int,
+        kind: c_int,
+        fd: c_int,
+    }
+    // Deskryptor idzie razem z jednym bajtem. SOL_SOCKET i SCM_RIGHTS.
+    fn message<X>(fd: c_int, f: impl FnOnce(&mut Msg) -> X) -> (X, Control) {
+        let mut byte = 0;
+        let mut part = Part(&mut byte, 1);
+        let len = core::mem::offset_of!(Control, fd) + 4;
+        let mut control = Control { len: len as Size, level: if cfg!(target_os = "linux") { 1 } else { 0xffff }, kind: 1, fd };
+        let control_len = size_of::<Control>() as Size;
+        let mut m = Msg { name: std::ptr::null_mut(), name_len: 0, parts: &mut part, count: 1, control: &mut control, control_len, flags: 0 };
+        let x = f(&mut m);
+        (x, control)
+    }
+
+    // Pierwszy proces słucha: oddaje gniazdo, a nadrzędny uruchamia pozostałe.
+    pub fn share(l: &std::net::TcpListener) {
+        let parent = PARENT.load(SeqCst);
+        if parent < 0 || number() != 0 {
+            return;
+        }
+        // SAFETY: message wypełnia całą strukturę, a bufory żyją do końca wywołania.
+        let (sent, _) = message(l.as_raw_fd(), |m| unsafe { sendmsg(parent, m, 0) });
+        if sent != 1 {
+            panic!("sendmsg: {}", std::io::Error::last_os_error());
+        }
+    }
+
+    // None: pierwszy proces skończył się i nie słucha.
+    fn receive(from: &UnixStream) -> Option<c_int> {
+        loop {
+            // SAFETY: jak w share.
+            let (got, control) = message(-1, |m| unsafe { recvmsg(from.as_raw_fd(), m, 0) });
+            if got < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if got != 1 || control.fd < 0 {
+                return None;
+            }
+            // Kopia ma FD_CLOEXEC, więc nie dostaną jej programy, które uruchamia serwer.
+            // SAFETY: deskryptor przyszedł przed chwilą i nikt inny go nie ma.
+            return unsafe { OwnedFd::from_raw_fd(control.fd) }.try_clone().ok().map(|l| l.into_raw_fd());
+        }
+    }
+}
+// WebAssembly nie ma procesów, a mały runtime serwera.
+#[cfg(all(not(sowa_mini), target_family = "wasm"))]
+mod processes {
+    pub fn split() -> bool {
+        false
+    }
+    pub fn number() -> u32 {
+        0
+    }
+    pub fn first_to_say() -> bool {
+        true
+    }
+    pub fn listener() -> Option<std::net::TcpListener> {
+        None
+    }
+    pub fn share(_: &std::net::TcpListener) {}
 }
