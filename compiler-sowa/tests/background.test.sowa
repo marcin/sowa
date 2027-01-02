@@ -121,3 +121,112 @@ test Praca w tle ma jedną postać: background i lambda bez parametru i bez wyni
     "app: 17 errors",
   ], "\n") + "\n"
   english.code == 1
+
+test Wynik pracy w tle, transakcji i map: kto musi go dać, a kto nie może
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn handle(req: Request, db: Db) -> Response",
+    "  n = [len(req.path)].map((x => x + 1))",
+    "  db.save(\"queue\", key: req.path, value: at(n, 0) == 2)",
+    "  return Ok(body: req.path)",
+    "",
+    "fn main(db: Db, api: Http, web: Server)",
+    "  web.serve(background: () => send(db, api), handler: _ => 5)",
+    "",
+    "fn block(db: Db, api: Http, web: Server)",
+    "  web.serve(req => handle(req, db), background: () =>",
+    "    if db.get<Bool>(\"queue\", key: \"/a\") is Bool",
+    "      return 5",
+    "    send(db, api)",
+    "  )",
+    "",
+    "fn others(db: Db) -> List<Int>",
+    "  saved = db.transaction(t =>",
+    "    t.save(\"queue\", key: \"/a\", value: true)",
+    "  )",
+    "  if saved is DbError",
+    "    return []",
+    "  n = db.transaction(t =>",
+    "    if t.get<Bool>(\"queue\", key: \"/a\") is Bool",
+    "      return 5",
+    "    t.save(\"queue\", key: \"/a\", value: true)",
+    "  )",
+    "  if n is DbError",
+    "    return []",
+    "  return [1].map(x =>",
+    "    y = x + 1",
+    "  )",
+    "",
+    "fn send(db: Db, api: Http)",
+    "  if api.post(\"/a\", \"x\") is HttpResponse",
+    "    db.save(\"queue\", key: \"/a\", value: true)",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app"])
+  r.errors == join([
+    "warning: impl/main.impl.sowa:30: y is not used",
+    "error: impl/main.impl.sowa:7: the server does not know the response Int; it knows Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, InternalServerError, BadGateway, Unavailable",
+    "error: impl/main.impl.sowa:12: nobody reads the result of background: write return without a value",
+    "error: impl/main.impl.sowa:25: a lambda in transaction must return a value, but it ends here without `return`",
+    "error: impl/main.impl.sowa:30: a lambda in map must return a value, but it ends here without `return`",
+    "app: 4 errors",
+  ], "\n") + "\n"
+  r.code == 1
+
+test Po wysłaniu zapisuje też praca w tle, a każde jej wywołanie jest jak jedno zapytanie
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn handle(req: Request, db: Db) -> Response",
+    "  db.save(\"queue\", key: req.path, value: true)",
+    "  return Ok(body: req.path)",
+    "",
+    "fn main(db: Db, api: Http, web: Server)",
+    "  web.serve(req => handle(req, db))",
+  ], "\n") + "\n") is FileSaved
+  request = run_main(args: ["dump", "late", "app"])
+  request.output == join([
+    "handle: wysyła nie, zapisuje \"queue\", po wysłaniu -",
+    "serve: -",
+    "wynik: nie dotyczy",
+  ], "\n") + "\n"
+  files.write("app/impl/main.impl.sowa", join([
+    "fn handle(req: Request, db: Db) -> Response",
+    "  db.save(\"queue\", key: req.path, value: true)",
+    "  return Ok(body: req.path)",
+    "",
+    "fn main(db: Db, api: Http, web: Server)",
+    "  web.serve(req => handle(req, db), background: () => send(db, api))",
+    "",
+    "fn send(db: Db, api: Http)",
+    "  if api.post(\"/a\", \"x\") is HttpResponse",
+    "    db.save(\"sent\", key: \"/a\", value: true)",
+  ], "\n") + "\n") is FileSaved
+  background = run_main(args: ["dump", "late", "app"])
+  background.output == join([
+    "handle: wysyła nie, zapisuje \"queue\", po wysłaniu -",
+    "send: wysyła tak, zapisuje \"sent\", po wysłaniu \"sent\"",
+    "serve: \"sent\"",
+    "wynik: \"sent\"",
+  ], "\n") + "\n"
+  files.write("app/impl/main.impl.sowa", join([
+    "fn handle(req: Request, db: Db) -> Response",
+    "  db.save(\"queue\", key: req.path, value: true)",
+    "  return Ok(body: req.path)",
+    "",
+    "fn main(db: Db, api: Http, web: Server)",
+    "  web.serve(answer, background: () => send(db, api))",
+    "",
+    "fn send(db: Db, api: Http)",
+    "  if api.post(\"/a\", \"x\") is HttpResponse",
+    "    db.save(\"sent\", key: \"/a\", value: true)",
+  ], "\n") + "\n") is FileSaved
+  unknown = run_main(args: ["dump", "late", "app"])
+  unknown.output == join([
+    "handle: wysyła nie, zapisuje \"queue\", po wysłaniu -",
+    "main: wysyła tak, zapisuje \"sent\", po wysłaniu \"sent\"",
+    "send: wysyła tak, zapisuje \"sent\", po wysłaniu \"sent\"",
+    "serve: -",
+    "nie wiadomo, co się wykona",
+    "wynik: *",
+  ], "\n") + "\n"
