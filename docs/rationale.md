@@ -1179,7 +1179,7 @@ Odrzucone:
 - **Nowe pobranie zamiast błędu, gdy pliki nie zgadzają się z hashem:** zniknęłyby zmiany, które ktoś zrobił tam ręcznie.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
-- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Tak samo `postgres` miał 2.0.3 po jednym dniu, a `iban`, `search` i `slownie` zaczęły od 1.0.0. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
+- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Tak samo `postgres` miał 2.0.3 po jednym dniu, a `iban`, `search` i `slownie` zaczęły od 1.0.0. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.0.1](libraries.md#od-001-do-100), a o 1.0.0 decyduje człowiek.
 
 Koszty:
 
@@ -1202,17 +1202,20 @@ Odrzucone:
 
 Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-wersji). W Cargo i npm wybiera go autor, więc zależy od tego, czy pamiętał o wszystkim. Elm liczy go z typów, a Sowa ma w sygnaturze także warunki i przykłady, więc widzi np. ostrzejszy warunek parametru.
 
-W 0.x środkowa liczba mówi tylko, że wersje do siebie nie pasują. Do 2027-01-02 zwiększała ją też nowa funkcja. Po dodaniu `bcrypt_matches` do `crypto` (0.1 → 0.2) trzeba było wydać od nowa `soweb` i `postgres`, a po dodaniu szyfrowania (0.2 → 0.3) jeszcze raz, choć stare funkcje `crypto` się nie zmieniły. Teraz nowa funkcja zwiększa ostatnią liczbę, tak jak w [Cargo](https://doc.rust-lang.org/cargo/reference/semver.html#change-categories), więc podnosi ją `sowa update`. Ceną jest to, że z samego numeru 0.1.2 nie widać, czy doszła funkcja, czy poprawka. Mówi to `sowa review`.
+Każde wydanie zwiększa numer o 0.0.1, a po 0.0.9 jest 0.1.0. Nikt nie musi się zastanawiać, którą liczbę podnieść. Zgodność mówi sama pierwsza liczba. Do 2027-01-02 w 0.x mówiła ją środkowa, a takie wersje do siebie nie pasowały. Po dodaniu `bcrypt_matches` do `crypto` (0.1 → 0.2) trzeba było wydać od nowa `soweb` i `postgres`, a po dodaniu szyfrowania (0.2 → 0.3) jeszcze raz, choć stare funkcje `crypto` się nie zmieniły. Ponieważ aplikacja ma każdą bibliotekę w jednej wersji, musiała też zmienić wszystkie naraz. W ciągu jednej doby dało to sześć PR-ów, które tylko podnosiły wersje. Dart nazywa to [version lock](https://dart.dev/tools/pub/versioning): nikt nie może zrobić pierwszego kroku, bo zmusza on do zmiany wszystkich pozostałych.
+
+Ceną jest to, że w 0.x numer nie ostrzega przed zmianą, która psuje aplikacje. Zastępują go trzy rzeczy. `sowa review` w bibliotece mówi, że zmiana może zepsuć aplikacje, i AI samo takiej nie wydaje. `sowa add` i `sowa update` sprawdzają, czy typy bibliotek pasują do siebie, i w razie błędu zostawiają starą wersję. Kod samej aplikacji sprawdza `sowa check`. Zdanie o decyzji człowieka wypisuje sam raport, bo agent w repozytorium biblioteki nie widzi zasad Sowy. W bibliotece zostaje też czasem stara funkcja obok nowej, aż człowiek zgodzi się ją usunąć.
 
 Odrzucone:
 
-- **W 0.x nowsza środkowa liczba też pasuje, gdy biblioteka tylko coś dodała:** z numeru nie byłoby tego widać, więc `sowa check` musiałby mieć kod obu wersji i je porównywać.
-- **W 0.x ostatnia liczba także po zmianie, która psuje aplikacje:** `sowa update` podnosiłby wtedy do wersji, z którą program się nie kompiluje, a `sowa check` nie zauważyłby, że dwie biblioteki potrzebują niezgodnych wersji trzeciej.
+- **W 0.x niezgodność w środkowej liczbie, tak jak w [Cargo](https://doc.rust-lang.org/cargo/reference/semver.html#change-categories):** tak było do 2027-01-02. Środkowa liczba rośnie teraz także po dziewiątym zwykłym wydaniu, więc co dziesiąte blokowałoby wszystkie aplikacje i biblioteki, które danej używają.
+- **1.0.0 po 0.9.9:** 1.0.0 znaczy, że funkcje się już nie zmienią, a dziewięćdziesiąt dziewięć wydań tego nie obiecuje.
+- **Od 1.0.0 środkowa liczba po nowej funkcji:** numer mówiłby, że doszła funkcja, ale byłyby to dwie reguły zamiast jednej. Co się zmieniło, mówi `sowa review`.
 - **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
 - **Numer względem gałęzi z `--base`:** gdy na `main` czeka niewydana zmiana, która psuje aplikacje, następny PR z samą poprawką dostałby 1.0.2.
 - **Blokada złego numeru w `sowa add`:** `sowa add` pobiera jedną wersję i nie zna poprzednich. Aplikacja ma dokładną wersję i hash, a zmianę pokazuje jej `sowa review`, więc zły numer niczego po cichu nie zmieni.
-- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-010-do-100). W 0.x taka zmiana zwiększa więc środkową liczbę.
-- **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
+- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-001-do-100).
+- **Zmieniony `example` jako zwykła poprawka, gdy naprawia błąd:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc raport pisze, że zmiana może zepsuć aplikacje. Przypadki brzegowe stoją w `tests/` i tego nie robią.
 - **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
 ### Biblioteki, które używają innych
@@ -1231,7 +1234,7 @@ Odrzucone:
 Koszty:
 
 - Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
-- W 0.x zdarza się to częściej, bo zmiana, która psuje aplikacje, nie czeka tam na decyzję człowieka.
+- W 0.x pierwsza liczba jest ta sama, więc o tym, że dwie biblioteki nie pasują do jednej wersji trzeciej, mówią dopiero typy w `sowa check`.
 - `sowa.toml` jest dłuższy, a po usunięciu biblioteki linie tych, których używała, zostają.
 
 ### Świeża wersja i przykłady ze starej

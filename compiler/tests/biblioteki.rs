@@ -886,7 +886,7 @@ fn wersja_gdy_aplikacje_moga_przestac_dzialac() {
 
 #[test]
 fn wersja_gdy_aplikacje_dzialaja_dalej() {
-    let minor = "Wersja: 1.1.0 (ostatnia to 1.0.1), bo daje aplikacjom więcej: ";
+    let minor = "Wersja: 1.0.2 (ostatnia to 1.0.1), bo daje aplikacjom więcej: ";
     let patch = "Wersja: 1.0.2 (ostatnia to 1.0.1), bo nie zmienia tego, co biblioteka obiecuje aplikacjom\n";
     let all: &[(&str, &[(&str, &str)], &str, &str)] = &[
         ("nowa", &[("== Empty\n", "== Empty\n\nfn twice(n: Int) -> Int\n"), ("n: 2)\n", "n: 2)\n\nfn twice(n: Int) -> Int\n  return n * 2\n")], "nowa funkcja", "twice"),
@@ -1034,7 +1034,7 @@ fn wersja_liczy_sie_od_ostatniego_wydania() {
     let text = review_lib(&lib);
     assert!(text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0)") && text.contains("uwaga: tag v2.0.0 już jest, ale poza tą gałęzią"), "{}", text);
     let text = sowa(&lib, &["review", "--base", "v1.10.0", "--lang", "en"], b"").text();
-    for want in ["[1] breaks apps      double", "Version: 2.0.0 (the last one is 1.10.0), because it can break apps: double\n  note: tag v2.0.0 already exists, but not on this branch\n"] {
+    for want in ["[1] breaks apps      double", "Version: 2.0.0 (the last one is 1.10.0), because it can break apps: double\n  note: tag v2.0.0 already exists, but not on this branch\n  a person decides on this release: AI does not release a breaking change on its own\n"] {
         assert!(text.contains(want), "{:?} w:\n{}", want, text);
     }
     // Po wydaniu, bez zmian względem niego, raport jest pusty.
@@ -1056,11 +1056,33 @@ fn wersja_probna_nie_przechodzi_sama_na_1_0_0() {
     };
     let twice = "\n\nfn twice(n: Int) -> Int\n";
     for (text, want) in [
-        (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
+        (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.1.2 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n  o tym wydaniu decyduje człowiek: AI samo nie wydaje zmiany, która może zepsuć aplikacje\n"),
         (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.1.2 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
         (with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), "0.1.2 (ostatnia to 0.1.1), bo nie zmienia"),
     ] {
         assert!(text.contains(&format!("Wersja: {}", want)), "{:?} w:\n{}", want, text);
+        assert_eq!(text.contains("decyduje człowiek"), want.contains("zepsuć"), "{}", text);
+    }
+}
+
+// Po dziewiątce rośnie środkowa liczba, a pierwsza nigdy sama.
+#[test]
+fn wersja_po_dziewiatce() {
+    let dir = repo("wersja-9", &[]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    let with = |src: &str, code: &str| {
+        std::fs::write(lib.join("src/lib.sowa"), src).unwrap();
+        std::fs::write(lib.join("impl/lib.impl.sowa"), code).unwrap();
+        review_lib(&lib)
+    };
+    let breaks = (LIB_SRC.replace("value >= 0", "value >= 1"), LIB_IMPL.replace("value >= 0", "value >= 1"));
+    for (last, fix, breaking) in [("0.0.1", "0.0.2", "0.0.2"), ("0.0.9", "0.1.0", "0.1.0"), ("0.9.9", "0.10.0", "0.10.0"), ("0.10.12", "0.11.0", "0.11.0"), ("1.9.9", "1.10.0", "2.0.0")] {
+        git(&lib, &["tag", &format!("v{}", last)]);
+        for (text, next) in [(with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), fix), (with(&breaks.0, &breaks.1), breaking)] {
+            assert!(text.contains(&format!("Wersja: {} (ostatnia to {}), bo ", next, last)), "{}", text);
+        }
     }
 }
 

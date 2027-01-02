@@ -210,6 +210,7 @@ pub fn right() -> Vec<(&'static str, Files)> {
         ),
         ("nested-three", three(&tools)),
         ("nested-git", from_git(&[&shop(&m.entry()), &m])),
+        ("nested-git-newer", from_git(&[&shop(&m.entry()), &money("0.4.0")])),
     ]
 }
 
@@ -271,7 +272,7 @@ pub fn wrong() -> Vec<(&'static str, Files)> {
         ),
         ("nested-git-missing", from_git(&[&shop(&entry("0.3.1"))])),
         ("nested-git-old", from_git(&[&shop(&entry("0.3.10")), &money("0.3.9")])),
-        ("nested-git-series", from_git(&[&shop(&entry("0.3.1")), &store(&entry("0.4.0")), &money("0.4.0")])),
+        ("nested-git-series", from_git(&[&shop(&entry("0.3.1")), &store(&entry("1.0.0")), &money("1.0.0")])),
         ("nested-git-series-missing", from_git(&[&shop(&entry("1.3.1")), &store(&entry("2.0.0"))])),
         ("nested-git-newest", from_git(&[&shop(&entry("1.3.1")), &store(&entry("1.10.0")), &money("1.9.0")])),
         ("nested-git-hash", from_git(&[&shop(&other_hash), &money("0.3.1")])),
