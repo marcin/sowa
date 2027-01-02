@@ -3,8 +3,8 @@
 name = "tasks"
 
 [libraries]
-postgres = { git = "https://github.com/sowalang/postgres", version = "0.1.1", commit = "8e84787c757b558e6a53b76cbcb6782dbad27aaa", hash = "sha384-882cf8b08a1be6b00501c981fad035c5178bf132ad672c6c16d5e38624234cb3749a1d100cd09b54f05a5338609d83c2" }
-crypto = { git = "https://github.com/sowalang/crypto", version = "0.2.0", commit = "40001b869a8f5b49ca54a37e5ea16266a8a206cc", hash = "sha384-ba4ad78893f2baf29f26950e235e4d880023432649436f5e5dc3dc8115254a9b6c8354bbdfb01e3ab8b3145830ca0047" }
+postgres = { git = "https://github.com/sowalang/postgres", version = "0.1.2", commit = "536ea6dcf1da0676287986c360d3d4723147249a", hash = "sha384-29f0b6af40f06b6a33822ca8ed52122e7683b8dfc6f727f3ebb5396d375524a85f2f4637c90a5e96e256ea20b38801e1" }
+crypto = { git = "https://github.com/sowalang/crypto", version = "0.3.0", commit = "bbff87992bf02e373b93aadb33e45ef82d569015", hash = "sha384-d29388c1c8ef713f0e5cadf0185d93ba02d5c621f8e84c643a167cde768811d87dd0f99962f3720a43b2ab36810e386b" }
 
 # login_env wskazuje zmienną środowiskową z tekstem "użytkownik:hasło".
 [resources]
