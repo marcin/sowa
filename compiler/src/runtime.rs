@@ -5644,7 +5644,9 @@ enum Node {
 }
 #[derive(Clone)]
 struct Piece {
-    node: Node,
+    node: Rc<Node>,
+    // Które znaki ASCII przyjmuje. Liczy się raz, także gdy powtórzenia dają wiele kopii.
+    ascii: u128,
     min: usize,
     max: usize,
 }
@@ -5657,7 +5659,7 @@ struct Piece {
 pub struct Regex {
     words: usize,
     // Co czyta każde miejsce, a dla znaków ASCII także gotowe zbiory miejsc, które je przyjmują.
-    eats: Vec<Node>,
+    eats: Vec<Rc<Node>>,
     ascii: Vec<u64>,
     // Dokąd można przejść po każdym miejscu, a na początku [w środku tekstu, na początku tekstu].
     next: Vec<u64>,
@@ -5715,7 +5717,7 @@ impl Regex {
         ops.push(Op::Done);
         Ok(Self::automaton(&ops, eats))
     }
-    fn automaton(ops: &[Op], eats: Vec<&Node>) -> Regex {
+    fn automaton(ops: &[Op], eats: Vec<&Piece>) -> Regex {
         // Długość zbioru znana przy kompilacji daje szybszą pętlę, więc są tylko trzy długości.
         let words = match eats.len() {
             0..=64 => 1,
@@ -5764,13 +5766,20 @@ impl Regex {
             }
         }
         r.ascii = vec![0; 128 * words];
-        for (n, node) in eats.iter().enumerate() {
-            for c in (0..128u8).filter(|c| eats_char(node, *c as char)) {
-                r.ascii[c as usize * words + n / 64] |= 1 << (n % 64);
+        for (n, p) in eats.iter().enumerate() {
+            let mut left = p.ascii;
+            while left != 0 {
+                r.ascii[left.trailing_zeros() as usize * words + n / 64] |= 1 << (n % 64);
+                left &= left - 1;
             }
         }
-        r.eats = eats.into_iter().cloned().collect();
+        r.eats = eats.into_iter().map(|p| p.node.clone()).collect();
         r
+    }
+    // Ile bajtów zajmuje wyrażenie zrobione z `src`, z zapasem. Znak z `src` to najwyżej jeden Node w Rc.
+    fn bytes(&self, src: &str) -> usize {
+        const CHAR: usize = std::mem::size_of::<Node>() + 2 * std::mem::size_of::<usize>();
+        (self.next.len() + self.ascii.len() + self.eats.len() + 4 * self.words) * 8 + src.len() * (CHAR + 1) + std::mem::size_of::<Regex>()
     }
     fn esc(c: char) -> Option<Cl> {
         match c {
@@ -5925,7 +5934,8 @@ impl Regex {
             if *i < cs.len() && cs[*i] == '?' && (min, max) != (1, 1) {
                 *i += 1;
             }
-            alts.last_mut().unwrap().push(Piece { node, min, max });
+            let ascii = (0..128u8).filter(|c| eats_char(&node, *c as char)).fold(0, |s, c| s | 1 << c);
+            alts.last_mut().unwrap().push(Piece { node: Rc::new(node), ascii, min, max });
         }
         Ok(alts)
     }
@@ -6003,13 +6013,13 @@ fn regex_copies(p: &Piece) -> usize {
     if p.max == usize::MAX { p.min.max(1) } else { p.max }
 }
 fn regex_size(alts: &[Vec<Piece>]) -> usize {
-    let piece = |p: &Piece| match &p.node {
+    let piece = |p: &Piece| match &*p.node {
         Node::Group(g) => regex_size(g).saturating_add(1).saturating_mul(regex_copies(p)),
         _ => regex_copies(p),
     };
     alts.iter().flat_map(|a| a.iter().map(piece).chain([1])).fold(0, usize::saturating_add)
 }
-fn put_alts<'a>(alts: &'a [Vec<Piece>], ops: &mut Vec<Op>, eats: &mut Vec<&'a Node>) {
+fn put_alts<'a>(alts: &'a [Vec<Piece>], ops: &mut Vec<Op>, eats: &mut Vec<&'a Piece>) {
     let mut ends = vec![];
     for (i, a) in alts.iter().enumerate() {
         let fork = ops.len();
@@ -6029,7 +6039,7 @@ fn put_alts<'a>(alts: &'a [Vec<Piece>], ops: &mut Vec<Op>, eats: &mut Vec<&'a No
         ops[at] = Op::Jump(ops.len());
     }
 }
-fn put_piece<'a>(p: &'a Piece, ops: &mut Vec<Op>, eats: &mut Vec<&'a Node>) {
+fn put_piece<'a>(p: &'a Piece, ops: &mut Vec<Op>, eats: &mut Vec<&'a Piece>) {
     if p.max < p.min {
         return ops.push(Op::Fail);
     }
@@ -6040,13 +6050,13 @@ fn put_piece<'a>(p: &'a Piece, ops: &mut Vec<Op>, eats: &mut Vec<&'a Node>) {
             ops.push(Op::Fail);
         }
         let from = ops.len();
-        match &p.node {
+        match &*p.node {
             Node::Group(g) => put_alts(g, ops, eats),
             Node::Start => ops.push(Op::Start),
             Node::End => ops.push(Op::End),
-            node => {
+            _ => {
                 ops.push(Op::Eat(eats.len()));
-                eats.push(node);
+                eats.push(p);
             }
         }
         if p.max == usize::MAX && i + 1 == regex_copies(p) {
@@ -6068,7 +6078,7 @@ fn regex(src: &str) -> Result<Rc<Regex>, Ctl> {
     }
     let r = Rc::new(Regex::new(src).map_err(Ctl::Type)?);
     // Wyrażenie może zależeć od danych od klienta, więc zapamiętane zajmują najwyżej 32 MB.
-    let size = REGEXES_SIZE.get() + (r.next.len() + r.ascii.len()) * 8 + src.len();
+    let size = REGEXES_SIZE.get() + r.bytes(src);
     if size <= 32 << 20 {
         REGEXES_SIZE.set(size);
         REGEXES.with(|m| m.borrow_mut().insert(src.to_string().leak(), r.clone()));
