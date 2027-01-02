@@ -429,6 +429,57 @@ fn tresc_w_kawalkach() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Gdy `body` ma typ `Bytes`, program dostaje treść taką, jaka przyszła, także gdy nie jest tekstem.
+#[test]
+fn tresc_jako_bajty() {
+    let dir = files(
+        "serwer-bajty",
+        &[
+            ("sowa.toml", "[project]\nname = \"bajty\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n"),
+            (
+                "src/web.sowa",
+                "type Request\n  method: Method\n  path: String\n  body: Upload\n\ntype Upload = Bytes\n\ntype Response = Ok(body: String | File)\n\n\
+                 fn handle(req: Request) -> Response\n\nfn main(web: Server)\n",
+            ),
+            (
+                "impl/web.impl.sowa",
+                "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  match req.method, req.path\n    \
+                 Put, \"/file\" => return Ok(body: File(name: \"a.bin\", content: req.body))\n    \
+                 _, _ => return Ok(body: to_string(len(req.body)) + \" \" + to_hex(req.body))\n",
+            ),
+        ],
+    );
+    let whole = |line: &str, body: &[u8]| [request(line, "").replace("Length: 0", &format!("Length: {}", body.len())).as_bytes(), body].concat();
+    let head = "PUT /hex HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n".as_bytes();
+    for (name, srv) in both(&dir) {
+        let mut c = srv.open();
+        for (body, want) in [(&b"\xff\x00\r\n"[..], "4 ff000d0a"), ("ż".as_bytes(), "2 c5bc"), (b"", "0 ")] {
+            c.send(whole("PUT /hex", body));
+            assert_eq!(c.answer("").body, want, "{}", name);
+        }
+        // W kawałkach, potokiem i po jednym bajcie.
+        let one = [head, b"2\r\n\xff\x00\r\n1\r\n\xfe\r\n0\r\n\r\n"].concat();
+        c.send([&one[..], &whole("PUT /hex", b"\xc5"), &one].concat());
+        for want in ["3 ff00fe", "1 c5", "3 ff00fe"] {
+            assert_eq!(c.answer("").body, want, "{}", name);
+        }
+        for b in &one {
+            c.send([*b]);
+        }
+        assert_eq!(c.answer("").body, "3 ff00fe", "{}", name);
+        // Przy GET treść jest pusta, tak jak przy `String`.
+        c.send(whole("GET /hex", b"\xff"));
+        assert_eq!(c.answer("").body, "0 ", "{}", name);
+        // Największa treść: każdy bajt wraca taki sam.
+        let max: Vec<u8> = (0..1 << 20).map(|i| (i * 7 / 3) as u8).collect();
+        c.send(whole("PUT /file", &max));
+        assert!(c.answer_bytes("").1 == max, "{}", name);
+        c.send(whole("PUT /file", &[max, vec![0]].concat()));
+        assert_eq!(c.answer("").code, 413, "{}", name);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Wszystko, co dwa serwery mogłyby odczytać różnie, jest błędem i kończy połączenie.
 #[test]
 fn niepoprawne_zadania() {
@@ -581,7 +632,8 @@ fn watch_uruchamia_serwer_od_nowa() {
 // `req` i `resp` to dalsze pola Request i dalsze odpowiedzi.
 fn checked(name: &str, args: &[&str], web: &str, req: &str, resp: &str) -> Vec<String> {
     let toml = format!("[project]\nname = \"s\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nweb = {{ type = \"Server\", {} }}\n", web);
-    let src = format!("type Request\n  method: Method\n  body: String\n{}\ntype Response = NotFound(body: Html){}\n\nfn main(web: Server)\n", req, resp);
+    let body = if req.contains("  body: ") { "" } else { "  body: String\n" };
+    let src = format!("type Request\n  method: Method\n{body}{}\ntype Response = NotFound(body: Html){}\n\nfn main(web: Server)\n", req, resp);
     let imp = "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return NotFound(body: html\"{req.body}\")\n";
     let text = [("sowa.toml", &*toml), ("src/web.sowa", &src), ("impl/web.impl.sowa", imp), ("impl/public/a.txt", "a"), ("docs/b.txt", "b")];
     let dir = files(&format!("serwer-{}", name), &text);
@@ -617,9 +669,10 @@ fn bledy_kompilacji() {
         assert!(errs.len() == 1 && errs[0].starts_with(&format!("sowa.toml:7: [resources] web: {}", what)), "{}: {:?}", web, errs);
     }
     // Dalsze pola Request, dalsze odpowiedzi i błędy (linia w src/web.sowa, treść).
-    let code: [(&str, &str, &[(usize, &str)]); 9] = [
+    let code: [(&str, &str, &[(usize, &str)]); 10] = [
         ("  address: String\n", "", &[(4, "serwer nie zna pola Request.address; są method, path, query, body, headers i cookies")]),
         ("  path: Int\n", "", &[(4, "serwer daje w Request.path String, a pole ma typ Int")]),
+        ("  body: Int\n", "", &[(3, "serwer daje w Request.body String albo Bytes, a pole ma typ Int")]),
         ("", " | Ok(body: Html, code: Int)", &[(5, "serwer nie wysyła pola Ok.code; treść stoi w polu body")]),
         ("", " | NoContent(body: String)", &[(5, "serwer nie wysyła pola NoContent.body; ta odpowiedź nie ma treści")]),
         ("", " | Redirect", &[(5, "Redirect musi mieć pole to, czyli adres")]),

@@ -1454,6 +1454,33 @@ Klient, który nie zna z góry długości treści, wysyła ją w kawałkach (`Tr
 - **Serwer sam odpowiada 415, gdy program czyta `req.body as Invoice`, a treść nie jest podpisana jako JSON:** ten sam zapis czyta też formularz, a wiele prostych klientów nie podaje rodzaju treści. Dziś działające programy zaczęłyby odmawiać.
 - **Nagłówki po treści w `Request`:** prawie nikt ich nie wysyła, a program nie wiedziałby, czy nagłówek przyszedł przed treścią, czy po niej.
 
+## Treść żądania jako bajty (2027-01-02)
+
+**Stan: zrobione.** Reguły: [Server](design.md#serwer).
+
+Do aplikacji w Sowie nie dało się przesłać zdjęcia ani PDF-a. Serwer przyjmował tylko treść, która jest poprawnym tekstem, a na każdą inną odpowiadał kodem 400. Teraz program może wpisać w `Request` `body: Bytes` zamiast `body: String`:
+
+```
+type Request
+  method: Method
+  path: String
+  headers: Headers
+  body: Bytes
+```
+
+- **Serwer daje same bajty.** Formularz z plikami (`multipart/form-data`) rozkłada na części biblioteka, np. soweb. Taki kod nie potrzebuje żadnych uprawnień, więc może być w bibliotece i zmieniać się bez nowej wersji języka.
+- **Typ jest jeden dla całego programu**, bo serwer czyta treść, zanim program zobaczy adres. Program z plikami robi tekst sam, przez `to_text(req.body)`, i sam odpowiada, gdy to nie jest tekst.
+- **Programy z `body: String` działają tak jak dotąd**, razem z kodem 400 dla treści, która nie jest tekstem.
+- **Limit 1 MB zostaje.** Większe pliki wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| plik jako pole formularza: `req.body as Upload`, gdzie `Upload` ma pole `file: File` | `as` musiałoby znać nagłówek `content_type`, bo bez niego nie wiadomo, gdzie kończy się część formularza. Język dostałby też na stałe jeden format przesyłania plików |
+| lista `req.files` obok `req.body` | drugie miejsce z danymi z tego samego formularza. Serwer czytałby pliki także tam, gdzie program ich nie chce |
+| `body: String \| Bytes` i wybór w serwerze | ten sam adres dostawałby raz tekst, a raz bajty, zależnie od tego, co ktoś przyśle |
+
 ## Sowa na iPhonie i dotyk (2027-01-02)
 
 **Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).

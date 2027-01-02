@@ -122,6 +122,12 @@ fn http_type(name: &str) -> &'static str {
     }
 }
 
+// Treść żądania, taka jaką przyjmuje program: tekst albo same bajty. Treść w kawałkach jest tu już sklejona.
+enum Body<'a> {
+    Text(std::borrow::Cow<'a, str>),
+    Raw(std::borrow::Cow<'a, [u8]>),
+}
+
 // Żądanie: wycinki tego, co przyszło z sieci.
 struct HttpReq<'a> {
     method: &'a str,
@@ -129,8 +135,7 @@ struct HttpReq<'a> {
     query: &'a str,
     // Wiersze nagłówków, razem z pustym na końcu.
     head: &'a [u8],
-    // Treść w kawałkach jest tu już sklejona.
-    body: std::borrow::Cow<'a, str>,
+    body: Body<'a>,
     // HTTP/1.1; w HTTP/1.0 o połączeniu, które zostaje otwarte, trzeba napisać w odpowiedzi.
     v11: bool,
     keep: bool,
@@ -232,8 +237,9 @@ enum Got<'a> {
 // Czyta żądanie z początku `b`. Wszystko, co dwa serwery mogłyby odczytać różnie, jest tu błędem:
 // za reverse proxy taka różnica pozwala przemycić drugie żądanie w pierwszym.
 //
+// `raw`: program przyjmuje treść jako bajty, więc nie musi być poprawnym tekstem w UTF-8.
 // `had` to miejsce, do którego doszło poprzednie czytanie tego samego żądania. Po `Got::Part` jest w nim nowe.
-fn http_parse<'a>(b: &'a [u8], had: &mut Chunks) -> Got<'a> {
+fn http_parse<'a>(b: &'a [u8], raw: bool, had: &mut Chunks) -> Got<'a> {
     // Pusty wiersz przed żądaniem: niektóre klienty kończą nim treść poprzedniego.
     let start = if b.starts_with(b"\r\n") { 2 } else { 0 };
     let part = || if b.len() - start > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) };
@@ -314,8 +320,9 @@ fn http_parse<'a>(b: &'a [u8], had: &mut Chunks) -> Got<'a> {
         (body.into(), at + len)
     };
     let body = match body {
-        std::borrow::Cow::Borrowed(x) => std::str::from_utf8(x).ok().map(Into::into),
-        std::borrow::Cow::Owned(x) => String::from_utf8(x).ok().map(Into::into),
+        x if raw => Some(Body::Raw(x)),
+        std::borrow::Cow::Borrowed(x) => std::str::from_utf8(x).ok().map(|x| Body::Text(x.into())),
+        std::borrow::Cow::Owned(x) => String::from_utf8(x).ok().map(|x| Body::Text(x.into())),
     };
     let Some(body) = body else { return Got::Bad(400) };
     Got::Whole(HttpReq { method, path, query, head, body, v11, keep: !close && (v11 || keep) }, end)
@@ -832,8 +839,9 @@ struct Srv<'a> {
     // Koniec potoku, na którym słychać sygnał z `quiet`, i czy serwer się już zatrzymuje.
     bell: c_int,
     stopping: bool,
-    // Rekord żądania w programie.
+    // Rekord żądania w programie i czy treść jest w nim bajtami.
     req: T,
+    raw: bool,
     poll: Poll,
     // Połączenia pod numerem deskryptora.
     conns: Vec<Option<Box<Conn>>>,
@@ -1208,7 +1216,7 @@ impl Srv<'_> {
             return self.rest(got);
         }
         let Some(Parked { mut c, fd, req, rest, start }) = self.parked.remove(&t) else { return };
-        let Got::Whole(r, _) = http_parse(&req, &mut Chunks::default()) else { return };
+        let Got::Whole(r, _) = http_parse(&req, self.raw, &mut Chunks::default()) else { return };
         self.out.clear();
         let got = got.and_then(|res| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1256,7 +1264,7 @@ impl Srv<'_> {
         let mut chunks = std::mem::take(&mut c.chunks);
         self.out.clear();
         while at < b.len() && !c.bye && !enough {
-            match http_parse(&b[at..], &mut chunks) {
+            match http_parse(&b[at..], self.raw, &mut chunks) {
                 Got::Part(need, ask) => {
                     c.chunks = chunks;
                     if ask && !c.asked {
@@ -1541,7 +1549,10 @@ impl Srv<'_> {
                 "method" => vsing(method),
                 "path" => s(r.path),
                 "query" => s(r.query),
-                "body" => s(if method == "Get" { "" } else { &r.body }),
+                "body" => match &r.body {
+                    Body::Text(x) => s(if method == "Get" { "" } else { x }),
+                    Body::Raw(x) => V::Bytes(Rc::new(if method == "Get" { vec![] } else { x.to_vec() })),
+                },
                 "headers" => found(t, |k| r.header(k))?,
                 "cookies" => found(t, |k| r.cookie(k))?,
                 k => return terr(t!("the server does not know the field {}.{} (it has method, path, query, body, headers and cookies)",
@@ -1827,8 +1838,11 @@ pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
         Some(t) => t,
         None => lookup("HttpRequest")?,
     };
-    let mut reads = String::new();
+    let (mut reads, mut raw) = (String::new(), false);
     if let Ty::Rec(_, fs) = &*req {
+        if let Some((_, t)) = fs.iter().find(|(k, _)| *k == "body") {
+            raw = matches!(**t, Ty::Prim(P::Bytes)) || matches!(*target(t)?, Ty::Prim(P::Bytes));
+        }
         let headers = fs.iter().find(|(k, _)| *k == "headers").and_then(|(_, t)| record_of(t));
         for (k, _) in headers.map(|r| r.1).into_iter().flatten() {
             reads = reads + ", " + &k.replace('_', "-");
@@ -1851,6 +1865,7 @@ pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
         bell,
         stopping: false,
         req,
+        raw,
         poll,
         conns: vec![],
         open: 0,

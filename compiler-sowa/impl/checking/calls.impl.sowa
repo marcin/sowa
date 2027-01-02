@@ -705,7 +705,7 @@ fn check_request_field(s: checking.State, file: String, x: Field) -> checking.St
   if x.name == "method"
     if names.env.leaves(s.env, x.shape) == names.env.leaves(s.env, names.text.named("Method"))
       return s
-    return wrong_request(s, file, x, "Method")
+    return wrong_request(s, file, x, names.text.both("Method"))
   if x.name == "headers"
     return check_web_record(check_is_web_record(s, file, "Request", x), checking.shapes.base(s.env, x.shape), true)
   if x.name == "cookies"
@@ -715,14 +715,18 @@ fn check_request_field(s: checking.State, file: String, x: Field) -> checking.St
       en: "the server does not know the field Request." + x.name + "; it knows method, path, query, body, headers and cookies",
       pl: "serwer nie zna pola Request." + x.name + "; są method, path, query, body, headers i cookies",
     ))
-  if checking.shapes.base(s.env, x.shape) == "String"
+  base = checking.shapes.base(s.env, x.shape)
+  // Tekst albo bajty, gdy program przyjmuje też pliki.
+  if base == "String" || (x.name == "body" && base == "Bytes")
     return s
-  return wrong_request(s, file, x, "String")
+  if x.name == "body"
+    return wrong_request(s, file, x, Text(en: "String or Bytes", pl: "String albo Bytes"))
+  return wrong_request(s, file, x, names.text.both("String"))
 
-fn wrong_request(s: checking.State, file: String, x: Field, gives: String) -> checking.State
+fn wrong_request(s: checking.State, file: String, x: Field, gives: Text) -> checking.State
   return checking.state.err_in(s, file, x.line, Text(
-    en: "the server gives " + gives + " in Request." + x.name + ", but the field has type " + names.text.type_text(x.shape),
-    pl: "serwer daje w Request." + x.name + " " + gives + ", a pole ma typ " + names.text.type_text(x.shape),
+    en: "the server gives " + gives.en + " in Request." + x.name + ", but the field has type " + names.text.type_text(x.shape),
+    pl: "serwer daje w Request." + x.name + " " + gives.pl + ", a pole ma typ " + names.text.type_text(x.shape),
   ))
 
 // Nazwy odpowiedzi, które serwer umie wysłać.

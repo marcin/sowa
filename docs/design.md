@@ -710,6 +710,8 @@ fn handle(req: Request, db: Db) -> Response
 
 `Request` ma te pola, których program potrzebuje: `method`, `path`, `query`, `body`, [`headers` i `cookies`](#nagłówki-i-ciasteczka). `path` jest zapisana tak jak w adresie, więc spacja to `%20`. `query` to część adresu po `?`. Czyta się ją jak formularz: `req.query as TaskFilter or return BadRequest(body: "zły filtr")`.
 
+`body` to zwykle `String`. Treść, która nie jest poprawnym tekstem w UTF-8, dostaje wtedy kod 400, zanim zobaczy ją program. Program, który przyjmuje też zdjęcia albo inne pliki, wpisuje w `Request` `body: Bytes`. Dostaje wtedy bajty takie, jakie przyszły, a tekst robi z nich przez `to_text(req.body)`. Typ jest jeden dla całego programu. Formularz z plikami rozkłada na części biblioteka, a nie serwer ([dlaczego](rationale-2027.md#treść-żądania-jako-bajty-2027-01-02)).
+
 | Odpowiedź | Kod HTTP |
 |---|---|
 | `Ok` | 200 |

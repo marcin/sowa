@@ -305,6 +305,14 @@ mod bootstrap {
     const WEB_MAIN: &str = "fn main(terminal: Terminal, web: Server)\n";
     const WEB_MAIN_CODE: &str = "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n";
     const LIMITS: &[(&str, &[(&str, &str)])] = &[
+        (
+            "request-body-bytes",
+            &[
+                ("sowa.toml", WEB_TOML),
+                ("src/web.sowa", "type Request\n  body: Upload\n\ntype Upload = Bytes(len(value) > 0)\n\ntype Response = Ok(body: File) | Accepted\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n"),
+                ("impl/web.impl.sowa", "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  if at(req.body, 0) == 0\n    return Accepted\n  return Ok(body: File(name: \"a.bin\", content: req.body))\n"),
+            ],
+        ),
         ("lambda-dobre", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::RIGHT)]),
         (
             "limity",
@@ -681,6 +689,14 @@ fn poprawna(k: Kolor, n: Int) -> Int
                     "src/web.sowa",
                     "type Headers\n  authorization: NoField | String\n  Cookie: String | NoField\n  wiek: Int | NoField\n  größe: String\n  long: String(len(value) > 0) | NoField\n\ntype Cookies\n  session: String\n  cookie: String | NoField\n\ntype Jar\n  a: String | NoField | NoValue\n\ntype Request\n  adres: String\n  headers: Headers\n  cookies: Cookies\n\ntype Response = Ok(cookies: Cookies, body: Bytes, kod: Int) | NoContent(cookies: String) | Accepted\n  | Redirect(to: String, cookies: Jar) | NotFound(cookies: Jar | NoValue) | MethodNotAllowed(body: String)\n  | Forbidden(allow: List<Method>) | Unauthorized(body: String, cookies: List<Cookies>) | Teapot\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n",
                 ),
+                ("impl/web.impl.sowa", WEB_CODE),
+            ],
+        ),
+        (
+            "request-body",
+            &[
+                ("sowa.toml", WEB_TOML),
+                ("src/web.sowa", "type Request\n  path: Bytes\n  query: Int\n  body: List<Int>\n\ntype Response = Accepted\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n"),
                 ("impl/web.impl.sowa", WEB_CODE),
             ],
         ),
