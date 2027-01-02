@@ -251,6 +251,29 @@ Jeśli funkcja ma `->`, każda droga przez nią kończy się `return`. To samo d
 - **Ostrzeżenie zamiast błędu.** Taki program nie ma poprawnego wyniku, więc nie ma czego przepuszczać.
 - **Wyjątek dla funkcji, która zwraca tylko błąd** (`-> FileError` i puste `return`, gdy się udało). Sygnatura mówiłaby, że wynikiem jest zawsze błąd. Sukces ma swoją nazwę, np. `FileSaved | FileError`.
 
+## Lambda w miejscu zwykłej wartości to błąd (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#listy-map-filter-reverse).
+
+### Problem
+
+`sowa check` nie znało typu lambdy, a nieznany typ niczego nie blokuje. `twice(x => x + 1)` przy `fn twice(n: Int)` przechodziło więc przez `check`, a program przerywał się dopiero w tym miejscu. Tak samo `xs.map(3)`. `to_string(f)` nie przerywało programu, tylko dawało tekst `(function)`, a `html"{f}"` wstawiało go na stronę.
+
+### Decyzja
+
+Lambda ma w `sowa check` własny typ, który nie pasuje do żadnego innego. Zgłaszają ją więc te same reguły, które zgłaszają `String` w miejscu `Int`: w argumencie, polu rekordu, `var`, wyniku, działaniu, warunku i pętli. Tam, gdzie pasuje każda wartość (`to_string`, `to_json`, `html`, zapis w bazie), lambda jest osobnym błędem.
+
+Lambda w zmiennej, na liście, w `==` i w `match` działa, więc zostaje dozwolona.
+
+### Odrzucone
+
+- **Lambda tylko wprost w wywołaniu, nigdy w zmiennej.** Reguła byłaby krótsza, ale `f = x => x * 2` i `xs.map(f)` czyta się dobrze i działa.
+- **Tekst `(function)` z `to_string`.** Nikt go nie potrzebuje, a na stronie albo w pliku wygląda jak dane.
+
+### Czego to nie obejmuje
+
+- **Pola wariantu.** `Paid(amount: x => x)` nadal przechodzi, bo `sowa check` w ogóle nie sprawdza typów pól w wariantach, także przy `Paid(amount: "a")`.
+
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 
 **Stan: zrobione.** Reguły: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Literał `html"..."`”.

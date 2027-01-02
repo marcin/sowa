@@ -61,7 +61,7 @@ fn base(env: names.Env, shape: TypeExpr) -> String
 fn base_in(env: names.Env, shape: TypeExpr, depth: Int) -> String
   name = name_of(shape)
   if names.is_prim(name) || name == "List" || name == "Map" || is_record(env, name)
-    || names.builtin_record(name) is not NoKey
+    || names.builtin_record(name) is not NoKey || name == "lambda"
     return name
   terms = terms_of(env, name)
   if len(terms) == 1 && depth < 20

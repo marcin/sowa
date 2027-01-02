@@ -38,4 +38,12 @@ fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
 fn check_try(s: State, value: Expr, line: Int) -> State
   desc `try f(...)`: błędy f muszą mieścić się w wyniku funkcji, w której stoi try.
 
+fn no_lambda(s: State, what: String, value: Expr, line: Int) -> State
+  desc
+    Miejsce na dowolną wartość: tekst (to_string, to_json), klucz i wartość w bazie, html. Lambdy nie da się
+    tak zapisać, więc to błąd.
+
+fn only_lambda(s: State, what: String, value: Expr, line: Int) -> State
+  desc Miejsce na lambdę: `xs.map(3)` i `db.transaction(3)` nie mają czego wywołać. Gdy typ jest nieznany, nic nie zgłasza.
+
 fn want_bool(s: State, e: Expr, what: Text, line: Int) -> State

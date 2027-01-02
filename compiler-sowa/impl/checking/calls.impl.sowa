@@ -19,6 +19,20 @@ fn want_bool(s: State, e: Expr, what: Text, line: Int) -> State
     return s
   return err(s, line, Text(en: what.en + " must be Bool, but it is " + kind, pl: what.pl + " musi być Bool, a jest " + kind))
 
+fn no_lambda(s: State, what: String, value: Expr, line: Int) -> State
+  if kind_of(s, value) != "lambda"
+    return s
+  return err(s, line, Text(
+    en: what + " takes a value, but it gets a lambda",
+    pl: what + " bierze wartość, a dostaje lambdę",
+  ))
+
+fn only_lambda(s: State, what: String, value: Expr, line: Int) -> State
+  have = kind_of(s, value)
+  if have == "" || have == "lambda"
+    return s
+  return err(s, line, Text(en: what + " takes a lambda, but it gets " + have, pl: what + " bierze lambdę, a dostaje " + have))
+
 // ---------- operatory ----------
 
 fn check_operator(s: State, b: Binary, line: Int) -> State
@@ -75,6 +89,8 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
       en: name + " takes " + arguments(known.arity).en + ", but it gets " + to_string(len(args)),
       pl: name + " bierze " + arguments(known.arity).pl + ", a dostaje " + to_string(len(args)),
     ))
+  if name == "to_string" || name == "to_json"
+    return no_lambda(s, name, at(args, 0).value, e.line)
   wants = builtin_kinds(name)
   if len(wants) == 0
     return s
@@ -556,8 +572,10 @@ fn check_plain_args(s: State, name: String, found: Operation, args: List<Arg>, l
   return out
 
 fn check_method_arg(s: State, method: String, param: String, value: Expr, line: Int) -> State
-  if contains(["key", "value", "work"], param)
-    return s
+  if param == "key" || param == "value"
+    return no_lambda(s, method, value, line)
+  if param == "work"
+    return only_lambda(s, method, value, line)
   var want = "String"
   if param == "bytes"
     want = "Bytes"
@@ -580,6 +598,8 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
 
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   var out = s
+  if len(args) == 1
+    out = only_lambda(out, "Server.serve", at(args, 0).value, line)
   var jars = []
   match names.find_type(s.env, "Request")
     names.TypeEntry t =>
