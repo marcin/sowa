@@ -46,18 +46,19 @@ match iban.read(text)
 sowa update
 ```
 
-podnosi każdą bibliotekę z gita do najnowszej wersji, która według numeru jest zgodna z dzisiejszą: z 0.1.0 do nowszej 0.1.x, a od 1.0.0 do nowszej z tą samą pierwszą liczbą. Zmienia tylko wpisy w `sowa.toml` i wypisuje, co zrobiło:
+podnosi każdą bibliotekę z gita do najnowszej wersji, która według numeru jest zgodna z dzisiejszą, czyli ma tę samą pierwszą liczbę. Zmienia tylko wpisy w `sowa.toml` i wypisuje, co zrobiło:
 
 ```
 shop 0.3.0 → 0.3.2 z https://github.com/firma/shop
   na GitHubie: https://github.com/firma/shop/compare/5d1c…...a07e…
   co się zmieniło: sowa review --base HEAD .sowa/libs/shop-0.3.2
-nowsza, ale niezgodna: money 0.2.0 (jest 0.1.2); program może wymagać zmian: sowa add https://github.com/firma/money 0.2.0
+nowsza, ale niezgodna: money 1.0.0 (jest 0.1.2); program może wymagać zmian: sowa add https://github.com/firma/money 1.0.0
 czy program działa z nowymi wersjami: sowa test
 ```
 
 - **Nie uruchamia niczego z bibliotek.** Nową wersję najpierw się czyta: `sowa review` pokazuje, co zmieniło się w znaczeniu, a link prowadzi do różnicy w kodzie. Dopiero potem uruchom `sowa test`.
 - **Wersję niezgodną tylko wypisuje.** Zmienia ją `sowa add` z podanym adresem i numerem.
+- **W 0.x numer nie ostrzega** przed zmianą, która psuje program. Pokaże ją `sowa check`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
 - **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają.
 - **Gdy nowa wersja używa biblioteki, której aplikacja nie ma,** `sowa update` ją dopisuje, tak jak `sowa add`.
 - **Gdy nie da się pobrać listy wersji choć jednej biblioteki,** nie zmienia się nic.
@@ -151,11 +152,11 @@ także money 0.1.2 z https://github.com/firma/money, bo używa jej shop
 ```
 
 - **Aplikacja wymienia wszystkie biblioteki, także te, których sama nie woła.** Każda ma w `sowa.toml` swoją linię z wersją, commitem i hashem, więc nic nie dochodzi po cichu. Gdy którejś brakuje, `sowa check` zgłasza błąd i podaje, co dopisać.
-- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą, a w 0.x z tą samą środkową: do 0.1.2 pasuje 0.1.5, a nie 0.2.0. Za starą podnosi `sowa add`, a wszystkie naraz [`sowa update`](#nowsze-wersje).
+- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą: do 0.1.2 pasuje 0.1.5 i 0.2.0, a nie 1.0.0. Czy `shop` naprawdę działa z nowszą, mówi `sowa check`, bo sprawdza typy obu razem. Za starą podnosi `sowa add`, a wszystkie naraz [`sowa update`](#nowsze-wersje).
 - **Gdy dwie biblioteki potrzebują wersji, które do siebie nie pasują,** `sowa check` i `sowa add` podają obie:
 
   ```
-  błąd: sowa.toml:7: [libraries] money: shop używa money 0.3.1, a store używa 0.4.0, i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki, więc zmień wersję shop albo store
+  błąd: sowa.toml:7: [libraries] money: shop używa money 0.3.1, a store używa 1.0.0, i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki, więc zmień wersję shop albo store
   ```
 
 - **Typ jest wszędzie ten sam.** `money.Price` z wyniku funkcji `shop` można od razu podać funkcji z `money`, a błąd `money.Empty` obsłużyć w `match`. Żeby użyć w kodzie nazwy `money`, aplikacja nie dopisuje niczego więcej.
@@ -190,17 +191,17 @@ slownie/
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Przedrostek `so` ma tylko biblioteka, która jest osobnym produktem i można ją opisać niezależnie, np. framework do stron WWW (`soweb`) albo system operacyjny (`soos`), a `postgres` czy `crypto` już nie. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
 3. Zmiana wchodzi przez PR z wynikiem `sowa check`, `sowa test` i `sowa review --base main` w opisie ([jak go napisać](pull-requests.md)). README biblioteki [linkuje do tych zasad](pull-requests.md#link-w-każdej-bibliotece), bo agent, który w niej pracuje, nie widzi repozytorium Sowy.
-4. Wersja to tag, np. `v0.1.0`, zawsze trzy liczby. Nowa biblioteka [zaczyna od 0.1.0](#od-010-do-100), a AI w każdym następnym wydaniu [zwiększa ostatnią liczbę o 1](#od-010-do-100). Czy to wystarczy, mówi `sowa review` ([niżej](#numer-wersji)). Tag dostaje commit na `main`, już po scaleniu PR. Tagu z gałęzi, którą GitHub scalił jednym nowym commitem, następne liczenie nie zobaczy.
+4. Wersja to tag, np. `v0.0.1`, zawsze trzy liczby. Nowa biblioteka [zaczyna od 0.0.1](#od-001-do-100), a następny numer podaje `sowa review` ([niżej](#numer-wersji)). Tag dostaje commit na `main`, już po scaleniu PR. Tagu z gałęzi, którą GitHub scalił jednym nowym commitem, następne liczenie nie zobaczy.
 5. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
 
-### Od 0.1.0 do 1.0.0
+### Od 0.0.1 do 1.0.0
 
-- **Nowa biblioteka zaczyna od 0.1.0.** Wersja 0.x jest próbna: funkcje i typy mogą się jeszcze zmienić. README mówi o tym na początku.
-- **W 0.x** poprawka i nowa funkcja zwiększają ostatnią liczbę (0.1.1), a zmiana, która może zepsuć aplikacje, środkową (0.2.0). Biblioteki, które jej używają, potrzebują więc nowego wydania tylko po zmianie środkowej.
-- **AI zwiększa tylko ostatnią liczbę, zawsze o 1:** po 0.1.0 wydaje 0.1.1, a potem 0.1.2. Środkową i pierwszą zmienia dopiero na wyraźną prośbę człowieka. Po zmianie środkowej każda biblioteka, która tej używa, potrzebuje nowego wydania, a każda aplikacja zmienia je wszystkie naraz.
-- **Gdy `sowa review` podaje wyższy numer,** AI najpierw próbuje zrobić to samo bez psucia aplikacji, np. dodaje nową funkcję obok starej. Gdy się nie da, nie wydaje wersji, tylko opisuje zmianę w PR i czeka na decyzję. Nie wydaje jej też pod niższym numerem, bo `sowa update` podniósłby wtedy aplikacje do wersji, z którą się nie kompilują.
+- **Nowa biblioteka zaczyna od 0.0.1.** Wersja 0.x jest próbna: funkcje i typy mogą się jeszcze zmienić. README mówi o tym na początku.
+- **Każde wydanie zwiększa numer o 0.0.1:** po 0.0.1 jest 0.0.2, a po 0.0.9 jest 0.1.0. Tak samo po poprawce i po nowej funkcji, także od 1.0.0. Środkowa liczba nic więc nie znaczy, po prostu rośnie co dziesiąte wydanie.
+- **Pierwsza liczba nie rośnie sama.** Po 0.9.9 jest 0.10.0, a po 1.9.9 jest 1.10.0.
+- **Zmiany, która może zepsuć aplikacje, AI samo nie wydaje.** Mówi o niej `sowa review`. AI najpierw próbuje zrobić to samo bez psucia, np. dodaje nową funkcję obok starej. Gdy się nie da, opisuje zmianę w PR i czeka na decyzję, bo w 0.x numer nie ostrzeże aplikacji i `sowa update` je do takiej wersji podniesie. Gdy człowiek się zgodzi, opis wydania mówi, co trzeba zmienić w programie.
 - **O 1.0.0 decyduje człowiek.** Agent wydaje 1.0.0 tylko na jego wyraźną prośbę. Tak samo 2.0.0 i każdą następną zmianę pierwszej liczby. Gdy uważa, że już czas, pisze to w opisie PR. Same przechodzące testy nie wystarczą, bo 1.0.0 znaczy, że biblioteka sprawdziła się w prawdziwych programach, a jej funkcje się nie zmienią.
-- **Od 1.0.0** zmiana, która psuje aplikacje, wymaga nowej pierwszej liczby, a nowa funkcja środkowej. O obu decyduje człowiek.
+- **Od 1.0.0** zmiana, która może zepsuć aplikacje, wymaga nowej pierwszej liczby, np. 2.0.0 po 1.0.1.
 
 Za wysokiego numeru nie da się cofnąć bez śladu. `sowa add` bierze najwyższą wersję, więc wydanie trzeba by usunąć, a GitHub nie pozwala użyć drugi raz numeru usuniętego niezmiennego wydania.
 
@@ -217,21 +218,21 @@ Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
   [2] zwykłe           country  src/iban.sowa:18   nowa funkcja
 …
 Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
-  o tym wydaniu decyduje człowiek: AI samo zwiększa tylko ostatnią liczbę
+  o tym wydaniu decyduje człowiek: AI samo nie wydaje zmiany, która może zepsuć aplikacje
 ```
 
-| Po 1.0.1 | Po 0.1.1 | Kiedy | Przykłady |
+| Po 0.0.1 | Po 1.0.1 | Kiedy | Przykłady |
 |---|---|---|---|
-| 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zapisane [dane w bazie](approval.md#dane-w-bazie), które nie pasują do nowego typu i których nic nie zamienia; zmieniony `example` albo [taki, który już nie przechodzi](#przykłady-ze-starej-wersji); inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
-| 1.1.0 | 0.1.2 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
-| 1.0.2 | 0.1.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
+| 0.0.2, za zgodą człowieka | 2.0.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zapisane [dane w bazie](approval.md#dane-w-bazie), które nie pasują do nowego typu i których nic nie zamienia; zmieniony `example` albo [taki, który już nie przechodzi](#przykłady-ze-starej-wersji); inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
+| 0.0.2 | 1.0.2 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
+| 0.0.2 | 1.0.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
 
-- **Liczy się tylko to, co widzi aplikacja**, czyli `src/<nazwa>.sowa`. Zmiana w innych plikach `src/`, w `impl/` i w `tests/` to najwyżej trzecia liczba. Wyjątkiem są dane, które biblioteka zapisała w bazie aplikacji: liczą się także wtedy, gdy ich typ jest w `impl/`.
+- **Liczy się tylko to, co widzi aplikacja**, czyli `src/<nazwa>.sowa`. Zmiana w innych plikach `src/`, w `impl/` i w `tests/` nie psuje aplikacji. Wyjątkiem są dane, które biblioteka zapisała w bazie aplikacji: liczą się także wtedy, gdy ich typ jest w `impl/`.
 - **Przy typie ważne jest, gdzie stoi.** Ostrzejszy warunek psuje aplikację, gdy podaje ona ten typ w parametrze, a luźniejszy, gdy dostaje go w wyniku. Typu, którego nie ma w żadnej funkcji, aplikacja może używać na oba sposoby, więc psuje ją każda z tych zmian.
 - **Numer liczy się od ostatniego wydania**, a nie od gałęzi z `--base`. Wychodzi dobry także wtedy, gdy na `main` są już zmiany, których nikt nie wydał. Przed samym wydaniem uruchom `sowa review --base v1.0.1` na `main`.
 - **Gdy Sowa nie umie porównać dwóch warunków**, liczy to jako zmianę, która psuje aplikacje.
-- **Raport tylko podaje numer.** Nową środkową albo pierwszą liczbę wydaje się dopiero [na prośbę człowieka](#od-010-do-100), a 1.0.0 po 0.x raport nigdy nie proponuje.
-- **Ta sama obietnica nie znaczy, że wyniki są te same.** Poprawka błędu też zmienia wynik i pokazuje to część „Wyniki”. Jeśli aplikacje mogły na starym wyniku polegać, podnieś numer bardziej.
+- **Raport tylko podaje numer.** Nową pierwszą liczbę wydaje się dopiero [na prośbę człowieka](#od-001-do-100), a 1.0.0 po 0.x raport nigdy nie proponuje.
+- **Ta sama obietnica nie znaczy, że wyniki są te same.** Poprawka błędu też zmienia wynik i pokazuje to część „Wyniki”. Jeśli aplikacje mogły na starym wyniku polegać, napisz to w opisie wydania.
 - W CI `actions/checkout` domyślnie nie pobiera tagów. Bez `fetch-depth: 0` raport nie ma linii z wersją.
 
 Te same zmiany mają w raporcie kategorię „psuje aplikacje”. Widać ją też po `sowa add`, gdy aplikacja sprawdza nową wersję przez `sowa review --base HEAD .sowa/libs/iban-0.2.0`.

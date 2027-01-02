@@ -52,7 +52,7 @@ impl Cat {
     }
 }
 
-// Ile zmiana waży dla aplikacji, które używają biblioteki: którą liczbę wersji trzeba podnieść.
+// Ile zmiana waży dla aplikacji, które używają biblioteki.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     // Nie zmienia tego, co biblioteka obiecuje.
@@ -1518,20 +1518,20 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
     }
     let more = if syms.len() > 5 { t!(" and {}", " i {}", plural(syms.len() - 5, ["other", "others"], ["inna", "inne", "innych"])) } else { String::new() };
     let list = format!("{}{}", syms.iter().take(5).copied().collect::<Vec<_>>().join(", "), more);
-    // W 0.x pierwszej liczby się nie zwiększa: o 1.0.0 decyduje człowiek. Środkowa mówi wtedy, że wersje do siebie
-    // nie pasują (gitlib::series), więc zmienia się tylko po zmianie, która może zepsuć aplikacje.
-    let (next, why) = match level {
-        Level::Major => (if a == 0 { [0, b + 1, 0] } else { [a + 1, 0, 0] }, t!("it can break apps: {}", "może zepsuć aplikacje: {}", list)),
-        Level::Minor => (if a == 0 { [0, b, c + 1] } else { [a, b + 1, 0] }, t!("it gives apps more: {}", "daje aplikacjom więcej: {}", list)),
-        Level::Patch => ([a, b, c + 1], tr("it does not change what the library promises to apps", "nie zmienia tego, co biblioteka obiecuje aplikacjom").to_string()),
+    // W 0.x pierwsza liczba zostaje także po zmianie, która może zepsuć aplikacje: o 1.0.0 decyduje człowiek.
+    let next = if level == Level::Major && a > 0 { [a + 1, 0, 0] } else { gitlib::following([a, b, c]) };
+    let why = match level {
+        Level::Major => t!("it can break apps: {}", "może zepsuć aplikacje: {}", list),
+        Level::Minor => t!("it gives apps more: {}", "daje aplikacjom więcej: {}", list),
+        Level::Patch => tr("it does not change what the library promises to apps", "nie zmienia tego, co biblioteka obiecuje aplikacjom").to_string(),
     };
     let text = next.map(|n| n.to_string()).join(".");
     // Np. tag na gałęzi, którą scalono jednym nowym commitem, albo wydanie nowsze niż ta gałąź.
     let taken = tags(&["tag"])?.contains(&next);
     let mut note = if taken { t!("\n  note: tag v{} already exists, but not on this branch", "\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
     // Agent w repozytorium biblioteki nie widzi zasad z repozytorium Sowy, a ten raport ma zawsze.
-    if next != [a, b, c + 1] {
-        note += tr("\n  a person decides on this release: AI on its own only raises the last number", "\n  o tym wydaniu decyduje człowiek: AI samo zwiększa tylko ostatnią liczbę");
+    if level == Level::Major {
+        note += tr("\n  a person decides on this release: AI does not release a breaking change on its own", "\n  o tym wydaniu decyduje człowiek: AI samo nie wydaje zmiany, która może zepsuć aplikacje");
     }
     Some(t!("Version: {} (the last one is {}), because {}{}", "Wersja: {} (ostatnia to {}), bo {}{}", text, last, why, note))
 }

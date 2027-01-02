@@ -259,7 +259,7 @@ fn versions(url: &str) -> Result<Vec<String>, String> {
 }
 
 fn latest(url: &str) -> Result<String, String> {
-    versions(url)?.pop().ok_or_else(|| t!("{} has no version; a version is a tag, e.g. v0.1.0", "{} nie ma żadnej wersji; wersja to tag, np. v0.1.0", url))
+    versions(url)?.pop().ok_or_else(|| t!("{} has no version; a version is a tag, e.g. v0.0.1", "{} nie ma żadnej wersji; wersja to tag, np. v0.0.1", url))
 }
 
 // Katalog tymczasowy, który znika razem z wartością.
@@ -460,13 +460,15 @@ pub fn used_by(root: &Path) -> Option<(PathBuf, String)> {
     Some((app, key))
 }
 
-// Wersje zgodne według numerów: od 1.0.0 z tą samą pierwszą liczbą, a w 0.x z tą samą środkową.
+// Wersje zgodne według numerów mają tę samą pierwszą liczbę. Środkowa nic tu nie znaczy: rośnie co dziesiąte wydanie.
 pub fn series(v: &str) -> String {
-    match numbers(v) {
-        Some([0, minor, _]) => format!("0.{}.x", minor),
-        Some([major, ..]) => format!("{}.x", major),
-        None => v.to_string(),
-    }
+    numbers(v).map_or(v.to_string(), |[major, ..]| format!("{}.x", major))
+}
+
+// Numer następnego wydania: po 0.0.8 jest 0.0.9, a po nim 0.1.0. Pierwszą liczbę zmienia tylko człowiek, więc po 0.9.9
+// jest 0.10.0.
+pub fn following([a, b, c]: [u32; 3]) -> [u32; 3] {
+    if c < 9 { [a, b, c + 1] } else { [a, b + 1, 0] }
 }
 
 // Czy wersja `have` wystarcza bibliotece, która potrzebuje `need`. Gałąź wystarcza zawsze: kto ją wpisał, próbuje

@@ -296,8 +296,8 @@ fn add_speaks_english() {
     let shop = format!("{}shop", HOST);
     let said = good(&dir, "app", &["add", "--lang", "en", &shop]);
     assert!(said.contains("also money 0.1.0 from https://przyklad.invalid/money, because shop uses it"), "{}", said);
-    release(&dir, "money", "0.2.0");
-    bad(&dir, "app", &["add", "--lang", "en", &format!("{}money", HOST)], "shop uses money 0.1.0, and this command would change it to 0.2.0");
+    release(&dir, "money", "1.0.0");
+    bad(&dir, "app", &["add", "--lang", "en", &format!("{}money", HOST)], "shop uses money 0.1.0, and this command would change it to 1.0.0");
 }
 
 // Ostrzeżenie obejmuje też bibliotekę, której używa inna.
@@ -323,12 +323,12 @@ fn versions_have_to_fit() {
     let said = good(&dir, "shop", &["review", "--base", "HEAD"]);
     assert!(said.contains("Wersja: 0.1.1 (ostatnia to 0.1.0), bo nie zmienia tego, co biblioteka obiecuje aplikacjom"), "{}", said);
     release(&dir, "shop", "0.1.1");
-    release(&dir, "money", "0.2.0");
+    release(&dir, "money", "1.0.0");
     // Aplikacja musi wtedy zmienić money razem z shop.
-    add(&dir, "shop", "money", "0.2.0");
+    add(&dir, "shop", "money", "1.0.0");
     let said = good(&dir, "shop", &["review", "--base", "HEAD"]);
-    assert!(said.contains("Wersja: 0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: money\n"), "{}", said);
-    release(&dir, "shop", "0.2.0");
+    assert!(said.contains("Wersja: 0.1.2 (ostatnia to 0.1.1), bo może zepsuć aplikacje: money\n"), "{}", said);
+    release(&dir, "shop", "0.1.2");
     // Druga biblioteka, która używa money 0.1.0.
     for (path, text) in [("src/cart.sowa", "fn zero() -> money.Price\n"), ("impl/cart.impl.sowa", "fn zero() -> money.Price\n  return money.Price(amount: 0, currency: money.Pln)\n"), ("sowa.toml", &toml("cart", "", "")), (".gitignore", ".sowa/\n")] {
         let at = dir.join("cart").join(path);
@@ -348,23 +348,23 @@ fn versions_have_to_fit() {
     let line = |text: &str, lib: &str| text.lines().find(|l| l.starts_with(lib)).unwrap().to_string();
     let now = read(&dir, "app");
     std::fs::write(dir.join("app/sowa.toml"), now.replace(&line(&now, "money"), &line(&old, "money"))).unwrap();
-    fails(&dir.join("app"), "money: shop potrzebuje wersji 0.1.1 albo nowszej 0.1.x, a tu jest 0.1.0; uruchom sowa add https://przyklad.invalid/money 0.1.1");
+    fails(&dir.join("app"), "money: shop potrzebuje wersji 0.1.1 albo nowszej 0.x, a tu jest 0.1.0; uruchom sowa add https://przyklad.invalid/money 0.1.1");
     std::fs::write(dir.join("app/sowa.toml"), &now).unwrap();
     let money = format!("{}money", HOST);
     bad(&dir, "app", &["add", &money, "0.1.0"], "shop używa money 0.1.1, a to polecenie zmieniłoby ją na 0.1.0");
-    bad(&dir, "app", &["add", &money, "0.2.0"], "shop używa money 0.1.1, a to polecenie zmieniłoby ją na 0.2.0");
+    bad(&dir, "app", &["add", &money, "1.0.0"], "shop używa money 0.1.1, a to polecenie zmieniłoby ją na 1.0.0");
 
-    // cart zostaje przy 0.1.x, więc nowy shop do niej nie pasuje.
+    // cart zostaje przy 0.x, więc nowy shop do niej nie pasuje.
     assert!(!add(&dir, "app", "cart", "0.1.0").contains("money 0.1"));
-    bad(&dir, "app", &["add", &format!("{}shop", HOST), "0.2.0"], "cart używa money 0.1.0, a to polecenie zmieniłoby ją na 0.2.0");
+    bad(&dir, "app", &["add", &format!("{}shop", HOST), "0.1.2"], "cart używa money 0.1.0, a to polecenie zmieniłoby ją na 1.0.0");
     // Bez cart zmieniają się razem.
     let text = read(&dir, "app");
     std::fs::write(dir.join("app/sowa.toml"), text.replace(&format!("{}\n", line(&text, "cart")), "")).unwrap();
-    let said = add(&dir, "app", "shop", "0.2.0");
-    assert!(said.contains("także money 0.1.1 → 0.2.0"), "{}", said);
+    let said = add(&dir, "app", "shop", "0.1.2");
+    assert!(said.contains("także money 0.1.1 → 1.0.0"), "{}", said);
     passes(&dir.join("app"), &["test"]);
     // cart nie cofnie money. Te same dwie biblioteki wpisane ręcznie też do siebie nie pasują.
-    bad(&dir, "app", &["add", &format!("{}cart", HOST)], "cart 0.1.0 potrzebuje money 0.1.0, a w sowa.toml jest 0.2.0");
+    bad(&dir, "app", &["add", &format!("{}cart", HOST)], "cart 0.1.0 potrzebuje money 0.1.0, a w sowa.toml jest 1.0.0");
     let both = read(&dir, "app").replace("\nmoney = ", &format!("\n{}\nmoney = ", line(&text, "cart")));
     std::fs::write(dir.join("app/sowa.toml"), both).unwrap();
     let out = online(&dir, "app", &["check"]);
@@ -380,9 +380,9 @@ fn branch_only_in_the_app() {
     }
     let (money, shop) = (format!("{}money", HOST), format!("{}shop", HOST));
     add(&dir, "app", "shop", "0.1.0");
-    // 0.2.0 nie pasuje do shop, a ten sam kod z gałęzi tak: czy działa, powie sprawdzanie typów.
-    release(&dir, "money", "0.2.0");
-    bad(&dir, "app", &["add", &money], "shop używa money 0.1.0, a to polecenie zmieniłoby ją na 0.2.0");
+    // 1.0.0 nie pasuje do shop, a ten sam kod z gałęzi tak: czy działa, powie sprawdzanie typów.
+    release(&dir, "money", "1.0.0");
+    bad(&dir, "app", &["add", &money], "shop używa money 0.1.0, a to polecenie zmieniłoby ją na 1.0.0");
     good(&dir, "app", &["add", &money, "--branch", "main"]);
     passes(&dir.join("app"), &["test"]);
     assert_eq!(passes(&dir.join("app"), &["run"]), OUT);
@@ -455,25 +455,25 @@ fn update_takes_the_newest_compatible_versions() {
     git(&app, &["commit", "-q", "-m", "a"]);
     add(&dir, "shop", "money", "0.1.1");
     release(&dir, "shop", "0.1.2");
-    // Numer porównuje się jako liczby, a 0.2.0 i 1.0.0 to już zmiany niezgodne.
-    for version in ["0.1.9", "0.1.10", "0.2.0", "1.0.0"] {
+    // Numer porównuje się jako liczby, a niezgodna jest dopiero 1.0.0.
+    for version in ["0.1.9", "0.2.0", "0.10.0", "1.0.0"] {
         release(&dir, "money", version);
     }
     let said = good(&dir, "app", &["update"]);
-    let want = format!("shop 0.1.0 → 0.1.2 z {HOST}shop{LINE}shop-0.1.2\nmoney 0.1.0 → 0.1.10 z {HOST}money{LINE}money-0.1.10\n\
-        nowsza, ale niezgodna: money 1.0.0 (jest 0.1.10); program może wymagać zmian: sowa add {HOST}money 1.0.0\n{TEST}");
+    let want = format!("shop 0.1.0 → 0.1.2 z {HOST}shop{LINE}shop-0.1.2\nmoney 0.1.0 → 0.10.0 z {HOST}money{LINE}money-0.10.0\n\
+        nowsza, ale niezgodna: money 1.0.0 (jest 0.10.0); program może wymagać zmian: sowa add {HOST}money 1.0.0\n{TEST}");
     assert_eq!(said, want);
     assert!(read(&dir, "app").contains("\n# ceny\nmoney = "), "{}", read(&dir, "app"));
     passes(&app, &["test"]);
     let said = good(&dir, "app", &["review", "--base", "HEAD"]);
-    assert!(said.contains(&format!("zmieniona biblioteka: {HOST}money 0.1.0  →  {HOST}money 0.1.10")), "{}", said);
-    good(&dir, "app/.sowa/libs/money-0.1.10", &["review", "--base", "HEAD"]);
+    assert!(said.contains(&format!("zmieniona biblioteka: {HOST}money 0.1.0  →  {HOST}money 0.10.0")), "{}", said);
+    good(&dir, "app/.sowa/libs/money-0.10.0", &["review", "--base", "HEAD"]);
 
     // Drugi raz nie ma czego podnosić.
     let before = read(&dir, "app");
     let said = good(&dir, "app", &["update", "--lang", "en"]);
     let want = format!("no library has a newer compatible version\n\
-        newer but not compatible: money 1.0.0 (now 0.1.10); the program may need changes: sowa add {HOST}money 1.0.0\n");
+        newer but not compatible: money 1.0.0 (now 0.10.0); the program may need changes: sowa add {HOST}money 1.0.0\n");
     assert_eq!(said, want);
     assert_eq!(read(&dir, "app"), before);
 }
@@ -502,11 +502,11 @@ fn new_function_does_not_need_new_releases() {
 fn update_keeps_what_does_not_fit() {
     let dir = remote("update-keeps");
     add(&dir, "app", "shop", "0.1.0");
-    release(&dir, "money", "0.2.0");
-    add(&dir, "shop", "money", "0.2.0");
+    release(&dir, "money", "1.0.0");
+    add(&dir, "shop", "money", "1.0.0");
     release(&dir, "shop", "0.1.1");
     let said = good(&dir, "app", &["update"]);
-    let stays = format!("shop zostaje w wersji 0.1.0: shop 0.1.1 potrzebuje money 0.2.0, a ta wersja jest niezgodna z 0.1.1; program może wymagać zmian: sowa add {HOST}shop 0.1.1\n");
+    let stays = format!("shop zostaje w wersji 0.1.0: shop 0.1.1 potrzebuje money 1.0.0, a ta wersja jest niezgodna z 0.1.1; program może wymagać zmian: sowa add {HOST}shop 0.1.1\n");
     assert!(said.starts_with("money 0.1.0 → 0.1.1 ") && said.contains(&stays), "{}", said);
     passes(&dir.join("app"), &["test"]);
 

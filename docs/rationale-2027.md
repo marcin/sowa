@@ -1235,7 +1235,7 @@ To nie wraca do odrzuconej [najnowszej pasującej wersji](rationale.md#bibliotek
 
 ### Koszty
 
-- Gdy autor pomyli numer, `sowa update` weźmie zmianę, która psuje program. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
+- W 0.x numer [nie ostrzega](rationale.md#numer-wersji) przed zmianą, która psuje program, więc `sowa update` ją weźmie. Tak samo, gdy autor pomyli numer. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
 
 ## Biblioteka `sojob` (2027-01-02)
 

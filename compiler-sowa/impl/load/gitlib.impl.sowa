@@ -92,10 +92,7 @@ fn is_version(text: String) -> Bool
   return len(parts) == 3 && len(parts.filter(x => matches(x, "^(0|[1-9][0-9]{0,8})$"))) == 3
 
 fn series(version: String) -> String
-  parts = split(version, ".")
-  if at(parts, 0) == "0"
-    return "0." + at(parts, 1) + ".x"
-  return at(parts, 0) + ".x"
+  return at(split(version, "."), 0) + ".x"
 
 fn newer(version: String, than: String) -> Bool
   a = split(version, ".").map(x => parse_int(x) as Int or 0)

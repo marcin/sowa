@@ -40,9 +40,9 @@ fn same_url(url: String) -> String
   example same_url("https://e.pl/a.git/") == "https://e.pl/a"
 
 fn series(version: String) -> String
-  desc Wersje zgodne według numerów: od 1.0.0 z tą samą pierwszą liczbą, a w 0.x z tą samą środkową.
+  desc Wersje zgodne według numerów mają tę samą pierwszą liczbę.
   example series("2.0.1") == "2.x"
-  example series("0.3.1") == "0.3.x"
+  example series("0.3.1") == "0.x"
 
 fn newer(version: String, than: String) -> Bool
   desc Porównuje numery sprawdzone już przez git_library.
@@ -52,5 +52,6 @@ fn newer(version: String, than: String) -> Bool
 fn enough(have: String, need: String) -> Bool
   desc Czy wersja have wystarcza bibliotece, która potrzebuje need. Gałąź wystarcza zawsze: czy jej kod pasuje, powie sprawdzanie typów.
   example enough("0.3.2", "0.3.1")
-  example not enough("0.4.0", "0.3.1")
+  example enough("0.4.0", "0.3.1")
+  example not enough("1.0.0", "0.3.1")
   example enough("main", "0.3.1")

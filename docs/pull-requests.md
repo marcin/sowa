@@ -87,7 +87,7 @@ Zasad się do biblioteki nie kopiuje, bo kopia szybko by się zestarzała.
 
 ## Numer wersji biblioteki
 
-Nowa biblioteka zaczyna od 0.1.0, a następny numer podaje [`sowa review`](libraries.md#numer-wersji). AI samo zwiększa tylko ostatnią liczbę, zawsze o 1: po 0.1.0 jest 0.1.1. Środkową i pierwszą zmienia dopiero na wyraźną prośbę człowieka. Gdy raport podaje wyższy numer, a zmiany nie da się zrobić bez psucia aplikacji, AI pisze to w opisie PR i nie wydaje wersji ([zasady](libraries.md#od-010-do-100)).
+Nowa biblioteka zaczyna od 0.0.1, a każde wydanie zwiększa numer o 0.0.1: po 0.0.9 jest 0.1.0. Następny numer podaje [`sowa review`](libraries.md#numer-wersji). Pierwszą liczbę AI zmienia dopiero na wyraźną prośbę człowieka. Gdy raport pisze, że zmiana może zepsuć aplikacje, a nie da się jej zrobić inaczej, AI pisze to w opisie PR i nie wydaje wersji ([zasady](libraries.md#od-001-do-100)).
 
 ## Przykłady
 

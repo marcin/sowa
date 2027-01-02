@@ -149,7 +149,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 
 ## Nowa wersja
 
-**Każda nowa wersja zwiększa ostatnią liczbę o 1**, także gdy psuje programy: po 0.3.0 jest 0.3.1, a potem 0.3.2. Środkową i pierwszą liczbę zmień tylko na wyraźną prośbę człowieka. Numer nie ostrzega więc przed zmianami, które psują programy. Wymienia je opis wydania, w części „What may break your program”. Biblioteki mają [własne zasady](../docs/libraries.md#od-010-do-100).
+**Każda nowa wersja zwiększa ostatnią liczbę o 1**, także gdy psuje programy: po 0.3.0 jest 0.3.1, a potem 0.3.2. Środkową i pierwszą liczbę zmień tylko na wyraźną prośbę człowieka. Numer nie ostrzega więc przed zmianami, które psują programy. Wymienia je opis wydania, w części „What may break your program”. Biblioteki mają [własne zasady](../docs/libraries.md#od-001-do-100).
 
 1. W PR zmień `version` w `Cargo.toml` i `Cargo.lock`. Gdy zmienia się środkowa albo pierwsza liczba, popraw też wersję w `README.md` i `README.pl.md`. CI zbuduje pliki dla macOS i Linuksa, na ARM i x86-64, i sprawdzi instalację na komputerze bez Rusta.
 2. Po scaleniu oznacz commit z `main` tagiem z tą samą wersją: `git tag v0.3.1 && git push origin v0.3.1`.
