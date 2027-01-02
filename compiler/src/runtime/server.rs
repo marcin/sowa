@@ -791,7 +791,7 @@ impl Srv<'_> {
                 if self.open == 0 && !matches!(self.job, Job::Parked(_)) {
                     return;
                 }
-                if quit {
+                if quit && self.owes() {
                     out_write(tr("Sowa: finishing what has started; the next Ctrl+C stops at once\n", "Sowa: kończę to, co zaczęte; następne Ctrl+C kończy od razu\n"));
                 }
             }
@@ -844,6 +844,13 @@ impl Srv<'_> {
                 self.open -= 1;
             }
         }
+    }
+
+    // Czy trwa praca w tle albo ktoś czeka na odpowiedź. Gdy serwer już odpowiedział i czeka tylko, aż klient zamknie
+    // połączenie, nie ma czego kończyć.
+    fn owes(&self) -> bool {
+        let answered = self.conns.iter().flatten().filter(|c| c.bye && c.out.is_empty()).count();
+        matches!(self.job, Job::Parked(_)) || self.open > answered
     }
 
     // Jedno wywołanie pracy w tle, gdy przyszła na nie pora. Jest jak jedno żądanie: ma ten sam limit czasu, czekając na
