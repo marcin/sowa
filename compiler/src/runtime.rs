@@ -7393,13 +7393,31 @@ unsafe fn sha_x86(s: &mut [u32; 8], b: &[u8]) {
         let (mut a, mut c) = (_mm_alignr_epi8::<8>(x, y), _mm_blend_epi16::<0xF0>(y, x));
         for part in b.chunks_exact(64) {
             let (a0, c0) = (a, c);
-            let mut w = [0, 16, 32, 48].map(|i| _mm_shuffle_epi8(_mm_loadu_si128(part.as_ptr().add(i).cast()), turn));
-            for i in 0..16 {
-                let k = _mm_add_epi32(w[i & 3], _mm_loadu_si128(PRIMES.as_ptr().add(4 * i).cast()));
-                c = _mm_sha256rnds2_epu32(c, a, k);
-                a = _mm_sha256rnds2_epu32(a, c, _mm_shuffle_epi32::<0x0E>(k));
-                let (x, y) = (w[(i + 2) & 3], w[(i + 3) & 3]);
-                w[i & 3] = _mm_sha256msg2_epu32(_mm_add_epi32(_mm_sha256msg1_epu32(w[i & 3], w[(i + 1) & 3]), _mm_alignr_epi8::<4>(y, x)), y);
+            let [mut w0, mut w1, mut w2, mut w3] = [0, 16, 32, 48].map(|i| _mm_shuffle_epi8(_mm_loadu_si128(part.as_ptr().add(i).cast()), turn));
+            // Cztery obroty naraz: słowa zostają w rejestrach, a nie w tablicy.
+            macro_rules! four {
+                ($w:ident, $i:expr) => {{
+                    let k = _mm_add_epi32($w, _mm_loadu_si128(PRIMES.as_ptr().add(4 * $i).cast()));
+                    c = _mm_sha256rnds2_epu32(c, a, k);
+                    a = _mm_sha256rnds2_epu32(a, c, _mm_shuffle_epi32::<0x0E>(k));
+                }};
+            }
+            macro_rules! next {
+                ($w:ident, $x:ident, $y:ident, $z:ident) => {
+                    $w = _mm_sha256msg2_epu32(_mm_add_epi32(_mm_sha256msg1_epu32($w, $x), _mm_alignr_epi8::<4>($z, $y)), $z)
+                };
+            }
+            for i in 0..4 {
+                if i > 0 {
+                    next!(w0, w1, w2, w3);
+                    next!(w1, w2, w3, w0);
+                    next!(w2, w3, w0, w1);
+                    next!(w3, w0, w1, w2);
+                }
+                four!(w0, 4 * i);
+                four!(w1, 4 * i + 1);
+                four!(w2, 4 * i + 2);
+                four!(w3, 4 * i + 3);
             }
             (a, c) = (_mm_add_epi32(a, a0), _mm_add_epi32(c, c0));
         }
