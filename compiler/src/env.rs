@@ -469,10 +469,16 @@ impl<'a> Env<'a> {
         }
     }
 
-    // Błędy w typie: warianty, które stoją w nim po pierwszej możliwości, tak jak w sygnaturze.
+    // Błędy w typie: warianty i rekordy, które stoją w nim po pierwszej możliwości, tak jak w sygnaturze.
     pub fn errors_in(&self, t: &TypeExpr) -> Vec<String> {
-        let fails = |t: &&&TypeExpr| self.leaves(t).iter().any(|l| self.variants.contains_key(l));
+        let fails = |t: &&&TypeExpr| self.leaves(t).iter().any(|l| self.may_be_error(l));
         t.alts().iter().skip(1).filter(fails).map(|t| t.to_string()).collect()
+    }
+
+    // Błąd to wariant albo rekord, także zawężony (`type Empty = NoStock(value.left == 0)`). Liczba, tekst i lista
+    // to zwykłe wartości.
+    pub fn may_be_error(&self, leaf: &str) -> bool {
+        self.variants.contains_key(leaf) || self.record_fields(&self.flatten(&named(leaf)).0).is_some()
     }
 
     // Liście typu: nazwy wariantów i typów, po rozwinięciu unii nazwanych.

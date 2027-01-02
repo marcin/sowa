@@ -369,10 +369,8 @@ fn is_io(cap: String) -> Bool
 
 fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -> Text
   shape = type_of(s, e) as TypeExpr or return names.no_text()
-  leaves = names.leaves(s.env, shape)
-  room = room_in(s.env, want)
-  left = leaves.filter(x => has_key(s.env.variants, x) && not contains(room, x))
-  if len(left) == 0 || len(leaves.filter(x => not has_key(s.env.variants, x))) == 0
+  left = errors_left(s.env, names.leaves(s.env, shape), room_in(s.env, want))
+  if len(left) == 0
     return names.no_text()
   value = names.type_text(at(names.alts(shape), 0))
   var how = names.no_text()
@@ -382,6 +380,24 @@ fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -
     en: what.en + " gets " + names.type_text(shape) + "; handle " + join(left, ", ") + ": " + how.en + "`as " + value + " or …` or `match`",
     pl: what.pl + " dostaje " + names.type_text(shape) + "; obsłuż " + join(left, ", ") + ": " + how.pl + "`as " + value + " or …` albo `match`",
   )
+
+// Wartością jest pierwsza możliwość, która nie jest wariantem. Rekord po niej to błąd.
+fn errors_left(env: names.Env, leaves: List<String>, room: List<String>) -> List<String>
+  var left = []
+  var has_value = false
+  for x in leaves
+    if not has_value && not has_key(env.variants, x)
+      has_value = true
+    else
+      if names.may_be_error(env, x) && not has_room(env, room, x)
+        left = left + [x]
+  if has_value
+    return left
+  return []
+
+fn has_room(env: names.Env, room: List<String>, leaf: String) -> Bool
+  have = base(env, names.named(leaf))
+  return contains(room, leaf) || (have != "" && len(room.filter(w => base(env, names.named(w)) == have)) > 0)
 
 fn room_in(env: names.Env, want: MaybeType) -> List<String>
   match want

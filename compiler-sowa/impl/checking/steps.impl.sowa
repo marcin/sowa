@@ -220,7 +220,7 @@ fn lost_error(s: State, x: ExprStmt, name: String, tries: Bool) -> State
     return err(s, x.line, lost_list(name, errors))
   // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
   all = names.leaves(s.env, own)
-  if len(all) < 2 || len(all.filter(l => has_key(s.env.variants, l))) == 0
+  if len(all) < 2 || len(all.filter(l => names.may_be_error(s.env, l))) == 0
     return s
   if is_list
     return err(s, x.line, lost_list(name, join(all, ", ")))
