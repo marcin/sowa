@@ -1041,7 +1041,7 @@ impl<'a> Ck<'a> {
             "doc" | "why" => self.doc_target(&d.text, &f.path, d.line),
             "desc" => {
                 for name in brace_refs(&d.text) {
-                    if ![&dirs::full(f, &name), &name, &dirs::short(&name)].iter().any(|n| self.symbol_exists(n)) {
+                    if ![&dirs::full(f, &name), &name, &dirs::short(&name)].iter().any(|n| self.symbol_exists(n) || self.p.public.contains_key(*n)) {
                         self.err(&f.path, d.line, t!("desc refers to {{{}}}, which does not exist", "desc odwołuje się do {{{}}}, którego nie ma", name));
                     }
                 }
@@ -1051,7 +1051,7 @@ impl<'a> Ck<'a> {
     }
 
     fn symbol_exists(&self, n: &str) -> bool {
-        self.env.is_type(n) || self.env.variants.contains_key(n) || self.env.fns.contains_key(n) || builtin_fn(n).is_some()
+        self.env.is_type(n) || self.env.short.contains_key(n) || self.env.variants.contains_key(n) || self.env.fns.contains_key(n) || builtin_fn(n).is_some()
     }
 
     fn directives(&mut self, ds: &[Directive], order: &[(String, usize)], f: &SourceFile) {
@@ -1136,8 +1136,9 @@ impl<'a> Ck<'a> {
                 let m = t!("{} is the name of a directory in {}/; use another name", "{} to nazwa katalogu w {}/; zmień nazwę", v.name, self.p.src_dir);
                 self.errs.push(Diag::new(&f.path, v.line, m));
             }
-            // library::rename_all zmienia nazwy wariantów i nie rozróżnia zmiennych.
-            if self.env.variants.contains_key(&dirs::full(f, &v.name)) && (dirs::of(f).is_some() || library::is_library(self.p)) {
+            // library::rename_all i short.rs zmieniają nazwy wariantów i nie rozróżniają zmiennych.
+            let renamed = |n: &str| self.env.is_short_variant(n) || self.env.variants.contains_key(n) && (n.contains('.') || library::is_library(self.p));
+            if renamed(&dirs::full(f, &v.name)) || renamed(&v.name) {
                 self.errs.push(Diag::new(&f.path, v.line, t!("{} is the name of a variant; use another name for the variable", "{} to nazwa wariantu; zmień nazwę zmiennej", v.name)));
             }
             if !v.used && !v.name.starts_with('_') {
@@ -1651,8 +1652,7 @@ impl<'a> Ck<'a> {
     fn loose(&self, t: TypeExpr) -> TypeExpr {
         let TypeExpr::Name { name, .. } = &t else { return t };
         if self.env.variants.get(name).is_some_and(|v| v.line != 0) {
-            let has = |d: &TypeDecl| matches!(&d.body, TypeBody::Rhs(ts) if ts.iter().any(|t| matches!(t, TypeExpr::Name { name: n, .. } if n == name)));
-            return self.env.types.values().find(|(d, _)| has(d)).map_or(t.clone(), |(d, _)| named(&d.name));
+            return self.env.owner(name).map_or(t.clone(), |n| named(n));
         }
         self.base(&t, 0).filter(|b| b != "List" && b != "Map").map_or(t, |b| named(&b))
     }

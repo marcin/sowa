@@ -113,6 +113,9 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     }
 
     let root = Names::of_files(p.files.iter().filter(|f| !f.module.contains('/')), &|f| !f.is_impl);
+    // `type Client = crm.Client` wprost w src/ to nie druga definicja, tylko krótka nazwa typu z crm.
+    let targets = crate::short::targets(&p.files, &|f, t, to| (full(f, &t.name), short(to)));
+    let same = |name: &str, full: &String| targets.get(name).is_some_and(|to| to == targets.get(full).unwrap_or(full));
     let mut places: BTreeMap<String, Vec<&SourceFile>> = BTreeMap::new();
     for f in &p.files {
         if let Some(place) = of(f) {
@@ -123,7 +126,7 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     let mut own: BTreeMap<String, Names> = BTreeMap::new();
     for (place, files) in &places {
         let mut names = Names::of_files(files.iter().copied(), &|_| true);
-        names.only_new_variants(&root);
+        names.only_new_variants(&root, &|n| same(n, &joined(place, n)));
         names.dir = Some(files[0].path.clone());
         names.shorten(place);
         own.insert(place.clone(), names);
@@ -154,6 +157,16 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
             diags.push(Diag::new(path, line, t!("{} is already in {}; use another name", "{} jest już w {}; zmień nazwę", full, taken)));
         }
     }
+    // Krótką nazwę, która nie prowadzi do żadnego typu, zgłosi dopiero library::resolve albo short::attach.
+    let broken = |name: &str| {
+        targets.get(name).is_some_and(|to| {
+            let (place, n) = to.rsplit_once('.').unwrap();
+            let head = place.split('.').next().unwrap();
+            let lib = head == library::RUST || p.toml.get(library::SECTION).is_some_and(|es| es.iter().any(|e| e.key == head));
+            targets.contains_key(to) || !lib && all.get(place).is_none_or(|names| !names.has_type(n))
+        })
+    };
+    let taken = |name: &str, full: &String| root.is_public(name) && !same(name, full) && !broken(name);
     for f in &p.files {
         let Some(d) = of(f) else { continue };
         let here = f.module.rsplit_once('/').unwrap().0;
@@ -162,13 +175,13 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
                 Item::Type(t) => (&t.name, t.line),
                 Item::Fn(x) => (&x.name, x.line),
             };
-            if root.is_public(name) {
+            if taken(name, &full(f, name)) {
                 let m = t!("{} is already directly in {}/, so in directory {} it needs another name", "{} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", name, p.src_dir, here);
                 diags.push(Diag::new(&f.path, line, m));
             }
         }
         for (v, line) in variants(f) {
-            if root.is_public(v) && own[&d].variants.contains_key(v) {
+            if own[&d].variants.contains_key(v) && taken(v, &joined(&d, v)) {
                 let m = t!("variant {} is already directly in {}/, so in directory {} it needs another name",
                     "wariant {} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", v, p.src_dir, here);
                 diags.push(Diag::new(&f.path, line, m));
