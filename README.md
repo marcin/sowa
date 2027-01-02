@@ -156,7 +156,7 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 <img src="examples/tetris/screenshot.png" alt="Tetris written in Sowa" width="260" align="right">
 
 - [Invoices](examples/invoices/): a small project and the best place to start.
-- [Tetris](examples/tetris/) and [a map from Doom](https://github.com/sowalang/doom): in a window, and Tetris also in the browser.
+- [Tetris](examples/tetris/) and [a map from Doom](https://github.com/sowalang/doom): in a window, and Tetris also in the browser and as [a native iPhone app](#on-the-iphone).
 - [Tasman](https://github.com/sowalang/tasman1), a puzzle game from 1995 rewritten from Turbo Pascal: in a window on macOS and in the browser. You can play its new version, with the rules in Sowa, at [tasman.pl](https://tasman.pl/).
 - [A to-do server](examples/todobackend/): SQLite, a REST API and HTMX.
 - [A PostgreSQL client](https://github.com/sowalang/postgres) written entirely in Sowa.
@@ -188,6 +188,10 @@ On large files Sowa splits the work between all the cores by itself. Blood uses 
 ## In the browser
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount.percent(12)`, with the conditions from their types. When it needs only the functions, `sowa build --target js` saves them as a small JavaScript module. [How to run it](docs/browser.md)
+
+## On the iPhone
+
+`sowa build --target ios` builds a native app, with no HTML or JavaScript and no Xcode project. The first one is [Tetris](examples/tetris/): 0.7 MB, with the whole game in Sowa. Building works on macOS on Apple silicon and needs a version of Sowa newer than 0.3.4. To put the app on your own phone, you have to sign it with your Apple account. `Files`, `Server` and `Tcp` don’t work on the iPhone yet. [How to run Tetris](examples/tetris/README.md#uruchomienie)
 
 ## Libraries
 
