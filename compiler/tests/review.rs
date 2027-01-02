@@ -439,7 +439,7 @@ fn uses(name: &str, edits: &[(&str, &str)]) -> String {
 // error to błąd, który sowa check ma zgłosić po zmianie. Raport powstaje także dla kodu z błędem.
 fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String {
     let main = "fn main(api: Http, files: Files, terminal: Terminal)\n";
-    let toml = "[project]\nname = \"p\"\n\n[resources]\napi = { type = \"Http\", url = \"https://api.firma.pl\" }\nfiles = { type = \"Files\", dir = \"dane\" }\n";
+    let toml = "[project]\nname = \"p\"\n\n[resources]\napi = { type = \"Http\", url = \"https://api.webid.pl\" }\nfiles = { type = \"Files\", dir = \"dane\" }\n";
     let code = format!(
         "{}  terminal.write(send(\"a\", api))\n  _ = files.write(\"log.txt\", \"a\")\n\n\
          fn send(text: String, api: Http) -> String\n  match api.post(path(), text)\n    HttpResponse r => return r.body\n    HttpError => return \"\"\n\n\
@@ -473,7 +473,7 @@ const SEND: &str = "  match api.post(path(), text)";
 fn nowe_uzycie_zasobu_w_impl() {
     let text = uses("nowe", &[(SEND, "  _ = api.post(\"/kopia\", text)\n  match api.post(path(), text)")]);
     assert!(text.contains("): 1 zmiana\n") && text.contains("nowe       send  impl/main.impl.sowa:"), "{}", text);
-    assert!(text.contains("(api: https://api.firma.pl)\n        api.post(\"/kopia\", text)\n"), "{}", text);
+    assert!(text.contains("(api: https://api.webid.pl)\n        api.post(\"/kopia\", text)\n"), "{}", text);
 
     let text = uses("zmienione", &[("files.write(\"log.txt\", \"a\")", "files.write(\"../log.txt\", \"b\")")]);
     assert!(text.contains("zmienione  main") && text.contains("było: files.write(\"log.txt\", \"a\")\n        jest: files.write(\"../log.txt\", \"b\")"), "{}", text);

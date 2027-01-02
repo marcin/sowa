@@ -569,6 +569,10 @@ struct Opts {
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()))?;
+    // Dowody tworzą dużo małych wartości, a proces kończy się razem ze sprawdzaniem.
+    if cmd == "check" {
+        runtime::pools_on();
+    }
     let rustc = (cmd == "build" && !o.native || o.release).then(rust::Rustc::find);
     let mut proj = match project::load(&root) {
         Ok(p) => p,

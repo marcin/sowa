@@ -205,10 +205,10 @@ mod tests {
 
     #[test]
     fn lists() {
-        let d = parse("[review]\napprovers = [\"@anna\", \"piotr@firma.pl\"]\nempty = []\nmixed = [1, true, \"x\"]\n").unwrap();
+        let d = parse("[review]\napprovers = [\"@anna\", \"piotr@webid.pl\"]\nempty = []\nmixed = [1, true, \"x\"]\n").unwrap();
         let es = &d["review"];
         let Value::List(xs) = &es[0].value else { panic!() };
-        assert!(matches!(&xs[..], [Value::Str(a), Value::Str(b)] if a == "@anna" && b == "piotr@firma.pl"));
+        assert!(matches!(&xs[..], [Value::Str(a), Value::Str(b)] if a == "@anna" && b == "piotr@webid.pl"));
         assert!(matches!(&es[1].value, Value::List(xs) if xs.is_empty()));
         assert!(matches!(&es[2].value, Value::List(xs) if xs.len() == 3));
         assert!(parse("[a]\nk = [1 2]\n").is_err());

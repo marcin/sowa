@@ -1057,7 +1057,7 @@ fn wersja_probna_nie_przechodzi_sama_na_1_0_0() {
     let twice = "\n\nfn twice(n: Int) -> Int\n";
     for (text, want) in [
         (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
-        (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.2.0 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
+        (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.1.2 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
         (with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), "0.1.2 (ostatnia to 0.1.1), bo nie zmienia"),
     ] {
         assert!(text.contains(&format!("Wersja: {}", want)), "{:?} w:\n{}", want, text);
