@@ -4,7 +4,7 @@ Pomiary Sowy na tle Blooda i Rusta. Jak od razu pisać szybkie programy, mówi [
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach zwykle szybsza jest Sowa, tym wyraźniej, im większy plik**. Blood szybciej liczy wiersze w CSV z cudzysłowami, a na plikach do kilkudziesięciu MB wygrywa jeszcze kilka innych pomiarów. Sowa dzieli tam pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora, a przy CSV także pamięci.
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach zwykle szybsza jest Sowa, tym wyraźniej, im większy plik**. Blood szybciej liczy wiersze w CSV z cudzysłowami, a na plikach do kilkudziesięciu MB wygrywa jeszcze kilka innych pomiarów. Sowa dzieli tam pracę między wiele rdzeni, a Blood domyślnie używa jednego i zużywa dużo mniej procesora, a przy CSV także pamięci. Z `--jobs 4` jego program do CSV liczy wiersze i statystyki [2–5 razy szybciej niż Sowa](../examples/bcsv/docs/comparison.md#skąd-wynik).
 
 Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
 
@@ -48,10 +48,10 @@ Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd 
 - [bmd](../examples/bmd/docs/comparison.md): Markdown na HTML. Wynik identyczny bajt w bajt. Na plikach ok. 2 MB czasy są podobne: po angielsku o 7% szybsza jest Sowa, a po polsku o 13% Blood. Na 30 MB Sowa jest szybsza 2,2 raza. Wobec `--native` Blood jest szybszy 5–7 razy.
 - [bcsv](../examples/bcsv/docs/comparison.md): pliki CSV. Oba programy czytają plik kawałkami i od razu wypisują wynik, więc plik i wynik mogą być większe niż pamięć. Na małych plikach, przy nazwach kolumn i przy liczbie wierszy na 560 MB czasy są podobne. Bez cudzysłowów na 560 MB Sowa wygrywa całą resztę, a na 56 MB filtry i wybór kolumn. Gdy w pliku są cudzysłowy, Sowa wygrywa filtry, a na 532 MB także wybór kolumn i statystyki. Liczbę wierszy Blood podaje wtedy 1,5–2 razy szybciej.
 - [todobackend](../examples/todobackend/docs/comparison.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
-- [doom](https://github.com/sowalang/doom/blob/main/docs/comparison.md): chodzenie po mapie z Dooma w oknie. Klatki identyczne co do punktu. Po `sowa build` gra rysuje je o 6% szybciej niż Blood, startuje o 10% szybciej i zajmuje tyle samo pamięci. Po `--native` rysuje 1,7 raza wolniej niż Blood. Przy 60 klatkach na sekundę obie wersje mają duży zapas.
+- [doom](https://github.com/sowalang/doom/blob/main/docs/porownanie.md): chodzenie po mapie z Dooma w oknie. Klatki identyczne co do punktu. Po `sowa build` gra rysuje je o 6% szybciej niż Blood, startuje o 10% szybciej i zajmuje tyle samo pamięci. Po `--native` rysuje 1,7 raza wolniej niż Blood. Przy 60 klatkach na sekundę obie wersje mają duży zapas.
 - [compilation.md](compilation.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
 
-Pomiary są z 30 grudnia 2026 (gra i pliki z 31 grudnia), z Apple M3 Ultra i Blooda 0.0.26. Tylko czas testów jest z 27 grudnia i Blooda 0.0.23.
+Pomiary są z 30 grudnia 2026 (gra i pliki z 31 grudnia), z Apple M3 Ultra i Blooda 0.0.26. Tylko czas testów jest z 27 grudnia i Blooda 0.0.23. Na Bloodzie 0.0.30 (2 stycznia 2027) filtr po liczbie i statystyki na 560 MB oraz liczba wierszy z cudzysłowami trwają tyle samo co na 0.0.26.
 
 ## Sowa i Rust pisany ręcznie
 

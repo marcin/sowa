@@ -455,15 +455,12 @@ fn constructor_fields(env: names.Env, name: String) -> List<String> | NoKey
     List fields => return fields
     NoKey => return names.env.variant_fields(env, name)
 
-fn check_fields(s: checking.State, record: String, given: List<WithField>, line: Int) -> checking.State
-  known = checking.shapes.fields_of(s.env, record) as Fields or return s
+fn check_fields(s: checking.State, owner: String, given: List<WithField>, line: Int) -> checking.State
   var out = s
   for g in given
-    found = known.list.filter(x => x.name == g.name)
-    if len(found) == 0
-      out = checking.state.err(out, line, Text(en: record + " has no field " + g.name, pl: record + " nie ma pola " + g.name))
-    else
-      out = check_field(out, record + "." + g.name, at(found, 0).shape, g.value, line)
+    match checking.shapes.field_type(s.env, names.text.named(owner), g.name)
+      TypeExpr t => out = check_field(out, owner + "." + g.name, t, g.value, line)
+      NoType => out = out
   return out
 
 fn check_field(s: checking.State, name: String, want: TypeExpr, value: Expr, line: Int) -> checking.State

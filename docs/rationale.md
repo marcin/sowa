@@ -418,7 +418,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
   - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
   - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
-- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](https://github.com/sowalang/doom/blob/main/docs/comparison.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([compilation.md](compilation.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
+- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](https://github.com/sowalang/doom/blob/main/docs/porownanie.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([compilation.md](compilation.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
   - typ małych liczb, np. lista z bajtem albo dwoma na element: `Bytes` trzyma już jeden bajt na liczbę i tyle tu wystarcza, a każdy kolejny typ liczb czytelnik musiałby znać,
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
@@ -1248,7 +1248,7 @@ Odrzucone:
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
-Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](design.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/comparison.md).
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](design.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
 
 Odrzucone:
 

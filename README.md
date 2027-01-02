@@ -10,7 +10,7 @@ Sowa is a programming language that turns this around. You read and approve a sh
 
 ## Three things an agent can’t do quietly
 
-We tried each of these on [examples/invoices](examples/invoices/), a project that issues invoices. The output is real.
+We tried each of these on [examples/invoices](examples/invoices/), a project that issues invoices. The output is real, and `…` marks what we left out.
 
 ### 1. Send data where it shouldn’t go
 
@@ -18,16 +18,20 @@ In the function that calculates an invoice line, the agent adds code that emails
 
 ```
 $ sowa check
+…
 error: impl/invoice.impl.sowa:2: unknown name mail
+…
 ```
 
 Email is a permission, and this function wasn’t given it. So the agent tries to add it on its own:
 
 ```
 $ sowa check
+…
 error: impl/invoice.impl.sowa:1: signature differs from the spec (src/invoice.sowa:34):
   src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
   impl: fn line_net(line: Line, discount: Percent, mail: Tcp) -> Money(value >= 0)
+…
 ```
 
 ### 2. Loosen the rules to make the tests pass
@@ -38,7 +42,7 @@ The agent can change the spec, but then you see it at the very top, with the ris
 $ sowa review --base main
 Spec (src/, docs/, tests/, sowa.toml): 3 changes
 
-  [1] permission      send_reminder  src/sending.sowa:15   new function with Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
+  [1] permission      send_reminder  src/sending.sowa:17   new function with Tcp (mail: smtp://smtp.webid.pl:587?from=faktury@webid.pl)
   [2] weakened        Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            allows e.g. 101
   [3] deleted test    totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -52,12 +56,13 @@ The agent gets a sign wrong, and a discount raises the price. Three things catch
 
 ```
 $ sowa test
+…
 FAIL src/invoice.sowa:38: example (line_net)
     line_net(Line(name: "Usługa", quantity: 2, unit_net: 50, vat: Vat23), 10) == 90
     left side:  110.00
     right side: 90.00
 …
-3 of 32 tests fail.
+3 of 32 tests fail. Passing: …
 ```
 
 ## Pull requests that say what changed
@@ -168,7 +173,7 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 
 ## Sowa and Blood
 
-[Blood](https://github.com/anomalyco/blood) is built for speed. Sowa is built so that a human knows what they approve, and it isn’t slow either. The same programs in both languages, Apple M3 Ultra (28 cores), Blood 0.0.26:
+[Blood](https://github.com/anomalyco/blood) is built for speed. Sowa is built so that a human knows what they approve, and it isn’t slow either. The same programs in both languages, Apple M3 Ultra (28 cores), measured at the end of December 2026 with Blood 0.0.26 (the first row with 0.0.23):
 
 | | Sowa | Blood |
 |---|---|---|
@@ -178,7 +183,7 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 | counting rows in a CSV file with quotes, 532 MB | 108 ms | **72 ms** |
 | memory used for CSV statistics, 56 MB | 27 MB | **3 MB** |
 
-On large files Sowa splits the work between cores, while Blood uses one core and less CPU time and memory. With 4 threads Blood is as fast or faster. All the measurements, including the ones Sowa loses, and how to repeat them are in [docs/performance.md](docs/performance.md).
+On large files Sowa splits the work between all the cores by itself. Blood uses one core by default, and less CPU time and memory. With 4 threads instead of 28, Sowa mostly loses its lead. Blood’s CSV program can also use more cores: with `--jobs 4` it counts rows and computes statistics 2–5 times faster than Sowa. All the measurements, including the ones Sowa loses, and how to repeat them are in [docs/performance.md](docs/performance.md).
 
 ## In the browser
 
@@ -200,11 +205,11 @@ sowa add https://github.com/sowalang/postgres
 | Name | What it does |
 |---|---|
 | [`soai`](https://github.com/sowalang/soai) | machine learning: neural networks, random forests, models from PyTorch and image filters |
-| [`soweb`](https://github.com/sowalang/soweb) | web framework, for now an MCP server where AI proposes changes and a human approves them |
+| [`soweb`](https://github.com/sowalang/soweb) | web framework, for now an MCP server where AI proposes changes and a human approves them, and a screen that updates in the browser without reloading the page |
 | [`soos`](https://github.com/sowalang/soos) | small operating system, a prototype: a program to run, not a library to add |
 | [`postgres`](https://github.com/sowalang/postgres) | PostgreSQL client: queries, transactions and bulk inserts |
 | [`sojob`](https://github.com/sowalang/sojob) | background jobs stored in PostgreSQL, with retries |
-| [`crypto`](https://github.com/sowalang/crypto) | hashes, encryption, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
+| [`crypto`](https://github.com/sowalang/crypto) | hashes, encryption, signatures and JWT tokens, only with algorithms believed to resist quantum computers; also checks bcrypt passwords from other apps; no independent audit yet |
 | [`time`](https://github.com/sowalang/time) | due dates, days between dates and time zones |
 | [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
 | [`mailer`](https://github.com/sowalang/mailer) | email with attachments, through an SMTP server |

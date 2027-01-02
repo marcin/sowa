@@ -501,7 +501,7 @@ fn check_cap_field(s: checking.State, f: FieldOf, line: Int) -> checking.State
   shape = checking.infer.type_of(s, f.object)
   cap = checking.shapes.cap_in(shape)
   if cap == ""
-    return check_has_field(s, shape, f, line)
+    return check_has_field(s, shape, f, true, line)
   object = names.text.expr_text(f.object)
   if contains(names.builtin.cap_methods(cap), f.name)
     return checking.state.err(s, line, Text(
@@ -514,8 +514,8 @@ fn check_cap_field(s: checking.State, f: FieldOf, line: Int) -> checking.State
   ))
 
 // Błąd, gdy pola nie ma żadna z możliwości typu. Gdy ma je choć jedna, o resztę dba program: checker nie
-// śledzi, co już sprawdziło `is`.
-fn check_has_field(s: checking.State, maybe: MaybeType, f: FieldOf, line: Int) -> checking.State
+// śledzi, co już sprawdziło `is`. read: to odczyt `object.name`, a nie `with`.
+fn check_has_field(s: checking.State, maybe: MaybeType, f: FieldOf, read: Bool, line: Int) -> checking.State
   shape = maybe as TypeExpr or return s
   if checking.shapes.field_type(s.env, shape, f.name) is TypeExpr
     return s
@@ -529,20 +529,21 @@ fn check_has_field(s: checking.State, maybe: MaybeType, f: FieldOf, line: Int) -
       NoKey => return s
   if contains(fields, f.name)
     return s
-  hint = field_hint(s.env, checking.shapes.base(s.env, shape), f, fields)
+  hint = field_hint(s.env, checking.shapes.base(s.env, shape), f, fields, read)
   return checking.state.err(s, line, Text(
     en: checking.shapes.shown(s.env, shape) + " has no field " + f.name + hint.en,
     pl: checking.shapes.shown(s.env, shape) + " nie ma pola " + f.name + hint.pl,
   ))
 
-fn field_hint(env: names.Env, kind: String, f: FieldOf, fields: List<String>) -> Text
+// Przy odczycie ktoś mógł chcieć wywołać funkcję.
+fn field_hint(env: names.Env, kind: String, f: FieldOf, fields: List<String>, read: Bool) -> Text
   object = names.text.expr_text(f.object)
-  if names.builtin.builtin_fn(f.name) is not NoKey || names.env.find_fn(env, f.name) is not NoKey
+  if read && (names.builtin.builtin_fn(f.name) is not NoKey || names.env.find_fn(env, f.name) is not NoKey)
     return Text(
       en: "; it is a function: " + f.name + "(" + object + ")",
       pl: "; to funkcja: " + f.name + "(" + object + ")",
     )
-  if contains(["length", "size", "count"], f.name) && contains(["String", "List", "Map", "Bytes"], kind)
+  if read && contains(["length", "size", "count"], f.name) && contains(["String", "List", "Map", "Bytes"], kind)
     return Text(en: "; len(" + object + ") gives the length", pl: "; długość daje len(" + object + ")")
   if len(fields) > 0
     return Text(en: "; it has: " + join(fields, ", "), pl: "; dostępne: " + join(fields, ", "))
@@ -644,7 +645,13 @@ fn check_with(s: checking.State, e: Expr, w: WithFields) -> checking.State
           TypeExpr want_shape => out = checking.wants.want(out, x.value, want_shape)
           NoType => out = out
       NoType => out = out
-  return checking.calls.check_fields(out, checking.infer.kind_of(out, w.value), w.fields, e.line)
+  for x in w.fields
+    out = check_has_field(out, owner, FieldOf(object: w.value, name: x.name), false, e.line)
+  shape = owner as TypeExpr or return out
+  kinds = checking.shapes.flat(out.env, shape)
+  if len(kinds) != 1
+    return out
+  return checking.calls.check_fields(out, checking.shapes.name_of(at(kinds, 0)), w.fields, e.line)
 
 // Argument funkcji albo metody name: lambda z parametrem typu item albo zwykłe wyrażenie.
 fn check_lambda(s: checking.State, name: String, e: Expr, item: MaybeType) -> checking.State
@@ -692,8 +699,7 @@ fn check_call(s: checking.State, e: Expr, c: Call) -> checking.State
     names.env.FnEntry f => return checking.calls.check_function(out, f.decl, c.args, e.line)
     NoKey => out = out
   // Typ może się nazywać jak funkcja wbudowana: wtedy obowiązują obie grupy reguł.
-  if checking.shapes.fields_of(out.env, c.name) is not NoFields
-    out = checking.calls.check_fields(out, c.name, named_args(c.args), e.line)
+  out = checking.calls.check_fields(out, c.name, named_args(c.args), e.line)
   if c.name == "run_main"
     return checking.calls.check_run_main(out, c.args, e.line)
   return checking.calls.check_builtin(out, e, c.name, c.args)

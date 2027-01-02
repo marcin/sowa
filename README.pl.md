@@ -10,7 +10,7 @@ Sowa to język programowania, który odwraca ten układ. Czytasz i zatwierdzasz 
 
 ## Trzy rzeczy, których agent nie zrobi po cichu
 
-Każdą z tych prób wykonaliśmy na projekcie [examples/invoices](examples/invoices/), który wystawia faktury. Wyniki są prawdziwe, z `SOWA_LANG=pl`, bo domyślnie Sowa pisze po angielsku.
+Każdą z tych prób wykonaliśmy na projekcie [examples/invoices](examples/invoices/), który wystawia faktury. Wyniki są prawdziwe, z `SOWA_LANG=pl`, bo domyślnie Sowa pisze po angielsku. `…` oznacza pominięty fragment.
 
 ### 1. Nie wyśle danych tam, gdzie nie powinien
 
@@ -18,16 +18,20 @@ Agent dopisuje w funkcji liczącej pozycję faktury wysyłkę kopii na obcy adre
 
 ```
 $ sowa check
+…
 błąd: impl/invoice.impl.sowa:2: nieznana nazwa mail
+…
 ```
 
 Poczta to uprawnienie, a ta funkcja go nie dostała. Agent próbuje więc dopisać je sobie sam:
 
 ```
 $ sowa check
+…
 błąd: impl/invoice.impl.sowa:1: sygnatura różni się od specyfikacji (src/invoice.sowa:34):
   src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
   impl: fn line_net(line: Line, discount: Percent, mail: Tcp) -> Money(value >= 0)
+…
 ```
 
 ### 2. Nie osłabi zasad, żeby testy przeszły
@@ -38,7 +42,7 @@ Agent może zmienić specyfikację, ale wtedy zobaczysz to na samej górze, od n
 $ sowa review --base main
 Specyfikacja (src/, docs/, tests/, sowa.toml): 3 zmiany
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:15   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
+  [1] uprawnienie     send_reminder  src/sending.sowa:17   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=faktury@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -52,12 +56,13 @@ Agent myli znak i rabat podnosi cenę. Łapie to przykład ze specyfikacji, regu
 
 ```
 $ sowa test
+…
 BŁĄD src/invoice.sowa:38: przykład (line_net)
     line_net(Line(name: "Usługa", quantity: 2, unit_net: 50, vat: Vat23), 10) == 90
     lewa strona:  110.00
     prawa strona: 90.00
 …
-3 z 32 testów nie przechodzi.
+3 z 32 testów nie przechodzi. Przechodzą: …
 ```
 
 ## PR, który mówi, co się zmieniło
@@ -168,7 +173,7 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) stawia na szybkość, a Sowa na to, żeby człowiek wiedział, co zatwierdza. Przy okazji nie jest wolna. Te same programy w obu językach, Apple M3 Ultra (28 rdzeni), Blood 0.0.26:
+[Blood](https://github.com/anomalyco/blood) stawia na szybkość, a Sowa na to, żeby człowiek wiedział, co zatwierdza. Przy okazji nie jest wolna. Te same programy w obu językach, Apple M3 Ultra (28 rdzeni), pomiary z końca grudnia 2026 i z Blooda 0.0.26 (pierwszy wiersz z 0.0.23):
 
 | | Sowa | Blood |
 |---|---|---|
@@ -178,7 +183,7 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 | liczba wierszy CSV z cudzysłowami, 532 MB | 108 ms | **72 ms** |
 | pamięć przy statystykach z CSV, 56 MB | 27 MB | **3 MB** |
 
-Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i zużywa mniej procesora oraz pamięci. Przy 4 wątkach Blood dorównuje albo wygrywa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/performance.md](docs/performance.md).
+Na dużych plikach Sowa sama dzieli pracę między wszystkie rdzenie. Blood domyślnie używa jednego i zużywa mniej procesora oraz pamięci. Gdy Sowa ma 4 wątki zamiast 28, zwykle traci przewagę. Program do CSV w Bloodzie też umie użyć więcej rdzeni: z `--jobs 4` liczy wiersze i statystyki 2–5 razy szybciej niż Sowa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/performance.md](docs/performance.md).
 
 ## W przeglądarce
 
@@ -200,11 +205,11 @@ sowa add https://github.com/sowalang/postgres
 | Nazwa | Do czego jest |
 |---|---|
 | [`soai`](https://github.com/sowalang/soai) | uczenie maszynowe: sieci neuronowe, lasy losowe, modele z PyTorcha i filtry obrazu |
-| [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza |
+| [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza, i ekran, który zmienia się w przeglądarce bez wczytywania strony |
 | [`soos`](https://github.com/sowalang/soos) | mały system operacyjny, prototyp: program do uruchomienia, a nie biblioteka do dodania |
 | [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
 | [`sojob`](https://github.com/sowalang/sojob) | zadania w tle zapisane w PostgreSQL, z ponawianiem |
-| [`crypto`](https://github.com/sowalang/crypto) | skróty, szyfrowanie, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; jeszcze bez niezależnego audytu |
+| [`crypto`](https://github.com/sowalang/crypto) | skróty, szyfrowanie, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; sprawdza też hasła bcrypt z innych aplikacji; jeszcze bez niezależnego audytu |
 | [`time`](https://github.com/sowalang/time) | terminy, różnice dat i strefy czasowe |
 | [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
 | [`mailer`](https://github.com/sowalang/mailer) | e-maile z załącznikami przez serwer SMTP |
