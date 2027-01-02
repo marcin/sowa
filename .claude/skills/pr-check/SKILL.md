@@ -46,7 +46,7 @@ Najpierw przeczytaj kod i wyrób sobie zdanie, a dopiero potem opis PR. Opis uza
 |---|---|
 | `compiler/` albo `compiler-sowa/` | w `compiler/`: `cargo build --release`, potem `cargo test --release` |
 | generator kodu w którymkolwiek z nich | `kompilator_w_sowie` także na [dużych grach](../../../compiler-sowa/docs/compiler.md#skąd-wiadomo-że-działa) (`SOWA_PROJEKTY`) |
-| `compiler/src/native/` | [testy pamięci](../../../compiler/README.md#testy-pamięci): kompilator z `sowa_guard`, a potem `SOWA_LANG=pl python3 tests/natywny/wycieki.py …`, bo skrypt szuka polskiego tekstu |
+| `compiler/src/native/` | [testy pamięci](../../../compiler/README.md#testy-pamięci): kompilator z `sowa_guard`, a potem `python3 tests/natywny/wycieki.py …` |
 | `solver.rs`, `prove.rs`, `algebra.rs` | `SOWA_ZIARNA=1000..2000 cargo test --release losowe_twierdzenia` |
 | cokolwiek w `compiler/` | `tools/speed/run.sh`, osobno, a nie razem z testami, bo mierzy też czas |
 | projekt w Sowie (`examples/`, `tools/`, `compiler-sowa/`) | kompilatorem z tej gałęzi: `sowa check`, `sowa test`, `sowa test --release`, `sowa review --base origin/main --mutate` |

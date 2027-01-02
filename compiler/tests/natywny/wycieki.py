@@ -21,6 +21,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# LEFT to polski komunikat, a Sowa bez tego ustawienia pisze po angielsku.
+ENV = {**os.environ, "SOWA_LANG": "pl"}
 LEFT = re.compile("\nPAMIĘĆ: zostało (-?\\d+) bloków\n".encode())
 
 
@@ -41,7 +43,7 @@ def one(compiler, src):
             cmd += ["--fake", f]
         cmd += [d, "--"] + [a for a in read(os.path.join(src, "argumenty.txt")).decode().split("\n") if a]
         try:
-            r = subprocess.run(cmd, input=read(os.path.join(src, "wejscie.txt")), capture_output=True, timeout=60)
+            r = subprocess.run(cmd, input=read(os.path.join(src, "wejscie.txt")), capture_output=True, timeout=60, env=ENV)
         except subprocess.TimeoutExpired:
             return "przekroczony czas", None
     left = LEFT.findall(r.stderr)
@@ -71,6 +73,8 @@ def main():
             else:
                 clean += 1
     print(f"bez wycieków: {clean}, przerwane przed końcem: {len(cut)} ({' '.join(cut)}), błędy: {len(bad)}")
+    if not clean and not bad:
+        sys.exit("BŁĄD: żaden program nie podał, ile bloków zostało; zbuduj kompilator z --cfg sowa_guard")
     sys.exit(1 if bad else 0)
 
 
