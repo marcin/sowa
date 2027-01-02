@@ -13,7 +13,7 @@ fn losowe_dane_znajduja_zly_warunek() {
     let mut bad: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("BŁĄD ")).collect();
     bad.sort_by_key(|l| l.split(':').nth(1).unwrap().parse::<u32>().unwrap());
     let bad: Vec<&str> = bad.iter().map(|l| l.split_once("warunek wyniku ").unwrap_or_else(|| panic!("{}", l)).1).collect();
-    let mut want = vec!["shop.left", "discount", "half", "share", "capped", "found", "wrong_totals"];
+    let mut want = vec!["shop.cart.left", "discount", "half", "share", "capped", "found", "wrong_totals"];
     want.extend(["lowest", "highest", "above", "below", "half_cent", "half_cent_top", "negative", "nonnegative"]);
     assert_eq!(bad, want, "{}", text);
     // Typ parametru n ma tylko jedną wartość, więc cały raport jest znany.

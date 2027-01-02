@@ -285,23 +285,23 @@ fn directories() {
     let base = [
         ("sowa.toml", "[project]\nname = \"app\"\n"),
         ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.orders.count(Big)))\n"),
         ("src/sales/orders.sowa", "type Size = Small | Big\n\nfn count(s: Size) -> Int\n  example count(Small) == 1\n"),
         ("impl/sales/orders.impl.sowa", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
     ];
-    let main = base[2].1.replace("Big", "sales.Big");
+    let main = base[2].1.replace("Big", "sales.orders.Big");
     let with = |name: &str, tests: &[(&str, &str)]| {
         let mut all = base.to_vec();
         all[2].1 = &main;
         all.extend(tests);
         files(&format!("testy-katalogi-{}", name), &all)
     };
-    // W tests/sales/ nazwy są krótkie, tak jak w src/sales/. Katalog ogolne jest tylko w tests/.
+    // W tests/sales/orders nazwy są krótkie, tak jak w src/sales/orders. Katalog ogolne jest tylko w tests/.
     let dir = with(
         "ok",
         &[
             ("tests/sales/orders.test.sowa", "fn count(s: Size) -> Int\n  example count(Big) == 2\n\ntest Suma\n  count(Big) + count(Small) == 3\n"),
-            ("tests/ogolne/program.test.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.count(sales.Small) == 1\n"),
+            ("tests/ogolne/program.test.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.orders.count(sales.orders.Small) == 1\n"),
         ],
     );
     let fast = sowa(&dir, &["test"], b"");

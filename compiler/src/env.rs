@@ -372,8 +372,8 @@ impl<'a> Env<'a> {
                                             &f.path,
                                             *line,
                                             t!(
-                                                "variant {} is already defined ({}); variant names are unique in a directory",
-                                                "wariant {} jest już zdefiniowany ({}); nazwy wariantów są unikalne w katalogu",
+                                                "variant {} is already defined ({}); variant names are unique in a file",
+                                                "wariant {} jest już zdefiniowany ({}); nazwy wariantów są unikalne w pliku",
                                                 name, at
                                             ),
                                         ));
@@ -395,8 +395,8 @@ impl<'a> Env<'a> {
                         let e = env.fns.entry(d.name.clone()).or_insert(FnInfo { spec: None, imp: None });
                         let slot = if f.is_impl { &mut e.imp } else { &mut e.spec };
                         if let Some((_, pf)) = slot {
-                            let msg = t!("function {} is already defined in {}; function names are unique in a directory",
-                                "funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w katalogu", d.name, pf.path);
+                            let msg = t!("function {} is already defined in {}; function names are unique in a file",
+                                "funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w pliku", d.name, pf.path);
                             env.diags.push(Diag::new(&f.path, d.line, msg));
                         } else {
                             *slot = Some((d, f));

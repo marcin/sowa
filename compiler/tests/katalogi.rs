@@ -1,4 +1,4 @@
-// Katalogi w src/: nazwa z src/orders/ stoi poza tym katalogiem jako orders.nazwa.
+// Katalogi w src/: nazwa z src/orders/status.sowa stoi poza tym plikiem jako orders.status.nazwa, a typ Status jako orders.Status.
 mod wspolne;
 use std::path::PathBuf;
 use wspolne::*;
@@ -34,14 +34,14 @@ fn te_same_nazwy_w_dwoch_katalogach() {
 
 #[test]
 fn wlasny_katalog_z_przedrostkiem_i_bez() {
-    passes("wlasny", &[("impl/orders/all.impl.sowa", &ORDERS_IMPL.replace("return Closed(at: n)", "return orders.Closed(at: n)"))]);
+    passes("wlasny", &[("impl/orders/status.impl.sowa", &ORDERS_IMPL.replace("return Closed(at: n)", "return orders.status.Closed(at: n)"))]);
 }
 
 // W tekście i w JSON-ie nie ma nazwy katalogu, tak jak przy bibliotekach.
 #[test]
 fn tekst_i_json_bez_katalogu() {
     let src = MAIN_SRC.replace("example both(2) == \"4 3\"", "example both(2) == \"Closed(at: 2) {\\\"type\\\":\\\"Closed\\\",\\\"at\\\":2}\"");
-    let body = MAIN_IMPL.replace("to_string(orders.count(n)) + \" \" + to_string(stock.count(n))", "to_string(orders.close(n)) + \" \" + to_json(orders.close(n))");
+    let body = MAIN_IMPL.replace("to_string(orders.status.count(n)) + \" \" + to_string(stock.status.count(n))", "to_string(orders.status.close(n)) + \" \" + to_json(orders.status.close(n))");
     let out = sowa(&repo("json", &[("src/main.sowa", &src), ("impl/main.impl.sowa", &body)]), &["run"], b"");
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     assert!(out.text().contains("Closed") && !out.text().contains("orders"), "{}", out.text());
@@ -90,8 +90,8 @@ fn biblioteka_o_nazwie_katalogu() {
             ("app/sowa.toml", &toml),
             ("app/impl/main.impl.sowa", &body),
         ];
-        all.extend([("app/src/main.sowa", MAIN_SRC), ("app/src/orders/all.sowa", ORDERS_SRC), ("app/impl/orders/all.impl.sowa", ORDERS_IMPL)]);
-        all.extend([("app/src/stock/all.sowa", STOCK_SRC), ("app/impl/stock/all.impl.sowa", STOCK_IMPL)]);
+        all.extend([("app/src/main.sowa", MAIN_SRC), ("app/src/orders/status.sowa", ORDERS_SRC), ("app/impl/orders/status.impl.sowa", ORDERS_IMPL)]);
+        all.extend([("app/src/stock/status.sowa", STOCK_SRC), ("app/impl/stock/status.impl.sowa", STOCK_IMPL)]);
         // Druga biblioteka o tej samej nazwie.
         all.extend([("other/sowa.toml", "[project]\nname = \"orders\"\n"), ("other/src/orders.sowa", "fn count(n: Int) -> Int\n  example count(1) == 1001\n")]);
         all.push(("other/impl/orders.impl.sowa", "fn count(n: Int) -> Int\n  return n + 1000\n"));
@@ -100,7 +100,7 @@ fn biblioteka_o_nazwie_katalogu() {
     let renamed = "orders_lib = { path = \"../lib\", name = \"orders\" }";
     let two = format!("{}\nold_orders = {{ path = \"../other\", name = \"orders\" }}", renamed);
     let call = r#"match orders_lib.first()
-    orders_lib.Open => terminal.write(to_string([orders.count(1), orders_lib.count(1), old_orders.count(1)]))
+    orders_lib.Open => terminal.write(to_string([orders.status.count(1), orders_lib.count(1), old_orders.count(1)]))
     orders_lib.Lost => terminal.write("")"#;
     let app = all("dziala", &two, call);
     for args in [&["check"][..], &["test"], &["test", "--release"]] {
@@ -136,7 +136,7 @@ fn katalogi_w_bibliotece() {
             &[
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "type Shape = Dot | Line(n: Int)\n\nfn double(n: Int) -> Int\n  example double(2) == 4\n"),
-                ("lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  match parts.of(n)\n    parts.Whole w => return w.n * 2\n"),
+                ("lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  match parts.all.of(n)\n    parts.all.Whole w => return w.n * 2\n"),
                 ("lib/src/parts/all.sowa", "type Part = Whole(n: Int)\n\nfn of(n: Int) -> Part\n  example of(1) == Whole(n: 1)\n"),
                 ("lib/impl/parts/all.impl.sowa", "fn of(n: Int) -> Part\n  return Whole(n: n)\n"),
                 ("app/sowa.toml", "[project]\nname = \"app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n"),

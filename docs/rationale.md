@@ -857,33 +857,45 @@ Opis: [libraries.md](libraries.md). Odrzucone:
 
 ## Katalogi w `src/` (2026-12-29)
 
-Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([design.md](design.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.total(x)`. Odrzucone:
+Duży program potrzebuje podkatalogów. Reguła jest podobna do tej dla bibliotek: przedrostek z kropką, bez `import` ([design.md](design.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.orders.total(x)`. Odrzucone:
 
-- **Jedna przestrzeń nazw mimo katalogów (tak było dotąd):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
+- **Jedna przestrzeń nazw mimo katalogów (tak było na początku):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
 - **`import` na początku pliku:** żeby wiedzieć, skąd jest `total(x)`, trzeba wrócić na górę pliku, a w diffie tej góry często nie widać. Agent musiałby też pilnować listy importów.
-- **Nazwa pliku w przedrostku (`sales.orders.total`):** dłużej, a podział pliku na dwa psułby wywołania w całym programie.
 - **Nazwy ze `src/` do przesłonięcia w katalogu:** `Quantity` w jednym pliku znaczyłoby co innego niż w drugim, a z samego kodu nie byłoby tego widać.
-- **Przedrostek także we własnym katalogu:** w `src/sales/` każda linia powtarzałaby `sales.`. Wolno tak napisać, ale nie trzeba.
 
 Koszty:
 
 - Nazwa katalogu zajmuje nazwę zmiennej, tak jak nazwa biblioteki. Przy katalogu `orders` nie ma zmiennej `orders`.
-- Przeniesienie funkcji do innego katalogu zmienia jej nazwę w całym programie, a `sowa review` pokazuje je jako usuniętą i nową funkcję.
+- Przeniesienie funkcji do innego pliku w katalogu zmienia jej nazwę w całym programie, a `sowa review` pokazuje je jako usuniętą i nową funkcję.
 - Każdy katalog widzi każdy inny. Nie da się zapisać, że `catalog` nie może używać `sales`.
 
 ### Katalogi w katalogach (2027-01-02)
 
-Na początku był jeden poziom, z uwagą „do sprawdzenia na dużym programie”. W aplikacji webowej ten jeden poziom zajmują od razu działy (`billing/`, `crm/`), a raporty w dużym dziale też chcą własnego katalogu. Dlatego liczy się każdy katalog: `src/billing/reports/sales.sowa` daje `billing.reports.total(x)`. Reguła jest ta sama, co dla jednego poziomu, a ścieżkę do pliku widać w nazwie. Odrzucone:
+Na początku był jeden poziom, z uwagą „do sprawdzenia na dużym programie”. W aplikacji webowej ten jeden poziom zajmują od razu działy (`billing/`, `crm/`), a raporty w dużym dziale też chcą własnego katalogu. Dlatego liczy się każdy katalog. Reguła jest ta sama, co dla jednego poziomu. Odrzucone:
 
 - **Jeden poziom i biblioteki:** biblioteka ma własne `sowa.toml`, wersję i testy. To za dużo na trzy pliki z raportami, które i tak znają typy aplikacji.
 - **Drugi poziom tylko dla porządku, bez wpływu na nazwę:** `billing.total` mogłoby leżeć w `billing/`, `billing/reports/` albo `billing/old/`, a czytający musiałby szukać.
-- **Nazwy z katalogu wyżej bez przedrostka (w `billing/reports/` samo `find_invoice`):** krócej, ale nowa funkcja `total` w `billing/` psułaby `billing/reports/`, które ma własne `total`. Trzeba by też pamiętać, które katalogi są wyżej.
-- **Nazwa od bieżącego katalogu (w `billing/` samo `reports.total`):** ta sama funkcja miałaby dwie nazwy, a `reports` w dwóch działach znaczyłoby co innego.
-- **Nazwa pliku w przedrostku i `::` (`billing::invoice::find`):** jak w Ruście. Podział pliku na dwa psułby wywołania, a drugi znak obok kropki to jeszcze jedna rzecz do wiedzenia.
+- **Nazwa od bieżącego katalogu (w `billing/` samo `reports.sales.total`):** ta sama funkcja miałaby dwie nazwy, a `reports` w dwóch działach znaczyłoby co innego.
 - **Wielkie litery (`Billing::Reports`, jak w Ruby):** wielka litera w Sowie znaczy typ albo wariant, a na dysku i tak stoi `billing/reports`.
 - **Limit głębokości:** długa nazwa sama zniechęca, a limit trzeba by znać.
 
-Koszt: przy trzech poziomach wywołania są długie (`billing.reports.yearly.total(x)`), a skrótu nie ma.
+### Nazwa pliku w nazwie (2027-01-02)
+
+Najpierw liczyły się same katalogi: `total` z `src/billing/reports/sales.sowa` to było `billing.reports.total(x)`. Z wywołania nie było widać pliku, a w aplikacji webowej katalog działu ma ich kilka (`invoice`, `invoice_store`, `invoice_controller`). W przykładzie z fakturami dotyczyło to 25 z 49 nazw spoza własnego działu. Drugi plik w katalogu nie mógł też mieć własnego `total`. Teraz nazwa to cała ścieżka: `billing.reports.sales.total(x)`.
+
+Typ zwykle nazywa się jak plik, więc `billing.invoice.Invoice` powtarzałoby to samo słowo. Pisze się `billing.Invoice`, a plik i tak widać. Dłuższy zapis też działa, bo wynika wprost z reguły o ścieżce i błąd w tym miejscu niczego by nie uczył.
+
+Jak robią to inni: w Go liczy się sam katalog i pliku nie widać. W Rails, Elixirze i Zigu główny typ nazywa się jak plik. W Ruście i w Gleam wychodzi powtórzenie (`invoice::Invoice`, `invoice.Invoice`), które ludzie omijają importami. Odrzucone:
+
+- **Same katalogi (jak w Go):** krócej, a plik można podzielić bez zmian w reszcie programu. Ale plik dzieli się rzadko i robi to agent, a czytający szuka definicji przy każdym czytaniu.
+- **Umowa z `_` (`billing.invoice_total`):** nazwa pliku w nazwie funkcji bez sprawdzenia przez kompilator. Kto jej nie dotrzyma, wprowadzi czytającego w błąd.
+- **Nazwa pliku dopiero od dwóch poziomów katalogów:** `billing.total(x)` i `billing.reports.sales.total(x)` znaczyłyby co innego zależnie od głębokości, a dołożenie katalogu zmieniałoby regułę. Małe programy i tak nic nie tracą: pliki wprost w `src/` nie mają przedrostka.
+- **`::` zamiast kropki (`billing::invoice::total(x)`):** w Ruście odróżnia ścieżkę od pola. W Sowie nazwy katalogu nie może mieć zmienna, więc kropka jest jednoznaczna, a drugi znak to jeszcze jedna rzecz do wiedzenia. Biblioteki też mają kropkę.
+- **Zakaz dłuższej formy `billing.invoice.Invoice`:** błąd za nazwę, która jest jednoznaczna i zgodna z regułą.
+- **Skracanie także funkcji (`sales.discount(x)` z `sales/discount.sowa`):** `sales.discount` byłoby naraz funkcją i plikiem, więc `sales.discount.percent(x)` wyglądałoby jak pole wyniku.
+- **Nazwy z sąsiednich plików w katalogu bez przedrostka:** krócej, ale nowa funkcja w jednym pliku psułaby drugi, a w dużym dziale znów nie byłoby widać, gdzie szukać.
+
+Koszty: wywołania są dłuższe (`billing.reports.sales.total(x)`), a skrótu nie ma. Podział pliku w katalogu zmienia nazwy w całym programie.
 
 ## Testy w `tests/` i test całego programu (2026-12-30)
 
@@ -952,7 +964,7 @@ To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): 
 
 ## Wołanie funkcji z JavaScriptu (2027-01-01)
 
-`run` uruchamia cały program i zwraca to, co wypisał. Formularzowi na stronie wystarczy jedna funkcja, np. rabat albo sprawdzenie numeru, i to ta sama, którą liczy serwer. Dlatego `load` daje też funkcje: `app.sales.discount(12)`.
+`run` uruchamia cały program i zwraca to, co wypisał. Formularzowi na stronie wystarczy jedna funkcja, np. rabat albo sprawdzenie numeru, i to ta sama, którą liczy serwer. Dlatego `load` daje też funkcje: `app.sales.discount.percent(12)`.
 
 | Wariant | Ocena |
 |---|---|

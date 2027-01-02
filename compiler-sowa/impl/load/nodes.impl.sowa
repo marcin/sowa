@@ -157,7 +157,7 @@ fn change_item(pass: Pass, item: Item) -> Item
 
 fn own_name(pass: Pass, name: String) -> String
   match pass
-    Rename r => return r.place + "." + name
+    Rename r => return full_name(r.own, r.place, name)
     _ => return name
 
 fn change_type_body(pass: Pass, body: TypeBody) -> TypeBody
@@ -194,9 +194,13 @@ fn type_name(pass: Pass, name: String) -> String
   match pass
     Rename r =>
       if type_public(r.own, name) is Bool
-        return r.place + "." + name
+        return full_name(r.own, r.place, name)
       return linked_name(r, name)
-    _ => return name
+    Qualify q => return load.naming.short_name(q.known, name)
+    Literals => return name
+
+fn full_name(own: Names, place: String, name: String) -> String
+  return get(own.short, name) as String or (place + "." + name)
 
 fn type_public(own: Names, name: String) -> Bool | NoKey
   match get(own.types, name)
@@ -290,13 +294,17 @@ fn qualified(known: Known, kind: ExprKind) -> ExprKind
     MethodCall m =>
       place = load.naming.place_name(known, m.object)
       if place != ""
-        return Call(name: place + "." + m.name, args: m.args)
+        return Call(name: load.naming.short_name(known, place + "." + m.name), args: m.args)
       return kind
     FieldOf f =>
       place = load.naming.place_name(known, f.object)
-      if place != ""
-        return Ident(name: place + "." + f.name)
-      return kind
+      if place == ""
+        return kind
+      name = place + "." + f.name
+      // Początek dłuższej nazwy, np. `orders.old` z `orders.old.status.count(x)`.
+      if has_key(known.places, name)
+        return Ident(name: name)
+      return Ident(name: load.naming.short_name(known, name))
     _ => return kind
 
 fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
@@ -305,11 +313,11 @@ fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
   match kind
     Ident i =>
       if has_key(own.variants, i.name)
-        return Ident(name: place + "." + i.name)
+        return Ident(name: full_name(own, place, i.name))
       return Ident(name: linked_name(pass, i.name))
     Call c =>
       if has_key(own.fns, c.name) || type_public(own, c.name) is Bool
-        return Call(name: place + "." + c.name, args: c.args)
+        return Call(name: full_name(own, place, c.name), args: c.args)
       if starts_with(c.name, load.rustlib.rust_call())
         return Call(name: load.rustlib.rust_call() + place + "." + drop_prefix(c.name, load.rustlib.rust_call()), args: c.args)
       return Call(name: linked_name(pass, c.name), args: c.args)

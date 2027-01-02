@@ -442,31 +442,33 @@ fn sorted_sections(toml: Map<String, List<load.toml.TomlEntry>>) -> Map<String, 
     out = put(out, name, load.toml.section(toml, name))
   return out
 
-// Katalogi w src/: nazwa z src/orders/total.sowa stoi w reszcie programu jako orders.total. Definicje
-// z katalogu dostają nazwę z kropką, a następne etapy widzą zwykłe funkcje i typy.
+// Katalogi w src/: funkcja count z src/orders/status.sowa stoi w reszcie programu jako orders.status.count,
+// a typ Status, który nazywa się jak ten plik, jako orders.Status. Definicje z katalogu dostają nazwę
+// z kropką, a następne etapy widzą zwykłe funkcje i typy.
 
 fn attach_dirs(project: Project) -> Project | LoadError
   dirs = all_dirs(project.files)
-  // `{orders.total}` to odnośnik tylko wtedy, gdy jest katalog orders.
+  // `{orders.status.count}` to odnośnik tylko wtedy, gdy jest katalog orders.
   docs = project.docs.map(d => d with refs: d.refs.filter(r => is_reference(dirs, r.name)))
   diags = dir_problems(project)
   if len(diags) > 0
     return NotLoaded(diags: diags)
   if len(dirs) == 0
     return project with docs: docs
-  root_files = project.files.filter(f => names.env.dir_of(f) == "")
-  root = load.naming.names_of(root_files, load.naming.SpecFile, "")
-  var known = load.naming.nothing_known()
-  for d in dirs
-    known = load.naming.add_names(known, d, dir_names(project, d, root, root_files))
-  repeated = repeated_names(project, root, known)
+  root = load.naming.names_of(project.files.filter(f => names.env.file_place(f) == ""), load.naming.SpecFile, "")
+  var own = load.naming.nothing_known()
+  for place in distinct(sort_by(project.files.map(f => names.env.file_place(f)).filter(p => p != ""), p => p))
+    own = load.naming.add_names(own, place, file_names(project, place, root))
+  mains = main_types(project, own)
+  repeated = taken_types(own, mains) + repeated_names(project, root, own)
   if len(repeated) > 0
     return NotLoaded(diags: repeated)
+  known = with_dirs(project, dirs, own, mains)
   checked = project with docs: docs, dirs: dirs
   wrong = all_misused(known, checked)
   if len(wrong) > 0
     return NotLoaded(diags: wrong)
-  return qualify_all(known, checked)
+  return qualify_all(known, own, checked)
 
 fn is_reference(dirs: List<String>, name: String) -> Bool
   return not contains(name, ".") || contains(dirs, at(split(name, "."), 0))
@@ -506,11 +508,21 @@ type Place
 fn dir_problems(project: Project) -> List<Diag>
   var out = []
   var dirs = []
+  var bad = []
   for f in project.files
     for d in places_of(f)
       if not contains(dirs, d.path)
         out = out + place_problems(project, f, d)
         dirs = dirs + [d.path]
+    // Plik wprost w src/ nie wchodzi do nazwy, więc może nazywać się dowolnie. src/ i impl/ mają tę samą nazwę pliku.
+    parts = split(f.module, "/")
+    name = at(parts, len(parts) - 1)
+    if len(parts) > 1 && not load.naming.good_name(name) && not contains(bad, f.module)
+      bad = bad + [f.module]
+      out = out + [Diag(file: f.path, line: 0, message: Text(
+        en: "file name " + names.text.quote(name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+        pl: "nazwa pliku " + names.text.quote(name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+      ))]
   return out
 
 fn place_problems(project: Project, file: SourceFile, dir: Place) -> List<Diag>
@@ -546,17 +558,92 @@ fn root_dir(project: Project, file: SourceFile) -> String
     return project.impl_dir
   return project.src_dir
 
-fn dir_names(project: Project, dir: String, root: load.nodes.Names, root_files: List<SourceFile>) -> load.nodes.Names
-  own_files = project.files.filter(f => names.env.dir_of(f) == dir)
+// Nazwy z jednego pliku z katalogu: w nim samym stoją bez przedrostka.
+fn file_names(project: Project, place: String, root: load.nodes.Names) -> load.nodes.Names
+  own_files = project.files.filter(f => names.env.file_place(f) == place)
   defined = load.naming.names_of(own_files, load.naming.AnyFile, "")
-  // Typy z src/ są potrzebne, żeby odróżnić je w unii od nowych wariantów.
-  all = load.naming.names_of(own_files + root_files, load.naming.AnyFile, "")
   var variants = empty_map()
-  for v in keys(all.variants)
-    // Nazwa z kropką w unii to typ z innego katalogu albo biblioteki.
-    if has_key(defined.variants, v) && not has_key(root.types, v) && not contains(v, ".")
-      variants = put(variants, v, try_variant(all, v))
-  return defined with variants: variants, dir: Named(name: project.src_dir + "/" + on_disk(dir))
+  for v in keys(defined.variants)
+    // Nazwa w unii to nowy wariant, chyba że jest typem wprost z src/ albo ma kropkę, czyli jest z innego pliku albo biblioteki.
+    if not has_key(root.types, v) && not contains(v, ".")
+      variants = put(variants, v, try_variant(defined, v))
+  var short = empty_map()
+  for name in keys(defined.types) + keys(variants)
+    full = names.env.joined(place, name)
+    if full != place + "." + name
+      short = put(short, name, full)
+  return defined with variants: variants, dir: Named(name: at(own_files, 0).path), short: short
+
+// Typ albo wariant, który nazywa się jak swój plik, więc w kodzie stoi wprost po nazwie katalogu.
+type MainType
+  dir: String
+  file: String
+  name: String
+  path: String
+  line: Int
+
+fn main_types(project: Project, own: load.nodes.Known) -> List<MainType>
+  var out = []
+  for place in keys(own.places)
+    there = load.naming.find_names(own, place) as load.nodes.Names or load.naming.no_names()
+    dir = names.env.prefix_of(place)
+    for name in sort_by(keys(there.short), n => n)
+      found = type_place(project.files.filter(f => names.env.file_place(f) == place), name)
+      out = out + [MainType(dir: dir, file: drop_prefix(place, dir + "."), name: name, path: found.file, line: found.line)]
+  return out
+
+// Miejsce, w którym plik definiuje typ albo wariant.
+type TypePlace
+  file: String
+  line: Int
+
+fn type_place(files: List<SourceFile>, name: String) -> TypePlace
+  for f in files
+    types = f.items.filter(i => i is TypeDecl)
+    for p in item_places(f with items: types) + term_places(f)
+      if p.name == name
+        return TypePlace(file: f.path, line: p.line)
+  return TypePlace(file: "", line: 0)
+
+// Skróconą nazwę zajął drugi plik o podobnej nazwie (in_voice i invoice) albo plik o nazwie katalogu.
+fn taken_types(own: load.nodes.Known, mains: List<MainType>) -> List<Diag>
+  var taken = empty_map()
+  var out = []
+  for m in mains
+    full = m.dir + "." + m.name
+    there = load.naming.find_names(own, m.dir) as load.nodes.Names or load.naming.no_names()
+    if load.nodes.type_public(there, m.name) is Bool
+      taken = put(taken, full, dir_name(there))
+    match get(taken, full)
+      String path => out = out + [Diag(file: m.path, line: m.line, message: Text(
+        en: full + " is already in " + path + "; use another name",
+        pl: full + " jest już w " + path + "; zmień nazwę",
+      ))]
+      NoKey => taken = put(taken, full, m.path)
+  return out
+
+fn dir_name(there: load.nodes.Names) -> String
+  match there.dir
+    Named d => return d.name
+    NoName => return ""
+
+// To, co można napisać po nazwie pliku albo katalogu. W katalogu są typy, które nazywają się jak ich plik.
+fn with_dirs(project: Project, dirs: List<String>, own: load.nodes.Known, mains: List<MainType>) -> load.nodes.Known
+  places = distinct(sort_by(keys(own.places) + dirs, p => p))
+  var out = load.naming.nothing_known()
+  for place in places
+    empty = load.naming.no_names() with dir: Named(name: project.src_dir + "/" + on_disk(place))
+    there = load.naming.find_names(own, place) as load.nodes.Names or empty
+    var types = there.types
+    var variants = there.variants
+    for m in mains.filter(m => m.dir == place)
+      from = load.naming.find_names(own, place + "." + m.file) as load.nodes.Names or empty
+      match get(from.variants, m.name)
+        load.nodes.OwnVariant v => variants = put(variants, m.name, load.nodes.OwnVariant(public: v.public, owner: m.file + "." + v.owner))
+        NoKey => types = put(types, m.name, true)
+    inside = places.filter(p => names.env.prefix_of(p) == place).map(p => drop_prefix(p, place + "."))
+    out = load.naming.add_names(out, place, there with types: types, variants: variants, inside: inside)
+  return out
 
 fn try_variant(all: load.nodes.Names, name: String) -> load.nodes.OwnVariant
   return get(all.variants, name) as load.nodes.OwnVariant or load.nodes.OwnVariant(public: true, owner: "")
@@ -564,12 +651,13 @@ fn try_variant(all: load.nodes.Names, name: String) -> load.nodes.OwnVariant
 fn repeated_names(project: Project, root: load.nodes.Names, known: load.nodes.Known) -> List<Diag>
   var out = []
   for f in project.files
-    d = names.env.dir_of(f)
+    d = names.env.file_place(f)
     if d != ""
       own = load.naming.find_names(known, d) as load.nodes.Names or load.naming.no_names()
+      dir = on_disk(names.env.prefix_of(d))
       end = Text(
-        en: " is already directly in " + project.src_dir + "/, so in directory " + on_disk(d) + " it needs another name",
-        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + on_disk(d) + " musi nazywać się inaczej",
+        en: " is already directly in " + project.src_dir + "/, so in directory " + dir + " it needs another name",
+        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + dir + " musi nazywać się inaczej",
       )
       for p in item_places(f)
         if load.naming.is_public(root, p.name)
@@ -617,10 +705,11 @@ fn all_misused(known: load.nodes.Known, project: Project) -> List<Diag>
         DocError => out = out
   return sort_by(sort_by(out, d => d.line), d => d.file)
 
-fn qualify_all(known: load.nodes.Known, project: Project) -> Project
+// `own` to pliki, których własne nazwy dostają przedrostek; przy bibliotekach nie ma żadnych.
+fn qualify_all(known: load.nodes.Known, own: load.nodes.Known, project: Project) -> Project
   pass = load.nodes.Qualify(known: known)
-  var docs = change_docs(pass, project.docs)
-  return project with files: project.files.map(f => qualify(pass, known, f)), tests: project.tests.map(f => qualify(pass, known, f)), docs: docs
+  docs = change_docs(pass, project.docs).map(d => d with refs: d.refs.map(r => r with name: load.naming.short_name(known, r.name)))
+  return project with files: project.files.map(f => qualify(pass, own, f)), tests: project.tests.map(f => qualify(pass, own, f)), docs: docs
 
 fn change_docs(pass: load.nodes.Pass, docs: List<DocFile>) -> List<DocFile>
   return docs.map(d => d with blocks: d.blocks.map(b => b with steps: change_doc(pass, b.steps)))
@@ -630,14 +719,12 @@ fn change_doc(pass: load.nodes.Pass, steps: DocSteps) -> DocSteps
     DocBody b => return DocBody(steps: load.nodes.change_steps(pass, b.steps))
     DocError => return steps
 
-fn qualify(pass: load.nodes.Pass, known: load.nodes.Known, file: SourceFile) -> SourceFile
+fn qualify(pass: load.nodes.Pass, own: load.nodes.Known, file: SourceFile) -> SourceFile
   changed = load.nodes.change_file(pass, file)
-  // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
-  match load.naming.find_names(known, names.env.dir_of(file))
-    load.nodes.Names own =>
-      if own.dir is NoName
-        return changed
-      return load.nodes.change_file(load.nodes.Rename(place: names.env.dir_of(file), own: own, links: empty_map()), changed)
+  place = names.env.file_place(file)
+  // W tests/ może być plik, którego nie ma w src/, np. z samymi blokami `test`.
+  match load.naming.find_names(own, place)
+    load.nodes.Names here => return load.nodes.change_file(load.nodes.Rename(place: place, own: here, links: empty_map()), changed)
     NoKey => return changed
 
 // Biblioteki z [libraries]. Kopie ich funkcji i typów dostają nazwy z kropką i trafiają do lib_files,
@@ -1057,7 +1144,7 @@ fn link(project: Project, all: List<Dep>) -> Linked
   diags = by_place(hidden_builtins(project, builtin) + all_misused(known, done))
   if len(diags) > 0
     return Linked(project: done, diags: diags)
-  return Linked(project: qualify_all(known, done), diags: [])
+  return Linked(project: qualify_all(known, load.naming.nothing_known(), done), diags: [])
 
 // Wywołania funkcji, których biblioteka nie ma ani u siebie, ani w innych bibliotekach: to funkcje wbudowane.
 fn other_calls(file: SourceFile, own: load.nodes.Names, links: Map<String, String>) -> List<String>

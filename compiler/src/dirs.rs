@@ -1,9 +1,11 @@
-// Katalogi w src/: nazwa z pliku src/orders/total.sowa stoi w reszcie programu jako orders.total, a ze
-// src/orders/old/total.sowa jako orders.old.total.
+// Katalogi w src/: nazwa w kodzie to ścieżka do pliku. Funkcja find z src/billing/invoice.sowa stoi w reszcie
+// programu jako billing.invoice.find, a z src/billing/old/invoice.sowa jako billing.old.invoice.find. Typ, który
+// nazywa się jak plik, go nie powtarza: Invoice z tego samego pliku to billing.Invoice. Dłuższe
+// billing.invoice.Invoice znaczy to samo.
 //
 // Działa jak nazwa biblioteki, tylko bez wpisu w sowa.toml: zaraz po wczytaniu definicje z katalogu
 // dostają nazwę z kropką, a check i generatory kodu widzą zwykłe funkcje i typy. Bez przedrostka pisze się
-// nazwy z własnego katalogu i z plików, które leżą wprost w src/.
+// nazwy z własnego pliku i z plików, które leżą wprost w src/.
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
@@ -12,15 +14,32 @@ use crate::library::{self, Names};
 use crate::project::Project;
 use std::collections::BTreeMap;
 
-// Katalog, w którym leży plik, tak jak stoi w kodzie: `orders` albo `orders.old`. None, gdy plik leży wprost
-// w src/ albo impl/.
+// Co stoi w kodzie przed nazwą z pliku: `billing.invoice`. None, gdy plik leży wprost w src/ albo impl/.
 pub fn of(f: &SourceFile) -> Option<String> {
-    f.module.rsplit_once('/').map(|(d, _)| d.replace('/', "."))
+    f.module.contains('/').then(|| f.module.replace('/', "."))
 }
 
 // Nazwa z pliku tak, jak widzi ją reszta programu.
 pub fn full(f: &SourceFile, name: &str) -> String {
-    of(f).map_or_else(|| name.to_string(), |d| format!("{}.{}", d, name))
+    of(f).map_or_else(|| name.to_string(), |place| joined(&place, name))
+}
+
+// Nazwa z pliku `place`, np. `billing.invoice`. Bez powtórzenia, gdy typ nazywa się jak ten plik.
+pub fn joined(place: &str, name: &str) -> String {
+    match place.rsplit_once('.') {
+        Some((dir, file)) if is_main(file, name) => format!("{}.{}", dir, name),
+        _ => format!("{}.{}", place, name),
+    }
+}
+
+// Cała nazwa bez powtórzenia: `billing.invoice.Invoice` to `billing.Invoice`.
+pub fn short(name: &str) -> String {
+    name.rsplit_once('.').map_or_else(|| name.to_string(), |(place, n)| joined(place, n))
+}
+
+// Czy typ albo wariant nazywa się jak plik: InvoiceLine i invoice_line.
+fn is_main(file: &str, name: &str) -> bool {
+    name.starts_with(char::is_uppercase) && name.to_lowercase() == file.replace('_', "")
 }
 
 // Podpowiedź do nieznanej nazwy, gdy jest ona w którymś katalogu albo bibliotece, także gdy brakuje `rust.` lub
@@ -45,6 +64,7 @@ pub fn type_hint(env: &Env, name: &str) -> String {
 pub fn attach(p: &mut Project) -> Vec<Diag> {
     let mut diags = vec![];
     let mut dirs: Vec<String> = vec![];
+    let mut bad: Vec<&str> = vec![];
     for f in &p.files {
         let root = match (f.is_test, f.is_impl) {
             (true, _) => &p.tests_dir,
@@ -74,6 +94,14 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
             }
             dirs.push(d.to_string());
         }
+        // Plik wprost w src/ nie wchodzi do nazwy, więc może nazywać się dowolnie. W src/ i impl/ to ta sama nazwa.
+        let name = f.module.rsplit_once('/').map(|(_, n)| n).filter(|n| !library::good_name(n) && !bad.contains(&&f.module[..]));
+        if let Some(name) = name {
+            bad.push(&f.module);
+            let m = t!("file name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+                "nazwa pliku {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(name));
+            diags.push(Diag::new(&f.path, 0, m));
+        }
     }
     let dirs: Vec<String> = dirs.iter().map(|d| d.replace('/', ".")).collect();
     for md in &mut p.docs {
@@ -84,20 +112,51 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         return diags;
     }
 
-    let root = Names::of_files(p.files.iter().filter(|f| of(f).is_none()), &|f| !f.is_impl);
-    let mut all: BTreeMap<String, Names> = BTreeMap::new();
+    let root = Names::of_files(p.files.iter().filter(|f| !f.module.contains('/')), &|f| !f.is_impl);
+    let mut places: BTreeMap<String, Vec<&SourceFile>> = BTreeMap::new();
+    for f in &p.files {
+        if let Some(place) = of(f) {
+            places.entry(place).or_default().push(f);
+        }
+    }
+    // Nazwy z jednego pliku: w nim samym stoją bez przedrostka.
+    let mut own: BTreeMap<String, Names> = BTreeMap::new();
+    for (place, files) in &places {
+        let mut names = Names::of_files(files.iter().copied(), &|_| true);
+        names.only_new_variants(&root);
+        names.dir = Some(files[0].path.clone());
+        names.shorten(place);
+        own.insert(place.clone(), names);
+    }
+    // To, co można napisać po nazwie pliku albo katalogu. W katalogu są typy, które nazywają się jak ich plik.
+    let mut all = own.clone();
     for d in &dirs {
-        // Typy z src/ są potrzebne, żeby odróżnić je w unii od nowych wariantów.
-        let own = |f: &&SourceFile| of(f).as_ref() == Some(d);
-        let mut names = Names::of_files(p.files.iter().filter(own).chain(p.files.iter().filter(|f| of(f).is_none())), &|_| true);
-        let defined = Names::of_files(p.files.iter().filter(own), &|_| true);
-        names.keep(&defined, &root);
-        names.dir = Some(format!("{}/{}", p.src_dir, d.replace('.', "/")));
-        all.insert(d.clone(), names);
+        all.entry(d.clone()).or_default().dir.get_or_insert_with(|| format!("{}/{}", p.src_dir, d.replace('.', "/")));
+        if let Some((up, name)) = d.rsplit_once('.') {
+            all.entry(up.to_string()).or_default().inside.insert(name.to_string());
+        }
+    }
+    // Skrócona nazwa → plik, z którego jest.
+    let mut short: BTreeMap<String, &str> = BTreeMap::new();
+    for (place, names) in &own {
+        let (dir, file) = place.rsplit_once('.').unwrap();
+        let at = all.get_mut(dir).unwrap();
+        at.inside.insert(file.to_string());
+        for name in names.main() {
+            let (path, line) = places[place].iter().find_map(|f| Some((&f.path[..], type_line(f, name)?))).unwrap();
+            let full = format!("{}.{}", dir, name);
+            if at.add_main(name, file, names) {
+                short.insert(full, path);
+                continue;
+            }
+            // Zajął ją drugi plik o podobnej nazwie (in_voice i invoice) albo plik o nazwie katalogu.
+            let taken = short.get(&full).map_or_else(|| at.dir.clone().unwrap(), |p| p.to_string());
+            diags.push(Diag::new(path, line, t!("{} is already in {}; use another name", "{} jest już w {}; zmień nazwę", full, taken)));
+        }
     }
     for f in &p.files {
         let Some(d) = of(f) else { continue };
-        let here = d.replace('.', "/");
+        let here = f.module.rsplit_once('/').unwrap().0;
         for it in &f.items {
             let (name, line) = match it {
                 Item::Type(t) => (&t.name, t.line),
@@ -109,7 +168,7 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
             }
         }
         for (v, line) in variants(f) {
-            if root.is_public(v) && all[&d].variants.contains_key(v) {
+            if root.is_public(v) && own[&d].variants.contains_key(v) {
                 let m = t!("variant {} is already directly in {}/, so in directory {} it needs another name",
                     "wariant {} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", v, p.src_dir, here);
                 diags.push(Diag::new(&f.path, line, m));
@@ -124,12 +183,17 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         library::foreign_variants(f, &all, &mut diags);
         let path = f.path.clone();
         each_node_file(f, &mut |n| library::resolve(n, &path, &all, &mut diags));
-        // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
-        if let Some(d) = of(f).filter(|d| all.contains_key(d)) {
-            library::rename_all(f, &d, &all[&d], &BTreeMap::new(), &mut BTreeMap::new());
+        // W tests/ może być plik, którego nie ma w src/, np. z samymi blokami `test`.
+        if let Some((d, names)) = of(f).and_then(|d| own.get_key_value(&d)) {
+            library::rename_all(f, d, names, &BTreeMap::new(), &mut BTreeMap::new());
         }
     }
     for md in &mut p.docs {
+        for (name, _) in &mut md.refs {
+            if let Some((place, n)) = name.rsplit_once('.').filter(|(d, _)| all.contains_key(*d)) {
+                *name = all[place].full(place, n);
+            }
+        }
         let path = format!("{}/{}", p.docs_dir, md.rel);
         for b in md.stmts.iter_mut().flatten() {
             each_node(b, &mut |n| library::resolve(n, &path, &all, &mut diags));
@@ -138,6 +202,12 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     diags.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     p.dirs = dirs;
     diags
+}
+
+// Linia, w której plik definiuje typ albo wariant.
+fn type_line(f: &SourceFile, name: &str) -> Option<usize> {
+    let types = f.items.iter().filter_map(|it| if let Item::Type(t) = it { Some((t.name.as_str(), t.line)) } else { None });
+    types.chain(variants(f)).find(|(n, _)| *n == name).map(|(_, line)| line)
 }
 
 // Człony unii z pliku, razem z typami.

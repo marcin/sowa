@@ -15,8 +15,11 @@ fn find_names(known: load.nodes.Known, place: String) -> load.nodes.Names | NoKe
 
 fn place_name(known: load.nodes.Known, object: Expr) -> String
   desc
-    Katalog albo biblioteka z `known`, która stoi w kodzie przed kropką: `orders`, `orders.old` albo `rust.gzip`.
+    Plik, katalog albo biblioteka z `known`, która stoi w kodzie przed kropką: `orders.status`, `orders` albo `rust.gzip`.
     Pusty tekst, gdy to coś innego.
+
+fn short_name(known: load.nodes.Known, name: String) -> String
+  desc Ta sama nazwa bez powtórzenia: `billing.invoice.Invoice` to `billing.Invoice`. Inne nazwy zostają.
 
 fn is_public(own: load.nodes.Names, name: String) -> Bool
 

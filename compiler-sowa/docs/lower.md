@@ -118,7 +118,7 @@ zadaniu sprawdza to `run_jobs`, a `lower_program` oddaje `CannotLower`. Tam, gdz
 
 ## Inne nazwy niż w Ruście
 
-Nazwa musi być jedna w katalogu i różna od wbudowanych:
+Nazwa musi być jedna w pliku i różna od wbudowanych:
 
 | Rust | Sowa | Rust | Sowa |
 | --- | --- | --- | --- |

@@ -58,7 +58,7 @@ fn check_names(s: checking.State, project: load.Project, file: SourceFile) -> ch
         pl: v.name + " to nazwa katalogu w " + project.src_dir + "/; zmień nazwę",
       ))
     // Łączenie bibliotek zmienia nazwy wariantów i nie rozróżnia zmiennych.
-    if has_key(out.env.variants, names.env.full(file, v.name)) && (names.env.dir_of(file) != "" || load.project.is_library(project))
+    if has_key(out.env.variants, names.env.full(file, v.name)) && (names.env.file_place(file) != "" || load.project.is_library(project))
       out = checking.state.err(out, v.line, Text(
         en: v.name + " is the name of a variant; use another name for the variable",
         pl: v.name + " to nazwa wariantu; zmień nazwę zmiennej",

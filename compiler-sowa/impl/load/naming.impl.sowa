@@ -1,5 +1,5 @@
 fn no_names() -> load.nodes.Names
-  return load.nodes.Names(fns: empty_map(), types: empty_map(), variants: empty_map(), own: "", dir: NoName)
+  return load.nodes.Names(fns: empty_map(), types: empty_map(), variants: empty_map(), own: "", dir: NoName, inside: [], short: empty_map())
 
 fn names_of(files: List<SourceFile>, public: Public, own: String) -> load.nodes.Names
   env = names.env.build(files)
@@ -21,7 +21,7 @@ fn names_of(files: List<SourceFile>, public: Public, own: String) -> load.nodes.
                 variants = put(variants, name, load.nodes.OwnVariant(public: shown, owner: t.decl.name))
             NoKey => _ = name
       RecordBody => _ = shown
-  return load.nodes.Names(fns: fns, types: types, variants: variants, own: own, dir: NoName)
+  return load.nodes.Names(fns: fns, types: types, variants: variants, own: own, dir: NoName, inside: [], short: empty_map())
 
 fn term_name(term: TypeExpr) -> String
   match term
@@ -111,6 +111,13 @@ fn known_start(known: load.nodes.Known, name: String) -> String
     return place
   return known_start(known, place)
 
+fn short_name(known: load.nodes.Known, name: String) -> String
+  if not contains(name, ".")
+    return name
+  place = known_start(known, name)
+  own = find_names(known, place) as load.nodes.Names or return name
+  return load.nodes.full_name(own, place, drop_prefix(name, place + "."))
+
 // Dlaczego nie wolno tak użyć nazwy; pusty tekst, gdy wolno.
 fn refusal(known: load.nodes.Known, name: String, use: Use) -> Text
   // Początek dłuższej nazwy, np. `orders.old` z `orders.old.total(x)`. W `orders.old(x)` to już funkcja.
@@ -121,7 +128,7 @@ fn refusal(known: load.nodes.Known, name: String, use: Use) -> Text
   match find_names(known, place)
     NoKey => return names.text.no_text()
     load.nodes.Names there =>
-      message = denied(there, place, own)
+      message = denied(known, there, place, own)
       if message.en != ""
         return message
       is_fn = load.nodes.type_public(there, own) is NoKey
@@ -145,20 +152,26 @@ fn refusal(known: load.nodes.Known, name: String, use: Use) -> Text
             return Text(en: name + " is a function, not a type", pl: name + " to funkcja, a nie typ")
       return names.text.no_text()
 
-fn denied(there: load.nodes.Names, place: String, name: String) -> Text
+fn denied(known: load.nodes.Known, there: load.nodes.Names, place: String, name: String) -> Text
   shown = load.nodes.type_public(there, name)
-  if shown is Bool || (not has_key(there.fns, name) && is_upper_start(drop_prefix(name, names.env.prefix_of(name) + ".")))
-    return denied_as(there, place, name, shown, there.types, type_words())
-  return denied_as(there, place, name, get(there.fns, name), there.fns, function_words())
+  if shown is Bool || (not has_key(there.fns, name) && names.env.starts_upper(last_part(name)))
+    return denied_as(known, there, place, name, shown, there.types, type_words())
+  return denied_as(known, there, place, name, get(there.fns, name), there.fns, function_words())
+
+// `Status` z `orders.Status`.
+fn last_part(name: String) -> String
+  return drop_prefix(name, names.env.prefix_of(name) + ".")
 
 // Słowa o typie albo o funkcji. Po polsku zależą od rodzaju i przypadka.
 type Words
+  is_type: Bool
   what: Text
   internal: Text
   many: Text
 
 fn type_words() -> Words
   return Words(
+    is_type: true,
     what: Text(en: "type", pl: "typu"),
     internal: Text(en: "internal", pl: "wewnętrzny"),
     many: Text(en: "types", pl: "typy"),
@@ -166,12 +179,13 @@ fn type_words() -> Words
 
 fn function_words() -> Words
   return Words(
+    is_type: false,
     what: Text(en: "function", pl: "funkcji"),
     internal: Text(en: "internal", pl: "wewnętrzna"),
     many: Text(en: "functions", pl: "funkcje"),
   )
 
-fn denied_as(there: load.nodes.Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, words: Words) -> Text
+fn denied_as(known: load.nodes.Known, there: load.nodes.Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, words: Words) -> Text
   match shown
     Bool b =>
       if b
@@ -181,28 +195,45 @@ fn denied_as(there: load.nodes.Names, place: String, name: String, shown: Bool |
         pl: name + " jest " + words.internal.pl + " w bibliotece " + place + "; publiczne są tylko " + words.many.pl + " z jej src/" + there.own + ".sowa",
       )
     NoKey =>
-      has = join(keys(all).filter(k => get(all, k) == true), ", ")
+      has = join(sort_by(keys(all).filter(k => get(all, k) == true), k => k), ", ")
       match there.dir
         Named d =>
+          var what = Text(en: words.what.en + " ", pl: words.what.pl + " ")
+          // W samym katalogu nie ma funkcji, więc mogła to być też zła nazwa pliku.
+          if not words.is_type && len(keys(there.fns)) == 0 && len(there.inside) > 0
+            what = Text(en: "", pl: "")
+          advice = place_advice(elsewhere(known, place, last_part(name), words.is_type), some(has, "", join(there.inside, ", ")))
           return Text(
-            en: d.name + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has none") + "); a variable cannot have the same name as a directory",
-            pl: "w " + d.name + " nie ma " + words.what.pl + " " + name + " (" + some(has, "są: ", "nie ma tam żadnych") + "); zmienna nie może nazywać się jak katalog",
+            en: d.name + " has no " + what.en + name + " (" + advice.en + "); a variable cannot have the same name as a directory",
+            pl: "w " + d.name + " nie ma " + what.pl + name + " (" + advice.pl + "); zmienna nie może nazywać się jak katalog",
           )
         NoName => return Text(
           en: "library " + place + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has no public ones") + ")",
           pl: "biblioteka " + place + " nie ma " + words.what.pl + " " + name + " (" + some(has, "ma: ", "nie ma żadnych publicznych") + ")",
         )
 
+// Ta sama nazwa w innym pliku, najpierw w tym katalogu: orders.count to orders.status.count.
+fn elsewhere(known: load.nodes.Known, place: String, name: String, is_type: Bool) -> List<String>
+  var found = []
+  for p in keys(known.places)
+    there = find_names(known, p) as load.nodes.Names or no_names()
+    if (is_type && load.nodes.type_public(there, name) is Bool) || (not is_type && has_key(there.fns, name))
+      found = found + [load.nodes.full_name(there, p, name)]
+  all = distinct(sort_by(found, f => f))
+  near = all.filter(f => starts_with(f, place + "."))
+  if len(near) > 0
+    return near
+  return all
+
+fn place_advice(found: List<String>, has: String) -> Text
+  if len(found) > 0
+    return Text(en: "found " + join(found, " and "), pl: "jest " + join(found, " i "))
+  return Text(en: some(has, "it has: ", "it has none"), pl: some(has, "są: ", "nie ma tam żadnych"))
+
 fn some(found: String, start: String, otherwise: String) -> String
   if found == ""
     return otherwise
   return start + found
-
-fn is_upper_start(name: String) -> Bool
-  if name == ""
-    return false
-  first = at(chars(name), 0)
-  return lower(first) != first
 
 fn foreign_variants(known: load.nodes.Known, file: SourceFile) -> List<Diag>
   var out = []
@@ -229,6 +260,6 @@ fn foreign_variant(known: load.nodes.Known, path: String, term: TypeExpr) -> Lis
       if not variant.public
         return []
       return [Diag(file: path, line: t.line, message: Text(
-        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + place + "." + variant.owner,
-        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + place + "." + variant.owner,
+        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + load.nodes.full_name(there, place, variant.owner),
+        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + load.nodes.full_name(there, place, variant.owner),
       ))]

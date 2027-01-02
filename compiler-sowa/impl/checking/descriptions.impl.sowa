@@ -47,7 +47,10 @@ fn check_directive(s: checking.State, project: load.Project, file: SourceFile, d
     "desc" =>
       var out = s
       for name in brace_refs(d.text)
-        if not symbol_exists(s.env, names.env.full(file, name)) && not symbol_exists(s.env, name)
+        // `billing.invoice.Invoice` to też `billing.Invoice`.
+        place = names.env.prefix_of(name)
+        short = names.env.joined(place, drop_prefix(name, place + "."))
+        if len([names.env.full(file, name), name, short].filter(n => symbol_exists(s.env, n))) == 0
           out = checking.state.err(out, d.line, Text(
             en: "desc refers to {" + name + "}, which does not exist",
             pl: "desc odwołuje się do {" + name + "}, którego nie ma",

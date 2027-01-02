@@ -45,7 +45,7 @@ Reguły:
 - Sygnatura w `impl/` musi być identyczna jak w `src/`. Zmiana sygnatury w samym `impl/` to błąd kompilacji, więc agent musi zmienić też `src/`, a to wymaga zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
-- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Z reszty programu pisze się `sales.total(x)`, a dla `src/sales/reports/` `sales.reports.total(x)` ([design.md](design.md#katalogi-w-src)).
+- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Nazwa to ścieżka do pliku: `sales.orders.total(x)` ([design.md](design.md#katalogi-w-src)).
 - `example`, `property` i `proof` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
 - W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([design.md](design.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
