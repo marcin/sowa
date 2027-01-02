@@ -31,6 +31,12 @@ test Krótkie nazwy w kółko nie mają typu
   files.write("app/src/crm/more.sowa", "type Three = crm.other.Two\n") is FileSaved
   contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "nieznany typ crm.other.Two")
 
+test Krótkie nazwy w kółko, które wszędzie nazywają się tak samo
+  write_app("type Two = crm.other.Two\n", "1", files) is FileSaved
+  files.write("app/src/crm/other.sowa", "type Two = crm.more.Two\n") is FileSaved
+  files.write("app/src/crm/more.sowa", "type Two = crm.other.Two\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/crm/more.sowa:1: nieznany typ crm.other.Two\nbłąd: src/crm/other.sowa:1: nieznany typ crm.more.Two\nbłąd: src/main.sowa:1: nieznany typ crm.other.Two\n"
+
 test Ta sama krótka nazwa dwa razy
   write_app("type Client = crm.Client\ntype Client = ui.Form\n", "1", files) is FileSaved
   contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "src/main.sowa:2: typ Client jest już zdefiniowany w src/main.sowa")
@@ -40,3 +46,133 @@ test Typu z katalogu bez krótkiej nazwy biblioteka nie odda
   files.write("app/lib/src/ui.sowa", "fn size(form: forms.input.Form) -> Int\n") is FileSaved
   files.write("app/lib/impl/ui.impl.sowa", "fn size(form: forms.input.Form) -> Int\n  return len(form.name)\n") is FileSaved
   contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "dopisz w src/ui.sowa: type Form = forms.input.Form")
+
+fn write_kinds(types: String, files: Files) -> FileSaved | FileError
+  desc Po write_app: biblioteka ui ma jeszcze unię Kind w src/forms/fields.sowa, a types to dalsze krótkie nazwy w src/ui.sowa.
+  try files.write("app/lib/src/forms/fields.sowa", "type Kind = Line(max: Int) | Choice(options: List<Option>)\n\ntype Option\n  value: String\n")
+  try files.write("app/lib/src/ui.sowa", "type Form = forms.input.Form\ntype Kind = forms.fields.Kind\n" + types + "\nfn size(form: Form) -> Int\n\nfn limit(kind: Kind) -> Int\n")
+  return files.write("app/lib/impl/ui.impl.sowa", "fn size(form: Form) -> Int\n  return len(form.name)\n\nfn limit(kind: Kind) -> Int\n  match kind\n    forms.fields.Line l => return l.max\n    forms.fields.Choice c => return len(c.options)\n")
+
+fn write_shop(types: String, body: String, files: Files) -> FileSaved | FileError
+  desc Program app z biblioteką shop, która oddaje typy z biblioteki money, a ta typ Coin z biblioteki metal.
+  try files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nshop = { path = \"shop\" }\nmoney = { path = \"money\" }\nmetal = { path = \"metal\" }\n")
+  try files.write("app/src/main.sowa", types + "\nfn main(terminal: Terminal)\n")
+  try files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(" + body + "))\n")
+  try files.write("app/shop/sowa.toml", "[project]\nname = \"shop\"\n\n[libraries]\nmoney = { path = \"../money\" }\n")
+  try files.write("app/shop/src/shop.sowa", "type Price = money.Amount\ntype Free = money.Free\ntype Coin = money.Coin\n\nfn price(n: Int) -> Price\n")
+  try files.write("app/shop/impl/shop.impl.sowa", "fn price(n: Int) -> Price\n  if n == 0\n    return Free\n  return money.Paid(coins: [Coin(value: n)])\n")
+  try files.write("app/money/sowa.toml", "[project]\nname = \"money\"\n\n[libraries]\nmetal = { path = \"../metal\" }\n")
+  try files.write("app/money/src/money.sowa", "type Amount = Free | Paid(coins: List<Coin>)\ntype Coin = metal.Coin\n")
+  try files.write("app/metal/sowa.toml", "[project]\nname = \"metal\"\n")
+  try files.write("app/metal/src/metal.sowa", "type Coin = round.Coin\n")
+  return files.write("app/metal/src/round/coin.sowa", "type Coin\n  value: Int\n")
+
+test Warianty i typy ich pól z katalogu biblioteki
+  types = "type Line = ui.Line\ntype Choice = ui.Choice\ntype Option = ui.Option\n"
+  write_app(types, "1", files) is FileSaved
+  write_kinds("type Line = forms.fields.Line\ntype Choice = forms.fields.Choice\ntype Option = forms.fields.Option\n", files) is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string([ui.limit(Line(max: 3)), limit(Choice(options: [Option(value: \"a\")])), limit(ui.Line(max: 1))]))\n\nfn limit(kind: ui.Kind) -> Int\n  match kind\n    Line l => return l.max\n    ui.Choice c => return len(c.options)\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Publiczna unia potrzebuje krótkich nazw swoich wariantów i typów ich pól
+  write_app("", "1", files) is FileSaved
+  write_kinds("type Line = forms.fields.Line\ntype Choice = forms.fields.Choice\n", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: lib/src/ui.sowa:2: forms.fields.Option jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w src/ui.sowa: type Option = forms.fields.Option\nbłąd: lib/src/ui.sowa:4: forms.fields.Option jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w src/ui.sowa: type Option = forms.fields.Option\napp: 2 błędy w bibliotekach\n"
+  write_kinds("type Line = forms.fields.Line\ntype Option = forms.fields.Option\n", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: lib/src/ui.sowa:2: forms.fields.Choice jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w src/ui.sowa: type Choice = forms.fields.Choice\napp: 1 błąd w bibliotekach\n"
+
+test Publiczny typ potrzebuje krótkich nazw typów swoich pól
+  write_app("", "1", files) is FileSaved
+  write_kinds("type Line = forms.fields.Line\ntype Choice = forms.fields.Choice\ntype Option = forms.fields.Option\n", files) is FileSaved
+  files.write("app/lib/src/forms/input.sowa", "type Form\n  name: String\n  parts: List<Part>\n\ntype Part\n  name: String\n\ntype Other\n  parts: List<Part>\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: lib/src/ui.sowa:1: forms.input.Part jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w src/ui.sowa: type Part = forms.input.Part\napp: 1 błąd w bibliotekach\n"
+
+test Typ z biblioteki, którą oddaje inna biblioteka
+  write_shop("type Coin = shop.Coin\ntype Free = shop.Free\n", "[shop.price(3), Free, money.Paid(coins: [Coin(value: 1), metal.Coin(value: 2), money.Coin(value: 3)])]", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Wariant oddany przez bibliotekę nie jest nowym wariantem
+  write_shop("type Mine = shop.Free | Other\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: shop.Free to wariant z innego miejsca; do własnego typu wpisz cały typ money.Amount\n"
+  write_shop("type Free = shop.Free\ntype Mine = Free | Other\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:2: Free to wariant z innego miejsca; do własnego typu wpisz cały typ money.Amount\n"
+
+test Liczba 1 w bibliotece, która sama nie pisze o Float, pasuje do pola Float z innej biblioteki
+  write_shop("", "1", files) is FileSaved
+  files.write("app/money/src/money.sowa", "type Amount = Free | Paid(coins: List<Coin>)\ntype Coin = metal.Coin\n\ntype Rate\n  value: Float\n") is FileSaved
+  files.write("app/shop/impl/shop.impl.sowa", "fn price(n: Int) -> Price\n  if money.Rate(value: 1).value == 2\n    return Free\n  return money.Paid(coins: [Coin(value: n)])\n") is FileSaved
+  contains(to_string(load.project.load("app", files)), "FloatLit(text: \"1")
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test O bibliotece, która źle używa innej, mówi jeden komunikat
+  write_shop("", "1", files) is FileSaved
+  files.write("app/shop/src/shop.sowa", "type Price = money.Amout\n\nfn price(n: Int) -> Price\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: shop/src/shop.sowa:1: biblioteka money nie ma typu Amout (ma: Amount, Coin)\n"
+
+test Nazwy zajętej przez krótką nazwę inny katalog nie użyje w innym znaczeniu
+  write_app("type Client = crm.Client\ntype Person = crm.client.Person\n", "1", files) is FileSaved
+  files.write("app/src/billing/invoice.sowa", "type Client = Small | Big\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/billing/invoice.sowa:1: Client jest już wprost w src/, więc w katalogu billing musi nazywać się inaczej\n"
+  files.write("app/src/billing/invoice.sowa", "type Payer = Person | Shop\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/billing/invoice.sowa:1: Person to wariant z innego miejsca; do własnego typu wpisz cały typ crm.client.Kind\n"
+  write_app("type Client = ui.Form\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/crm/client.sowa:1: Client jest już wprost w src/, więc w katalogu crm musi nazywać się inaczej\n"
+
+test Typ i wariant wprost z src/ to nie krótkie nazwy, więc w katalogu muszą nazywać się inaczej
+  write_app("type Client = Small | Big\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/crm/client.sowa:1: Client jest już wprost w src/, więc w katalogu crm musi nazywać się inaczej\n"
+  write_app("type Who = Person(name: String) | Nobody\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/crm/client.sowa:4: wariant Person jest już wprost w src/, więc w katalogu crm musi nazywać się inaczej\n"
+
+test Gdy krótka nazwa do niczego nie prowadzi, mówi o tym jeden komunikat
+  write_app("type Client = crm.Clinet\n", "1", files) is FileSaved
+  files.write("app/src/billing/invoice.sowa", "type Client = Small | Big\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: w src/crm nie ma typu Clinet (są: Client); zmienna nie może nazywać się jak katalog\n"
+  write_app("type Client = foo.Client\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: nieznany typ foo.Client\n"
+  write_app("type Person = crm.client.Persn\n", "1", files) is FileSaved
+  files.write("app/src/billing/invoice.sowa", "type Payer = Person(age: Int) | Shop\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: w src/crm/client.sowa nie ma typu Persn (są: Client, Kind); zmienna nie może nazywać się jak katalog\n"
+
+test Wariantu z innego miejsca nie ma we własnej unii, a cały typ może w niej być
+  write_app("type Person = crm.client.Person\ntype Mine = Person | Other\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:2: Person to wariant z innego miejsca; do własnego typu wpisz cały typ crm.client.Kind\n"
+  write_app("type Client = crm.Client\ntype Mine = Client | Other\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Zmienna może nazywać się jak typ, a jak wariant nie
+  write_app("type Client = crm.Client\n", "1", files) is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  Client = \"a\"\n  terminal.write(Client)\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+  write_app("type Person = crm.client.Person\n", "1", files) is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  Person = \"a\"\n  terminal.write(Person)\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "uwaga: impl/main.impl.sowa:2: Person nie jest używane\nbłąd: impl/main.impl.sowa:2: Person to nazwa wariantu; zmień nazwę zmiennej\napp: 1 błąd\n"
+
+test Krótka nazwa krótkiej nazwy i dwie nazwy jednego typu
+  write_app("type Who = people.all.Who\ntype Client = crm.Client\n", "[Who(name: \"a\"), Client(name: \"b\")]", files) is FileSaved
+  files.write("app/src/people/all.sowa", "type Who = people.more.Who\n") is FileSaved
+  files.write("app/src/people/more.sowa", "type Who = crm.client.Client\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Typ bez pól nie jest krótką nazwą
+  write_app("type Empty\n", "Empty()", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+  files.write("app/src/crm/nothing.sowa", "type Empty\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/crm/nothing.sowa:1: Empty jest już wprost w src/, więc w katalogu crm musi nazywać się inaczej\n"
+  write_app("", "ui.Empty()", files) is FileSaved
+  files.write("app/src/crm/nothing.sowa", "") is FileSaved
+  files.write("app/lib/src/ui.sowa", "type Form = forms.input.Form\ntype Empty\n\nfn size(form: Form) -> Int\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Długi łańcuch krótkich nazw
+  write_app("type Who = people.all.Who\n", "Who(name: \"a\")", files) is FileSaved
+  files.write("app/src/people/all.sowa", "type Who = people.more.Who\n") is FileSaved
+  files.write("app/src/people/more.sowa", "type Who = people.old.Who\n") is FileSaved
+  files.write("app/src/people/old.sowa", "type Who = people.last.Who\n") is FileSaved
+  files.write("app/src/people/last.sowa", "type Who = people.end.Who\n") is FileSaved
+  files.write("app/src/people/end.sowa", "type Who = crm.client.Client\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Opis pod krótką nazwą
+  write_app("type Client = crm.Client\n  desc Klient firmy.\n\ntype Mark = Good | Bad\n  desc Ocena.\n", "Client(name: \"a\")", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
