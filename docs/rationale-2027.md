@@ -228,7 +228,7 @@ Komunikat o pominiętym błędzie tego zapisu nie podpowiada. Agent wybierałby 
 Odrzucone:
 
 - **Osobne słowo, np. `ignore mailer.send(…)`:** człowiek musiałby poznać kolejne słowo, a nazwa od `_` mówi to samo.
-- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto. Kompilator to przyjmuje, ale tylko raz w funkcji, bo drugie przypisanie do `_` zmieniałoby zmienną.
+- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto, choć kompilator to przyjmuje.
 
 Koszt: `_sent = …` stoi zwykle w `impl/`, którego `sowa review` nie pokazuje. Gdy błąd ma znaczenie, powinien mówić o tym typ wyniku funkcji albo test z atrapą, która zwraca błąd.
 
@@ -284,7 +284,7 @@ Czego to nie obejmuje:
 
 `_` znaczy „tej wartości nie używam” i nie jest nazwą. Może stać dowolnie wiele razy w `_ = …`, `for _ in`, `_ => …` i we wzorcu `match`, a każde jest osobne. Odczytanie `_` i `var _` to błędy kompilacji.
 
-Jak zapisać błąd, który celowo się pomija, to osobna sprawa: [Pominięty błąd to błąd kompilacji](#pominięty-błąd-to-błąd-kompilacji-2027-01-01).
+Błąd, który celowo się pomija, nadal dostaje nazwę, np. `_sent = mailer.send(…)`: [Błąd, który nie ma znaczenia](#błąd-który-nie-ma-znaczenia).
 
 Uprawnienie nadal nie może stać po `_ =`. [Odrzuciliśmy to](rationale.md#uprawnienie-bez-drugiej-nazwy-2026-12-30), bo `_` dało się odczytać. Ten powód zniknął, ale reguła „uprawnienie ma tylko nazwę z parametru” jest prostsza bez wyjątków.
 
