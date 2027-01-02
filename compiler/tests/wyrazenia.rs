@@ -106,3 +106,26 @@ fn too_long_pattern() {
         }
     }
 }
+
+// Program pamięta wyrażenia, a te od obcego klienta mogą być co chwilę inne. Zbiór w nawiasach kopiował się przy
+// każdym powtórzeniu i nie liczył do limitu, więc te 60 wyrażeń zajmowało 2 GB.
+#[test]
+fn many_patterns_use_little_memory() {
+    let dir = program(
+        "wyrazenia-pamiec",
+        r#"  set = "[" + pad_left("", 7000, "a") + "]{900}"
+  var found = 0
+  var i = 0
+  while i < 60
+    if check(pad_left(to_string(i), 901, "a"), set + to_string(i))
+      found = found + 1
+    i = i + 1
+  terminal.write(to_string(found) + "\n")
+"#,
+    );
+    let toml = "[project]\nname = \"wyrazenia-pamiec\"\n\n[program]\nmax_memory_mb = 300\nmax_seconds = 60\n";
+    std::fs::write(dir.join("sowa.toml"), toml).unwrap();
+    for out in everywhere(&dir) {
+        assert_eq!((out.text().as_str(), out.code), ("10\n", Some(0)), "{}", out.stderr);
+    }
+}
