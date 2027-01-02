@@ -455,14 +455,6 @@ fn constructor_fields(env: names.Env, name: String) -> List<String> | NoKey
     List fields => return fields
     NoKey => return names.env.variant_fields(env, name)
 
-fn check_fields(s: checking.State, owner: String, given: List<WithField>, line: Int) -> checking.State
-  var out = s
-  for g in given
-    match checking.shapes.field_type(s.env, names.text.named(owner), g.name)
-      TypeExpr t => out = check_field(out, owner + "." + g.name, t, g.value, line)
-      NoType => out = out
-  return out
-
 fn check_field(s: checking.State, name: String, want: TypeExpr, value: Expr, line: Int) -> checking.State
   problem = checking.infer.unhandled(s, value, want, Text(en: "field " + name, pl: "pole " + name))
   if problem.en != ""

@@ -4,6 +4,8 @@ mod wspolne;
 use wspolne::*;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
+#[path = "wspolne/variants.rs"]
+mod variants;
 
 const PROGRAM: &str = r#"fn literal_po(net: Money) -> Money
   var x = net
@@ -140,10 +142,20 @@ fn literal_bierze_typ_z_miejsca() {
 // W List<Int | Money> literał zostaje Int także obok kwoty, tak samo jak zmienna Int.
 #[test]
 fn literal_zostaje_gdy_lista_przyjmuje_oba() {
-    let dir = files("literaly", literaly::PROJECT);
+    same_everywhere("literaly", literaly::PROJECT, literaly::OUT);
+}
+
+// `x with cost: 2.5`, gdy x ma kilka wariantów: literał bierze typ pola, ale nie psuje żadnego wariantu.
+#[test]
+fn literal_w_polu_kilku_wariantow() {
+    same_everywhere("literaly-wariantow", variants::LITERALS, variants::LITERALS_OUT);
+}
+
+fn same_everywhere(name: &str, project: &[(&str, &str)], out: &str) {
+    let dir = files(name, project);
     let vm = sowa(&dir, &["run"], b"");
     assert_eq!(vm.code, Some(0), "{}", vm.stderr);
-    assert_eq!(vm.text(), literaly::OUT);
+    assert_eq!(vm.text(), out);
     for exe in build(&dir) {
         same(&exe.display().to_string(), &vm, &run(std::process::Command::new(&exe), b""));
     }
