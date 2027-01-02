@@ -643,6 +643,15 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("impl/main.impl.sowa", "fn main(window: Window, web: Server)\n  return\n"),
             ],
         ),
+        // Wynik window.size() to WindowSize z polami width i height, a ta nazwa jest zajęta.
+        (
+            "rozmiar-okna",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nwindow = { type = \"Window\" }\n"),
+                ("src/main.sowa", "type WindowSize\n  width: Int\n\nfn main(window: Window)\n"),
+                ("impl/main.impl.sowa", "fn main(window: Window)\n  size = window.size()\n  _a = size.width + size.height\n  _b = size.depth\n  _c = size.width + \"a\"\n  _d = window.size(1)\n"),
+            ],
+        ),
         ("lambda-zle", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::WRONG)]),
         (
             "droga-bez-return",

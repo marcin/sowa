@@ -1918,7 +1918,7 @@ pub mod par {
                 SHARE_NS.store(1, Relaxed);
                 n
             }
-            None => unsafe { sysconf(if cfg!(target_os = "macos") { 58 } else { 84 }) }.max(1) as usize,
+            None => unsafe { sysconf(if cfg!(target_os = "macos") { 58 } else if cfg!(target_os = "android") { 97 } else { 84 }) }.max(1) as usize,
         };
         n.clamp(1, MOST)
     }
@@ -4121,6 +4121,7 @@ pub fn init_builtins() {
     defrec("HttpRequest", vec![("method", tref("Method")), ("path", tp(P::String)), ("body", tp(P::String))]);
     defrec("HttpResponse", vec![("status", tp(P::Int)), ("body", tp(P::String))]);
     defrec("ProgramResult", vec![("output", tp(P::String)), ("errors", tp(P::String)), ("code", tp(P::Int))]);
+    defrec("WindowSize", vec![("width", tp(P::Int)), ("height", tp(P::Int))]);
     defrec("File", vec![("name", tp(P::String)), ("content", tp(P::Bytes))]);
     defnamed("Method", tunion(["Get", "Post", "Put", "Patch", "Delete"].iter().map(|n| tvar(n)).collect()));
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
@@ -8944,6 +8945,16 @@ mod files {
                     }
                     Ok(FilesDir::Mem(RefCell::new(m), Some(d)))
                 }
+                // Aplikacja na iPhonie może pisać tylko w swoich danych, a katalogu nikt by jej tam nie założył.
+                #[cfg(target_os = "macos")]
+                Some(d) if on_iphone() => {
+                    let home = std::env::var_os("HOME").unwrap_or_default();
+                    let all = std::path::Path::new(&home).join("Library/Application Support").join(d);
+                    match std::fs::create_dir_all(&all).and_then(|()| all.canonicalize()) {
+                        Ok(p) => Ok(FilesDir::Disk(p)),
+                        Err(e) => terr(t!("{}: cannot create directory {}: {}", "{}: nie można utworzyć katalogu {}: {}", sp.ty, d, e)),
+                    }
+                }
                 #[cfg(not(target_family = "wasm"))]
                 Some(d) => match std::fs::canonicalize(d) {
                     Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
@@ -9337,6 +9348,8 @@ pub trait WindowApi {
     // Numery punktów obrazu: dotknięte od ostatniego pytania i te, na których palec jest teraz.
     fn touched(&self) -> Vec<i64>;
     fn fingers(&self) -> Vec<i64>;
+    // Największy obraz, który pokaże się bez zmniejszania: szerokość i wysokość.
+    fn size(&self) -> Result<(i64, i64), Ctl>;
 }
 fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
     let keys = |ks: Vec<String>| Ok(list(ks.iter().map(|k| s(k)).collect()));
@@ -9347,6 +9360,10 @@ fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
         "held" => keys(w.held()),
         "touched" => points(w.touched()),
         "fingers" => points(w.fingers()),
+        "size" => {
+            let (width, height) = w.size()?;
+            mk("WindowSize", vec![("width", V::Int(width)), ("height", V::Int(height))])
+        }
         "set_title" => {
             w.set_title(&st(&a, "window.set_title")?)?;
             Ok(V::Unit)
@@ -9385,11 +9402,15 @@ fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
     page::window()
 }
+#[cfg(target_os = "android")]
+fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
+    Ok(android::window())
+}
 #[cfg(target_os = "linux")]
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
     x11::open()
 }
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_family = "wasm")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_family = "wasm")))]
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
     terr(tr("Window works only on macOS, Linux and in the browser for now", "Window działa na razie tylko na macOS, Linuksie i w przeglądarce"))
 }
@@ -9419,6 +9440,39 @@ impl WindowApi for NoWindow {
     }
     fn fingers(&self) -> Vec<i64> {
         vec![]
+    }
+    fn size(&self) -> Result<(i64, i64), Ctl> {
+        Ok((1280, 720))
+    }
+}
+
+// Punkty obrazu pod palcem albo kursorem z wciśniętym przyciskiem.
+#[cfg(any(target_os = "macos", target_os = "android"))]
+#[derive(Default)]
+struct Fingers {
+    // Szerokość i wysokość obrazu.
+    size: (usize, usize),
+    // Palec rozpoznaje numer, bo naraz może ich być kilka.
+    down: Vec<(usize, i64)>,
+    touched: Vec<i64>,
+}
+#[cfg(any(target_os = "macos", target_os = "android"))]
+impl Fingers {
+    // Miejsce na obrazie powiększonym do `w` na `h`, od lewego górnego rogu. Poza obrazem palca nie ma.
+    fn at(&mut self, id: usize, new: bool, (x, y): (f64, f64), (w, h): (f64, f64)) {
+        let (wide, high) = (self.size.0 as f64, self.size.1 as f64);
+        self.down.retain(|f| f.0 != id);
+        if x < 0.0 || y < 0.0 || x >= w || y >= h {
+            return;
+        }
+        let point = (y * high / h) as i64 * self.size.0 as i64 + (x * wide / w) as i64;
+        self.down.push((id, point));
+        if new {
+            self.touched.push(point);
+        }
+    }
+    fn points(&self) -> Vec<i64> {
+        self.down.iter().map(|f| f.1).collect()
     }
 }
 
@@ -9456,11 +9510,15 @@ fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
     page::speaker()
 }
+#[cfg(target_os = "android")]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    Ok(android::speaker())
+}
 #[cfg(target_os = "linux")]
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
     linux_sound::open()
 }
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_family = "wasm")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_family = "wasm")))]
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
     terr(tr("Speaker works only on macOS, Linux and in the browser for now", "Speaker działa na razie tylko na macOS, Linuksie i w przeglądarce"))
 }
@@ -9556,15 +9614,94 @@ mod linux_sound {
     }
 }
 
-// Domyślne wyjście dźwięku z systemu (AudioUnit); funkcje daje dlopen, tak jak w oknie. Działa od pierwszego
-// dźwięku do końca programu, a gdy nie ma co grać, dostaje ciszę.
-#[cfg(target_os = "macos")]
-mod mac_sound {
+// Dźwięki w kolejności grania. Program dopisuje następne na końcu, a wątek systemu idzie po nich i niczego nie
+// przydziela ani nie zwalnia, bo pamięć w programie z ministd.rs jest dla jednego wątku.
+#[cfg(any(target_os = "macos", target_os = "android"))]
+mod sound {
     use super::*;
     use core::sync::atomic::{
         AtomicPtr, AtomicUsize,
         Ordering::{Acquire, Relaxed, Release},
     };
+    use std::ptr::null_mut;
+
+    // Dźwięk z jednego play.
+    struct Part {
+        samples: Vec<i16>,
+        next: AtomicPtr<Part>,
+    }
+    fn part(samples: &[i16]) -> *mut Part {
+        Box::into_raw(Box::new(Part { samples: samples.to_vec(), next: AtomicPtr::new(null_mut()) }))
+    }
+    // Miejsce, w którym jest wątek systemu.
+    pub struct Place {
+        part: AtomicPtr<Part>,
+        index: AtomicUsize,
+    }
+    // Następne próbki, a gdy nie ma co grać, cisza. Woła to wątek systemu, zawsze jeden.
+    pub fn fill(place: &Place, out: &mut [i16]) {
+        // SAFETY: części od `part` w przód zwalnia dopiero push po ich zagraniu.
+        unsafe {
+            let mut now = place.part.load(Relaxed);
+            let mut index = place.index.load(Relaxed);
+            for x in out {
+                while index == (&(*now).samples).len() {
+                    let next = (*now).next.load(Acquire);
+                    if next.is_null() {
+                        break;
+                    }
+                    (now, index) = (next, 0);
+                }
+                let sample = (&(*now).samples).get(index);
+                *x = sample.copied().unwrap_or(0);
+                index += sample.is_some() as usize;
+            }
+            place.index.store(index, Relaxed);
+            place.part.store(now, Release);
+        }
+    }
+    // Nikt jej nie zwalnia na końcu programu, bo wątek systemu może jeszcze z niej czytać.
+    pub struct Queue {
+        pub place: &'static Place,
+        // Pierwsza niezwolniona część i ostatnia.
+        first: *mut Part,
+        last: *mut Part,
+    }
+    impl Queue {
+        pub fn new(samples: &[i16]) -> Queue {
+            let first = part(samples);
+            let place = Box::leak(Box::new(Place { part: AtomicPtr::new(first), index: AtomicUsize::new(0) }));
+            Queue { place, first, last: first }
+        }
+        pub fn push(&mut self, samples: &[i16]) {
+            let new = part(samples);
+            // SAFETY: wątek systemu nie wraca do części przed `part`, a `last` jest zawsze niezwolniona.
+            unsafe {
+                (*self.last).next.store(new, Release);
+                self.last = new;
+                let now = self.place.part.load(Acquire);
+                while self.first != now {
+                    let next = (*self.first).next.load(Relaxed);
+                    drop(Box::from_raw(self.first));
+                    self.first = next;
+                }
+            }
+        }
+    }
+}
+
+// Okno i dźwięk w aplikacji na Androida. Kompiluje je tylko build.rs, do szablonu dla `--target android`.
+// `cfg` stoi tuż nad `mod`, bo tylko tam szuka go rust.rs.
+#[path = "runtime/android.rs"]
+#[cfg(target_os = "android")]
+pub mod android;
+
+// Domyślne wyjście dźwięku z systemu (AudioUnit); funkcje daje dlopen, tak jak w oknie. Działa od pierwszego
+// dźwięku do końca programu, a gdy nie ma co grać, dostaje ciszę.
+#[cfg(target_os = "macos")]
+mod mac_sound {
+    use super::sound::{Place, Queue, fill};
+    use super::*;
     use std::ffi::c_void;
     use std::mem::transmute;
     use std::ptr::null_mut;
@@ -9617,51 +9754,15 @@ mod mac_sound {
         start: unsafe extern "C" fn(Ptr) -> i32,
     }
 
-    // Dźwięk z jednego play. Program dopisuje następne na końcu, a wątek systemu idzie po nich i niczego nie
-    // przydziela ani nie zwalnia, bo pamięć w programie z ministd.rs jest dla jednego wątku.
-    struct Part {
-        samples: Vec<i16>,
-        next: AtomicPtr<Part>,
-    }
-    fn part(samples: &[i16]) -> *mut Part {
-        Box::into_raw(Box::new(Part { samples: samples.to_vec(), next: AtomicPtr::new(null_mut()) }))
-    }
-    // Miejsce, w którym jest wątek systemu.
-    struct Place {
-        part: AtomicPtr<Part>,
-        index: AtomicUsize,
-    }
     unsafe extern "C" fn render(place: Ptr, _: Ptr, _: Ptr, _: u32, _: u32, out: *mut Buffers) -> i32 {
-        // SAFETY: Place żyje do końca programu, a części od `part` w przód zwalnia dopiero play po ich zagraniu.
-        // System daje bufor na `bytes` bajtów.
-        unsafe {
-            let place = &*(place as *const Place);
-            let out = std::slice::from_raw_parts_mut((*out).data, (*out).bytes as usize / 2);
-            let mut now = place.part.load(Relaxed);
-            let mut index = place.index.load(Relaxed);
-            for x in out {
-                while index == (&(*now).samples).len() {
-                    let next = (*now).next.load(Acquire);
-                    if next.is_null() {
-                        break;
-                    }
-                    (now, index) = (next, 0);
-                }
-                let sample = (&(*now).samples).get(index);
-                *x = sample.copied().unwrap_or(0);
-                index += sample.is_some() as usize;
-            }
-            place.index.store(index, Relaxed);
-            place.part.store(now, Release);
-        }
+        // SAFETY: to Place z `start`. System daje bufor na `bytes` bajtów.
+        unsafe { fill(&*(place as *const Place), std::slice::from_raw_parts_mut((*out).data, (*out).bytes as usize / 2)) };
         0
     }
 
     enum Output {
         New,
-        // Miejsce, pierwsza niezwolniona część i ostatnia. Nikt ich nie zwalnia na końcu programu, bo wątek
-        // systemu może jeszcze z nich czytać.
-        Runs(&'static Place, *mut Part, *mut Part),
+        Runs(Queue),
         // Komputer bez głośników: program działa dalej, tylko po cichu.
         Silent,
     }
@@ -9726,25 +9827,10 @@ mod mac_sound {
             match &mut *output {
                 Output::Silent => {}
                 Output::New => {
-                    let first = part(samples);
-                    let place = Place { part: AtomicPtr::new(first), index: AtomicUsize::new(0) };
-                    let place: &'static Place = Box::leak(Box::new(place));
-                    *output = if self.start(place) { Output::Runs(place, first, first) } else { Output::Silent };
+                    let queue = Queue::new(samples);
+                    *output = if self.start(queue.place) { Output::Runs(queue) } else { Output::Silent };
                 }
-                Output::Runs(place, first, last) => {
-                    let new = part(samples);
-                    // SAFETY: wątek systemu nie wraca do części przed `part`, a `last` jest zawsze niezwolniona.
-                    unsafe {
-                        (**last).next.store(new, Release);
-                        *last = new;
-                        let now = place.part.load(Acquire);
-                        while *first != now {
-                            let next = (**first).next.load(Relaxed);
-                            drop(Box::from_raw(*first));
-                            *first = next;
-                        }
-                    }
-                }
+                Output::Runs(queue) => queue.push(samples),
             }
             Ok(())
         }
@@ -9836,6 +9922,27 @@ pub mod main_thread {
     }
 }
 
+// Ten sam kod działa na macOS i na iPhonie, a różni je platforma zapisana w pliku programu (1 to macOS).
+#[cfg(all(target_os = "macos", not(sowa_mini)))]
+fn on_iphone() -> bool {
+    unsafe extern "C" {
+        fn _dyld_get_image_header(i: u32) -> *const u32;
+    }
+    const LC_BUILD_VERSION: u32 = 0x32;
+    // SAFETY: nagłówek programu leży w pamięci do końca, a każde polecenie zaczyna się od numeru i swojej długości.
+    unsafe {
+        let head = _dyld_get_image_header(0);
+        let mut at = head.add(8);
+        for _ in 0..*head.add(4) {
+            if *at == LC_BUILD_VERSION {
+                return *at.add(2) != 1;
+            }
+            at = at.byte_add(*at.add(1) as usize);
+        }
+    }
+    false
+}
+
 // Okno na Linuksie: Xlib z dlopen, tak jak AppKit w `mac`. Na Waylandzie okno idzie przez XWayland.
 // Wszystko dzieje się w wątku programu, bo Xlib, inaczej niż AppKit, nie wymaga głównego.
 #[cfg(target_os = "linux")]
@@ -9913,6 +10020,11 @@ mod x11 {
         .as_ref()
     }
 
+    fn library() -> Result<&'static Api, Ctl> {
+        let Some(a) = api() else { return terr(tr("Window: the libX11 library is missing", "Window: nie ma biblioteki libX11")) };
+        Ok(a)
+    }
+
     // XEvent z Xlib.h: unia zdarzeń, które wszystkie zaczynają się od numeru rodzaju.
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -9969,8 +10081,9 @@ mod x11 {
     }
 
     struct State {
-        // NIL, dopóki pierwszy obraz nie otworzy okna.
+        // NIL, dopóki program nie pokaże obrazu ani nie zapyta o rozmiar.
         display: Ptr,
+        // 0, dopóki pierwszy obraz nie otworzy okna.
         window: c_ulong,
         // Atom, którym menedżer okien prosi o zamknięcie.
         delete: c_ulong,
@@ -10059,19 +10172,28 @@ mod x11 {
             (x < w && y < h).then(|| (y * (self.pixels.len() / self.width) / h * self.width + x * self.width / w) as i64)
         }
 
-        // Okno ma rozmiar największej całkowitej wielokrotności obrazu, która zajmuje do 4/5 ekranu.
-        unsafe fn create(&mut self, a: &Api) -> Result<(), Ctl> {
-            let d = (a.open)(std::ptr::null());
+        // Największe wnętrze nowego okna: 4/5 ekranu.
+        unsafe fn largest(&mut self, a: &Api) -> Result<(usize, usize), Ctl> {
+            if self.display.is_null() {
+                self.display = (a.open)(std::ptr::null());
+            }
+            let d = self.display;
             if d.is_null() {
                 return terr(tr("Window: there is no screen to open a window on", "Window: nie ma ekranu, na którym można otworzyć okno"));
             }
+            let screen = (a.screen)(d);
+            Ok(((a.wide)(d, screen) as usize * 4 / 5, (a.high)(d, screen) as usize * 4 / 5))
+        }
+        // Okno ma rozmiar największej całkowitej wielokrotności obrazu, która się w tym mieści.
+        unsafe fn create(&mut self, a: &Api) -> Result<(), Ctl> {
+            let (most_w, most_h) = self.largest(a)?;
+            let d = self.display;
             let screen = (a.screen)(d);
             if !matches!((a.depth)(d, screen), 24 | 32) {
                 return terr(tr("Window: the screen must have 24-bit colors", "Window: ekran musi mieć kolory 24-bitowe"));
             }
             let (w, h) = (self.width, self.pixels.len() / self.width);
-            let (sw, sh) = ((a.wide)(d, screen) as usize, (a.high)(d, screen) as usize);
-            let times = (sw * 4 / 5 / w).min(sh * 4 / 5 / h).max(1);
+            let times = (most_w / w).min(most_h / h).max(1);
             // Więcej niż 32767 punktów okno w X11 mieć nie może.
             self.room = ((w * times).min(32767), (h * times).min(32767));
             let (rw, rh) = self.room;
@@ -10082,7 +10204,7 @@ mod x11 {
             (a.protocols)(d, win, &mut self.delete, 1);
             // Przytrzymany klawisz nie udaje, że ktoś go w kółko puszcza.
             (a.repeat)(d, 1, std::ptr::null_mut());
-            (self.display, self.window) = (d, win);
+            self.window = win;
             self.show_title(a);
             (a.map)(d, win);
             Ok(())
@@ -10171,14 +10293,14 @@ mod x11 {
         }
         fn show(&self, pixels: Vec<u32>, width: usize) -> Result<(), Ctl> {
             out_flush();
-            let Some(a) = api() else { return terr(tr("Window: the libX11 library is missing", "Window: nie ma biblioteki libX11")) };
+            let a = library()?;
             let s = &mut *self.0.borrow_mut();
             s.clear |= (width, pixels.len()) != (s.width, s.pixels.len());
             s.dirty |= s.clear || pixels != s.pixels;
             (s.pixels, s.width) = (pixels, width);
             // SAFETY: funkcje Xlib woła tylko ten wątek, a okno żyje, dopóki nie ma `closed`.
             unsafe {
-                if s.display.is_null() {
+                if s.window == 0 {
                     s.create(a)?;
                 }
                 if !s.closed {
@@ -10203,7 +10325,7 @@ mod x11 {
             let s = &mut *self.0.borrow_mut();
             if s.title != title {
                 s.title = title.to_string();
-                if let (Some(a), false, false) = (api(), s.display.is_null(), s.closed) {
+                if let (Some(a), false, false) = (api(), s.window == 0, s.closed) {
                     // SAFETY: okno jest otwarte.
                     unsafe { s.show_title(a) }
                 }
@@ -10228,6 +10350,13 @@ mod x11 {
         }
         fn fingers(&self) -> Vec<i64> {
             self.0.borrow().finger.into_iter().collect()
+        }
+        fn size(&self) -> Result<(i64, i64), Ctl> {
+            let a = library()?;
+            let s = &mut *self.0.borrow_mut();
+            // SAFETY: jak w show.
+            let (width, height) = if s.window == 0 { unsafe { s.largest(a)? } } else { s.room };
+            Ok((width as i64, height as i64))
         }
     }
 }
@@ -10360,26 +10489,7 @@ mod mac {
         pressed: Vec<String>,
         // Czas ostatniego obrazu w sekundach.
         last: f64,
-        // Szerokość i wysokość obrazu, a potem punkty pod palcem albo kursorem z wciśniętym przyciskiem.
-        // Palec rozpoznaje numer, bo naraz może ich być kilka.
-        size: (usize, usize),
-        fingers: Vec<(usize, i64)>,
-        touched: Vec<i64>,
-    }
-    impl State {
-        // Miejsce na obrazie powiększonym do `w` na `h`, od lewego górnego rogu. Poza obrazem palca nie ma.
-        fn finger(&mut self, id: usize, new: bool, (x, y): (f64, f64), (w, h): (f64, f64)) {
-            let (wide, high) = (self.size.0 as f64, self.size.1 as f64);
-            self.fingers.retain(|f| f.0 != id);
-            if x < 0.0 || y < 0.0 || x >= w || y >= h {
-                return;
-            }
-            let point = (y * high / h) as i64 * self.size.0 as i64 + (x * wide / w) as i64;
-            self.fingers.push((id, point));
-            if new {
-                self.touched.push(point);
-            }
-        }
+        touch: Fingers,
     }
     // Stan czyta i zmienia tylko główny wątek.
     struct Mac(RefCell<State>);
@@ -10451,6 +10561,10 @@ mod mac {
         msg!(a, (a.class)(c"NSString".as_ptr()), "stringWithUTF8String:", *const c_char = t.as_ptr() => Id)
     }
 
+    unsafe fn largest(screen: &Screen) -> Size {
+        let all = (screen.bounds)((screen.display)());
+        Size(0.8 * all.w, 0.8 * all.h)
+    }
     // Okno ma rozmiar największej całkowitej wielokrotności obrazu, która zajmuje do 4/5 ekranu.
     unsafe fn create(a: &Api, s: &mut State, width: usize, height: usize) {
         let class = |n: &CStr| (a.class)(n.as_ptr());
@@ -10459,8 +10573,8 @@ mod mac {
         msg!(a, app, "finishLaunching" => ());
         let (w, h) = (width as f64, height as f64);
         let Some(screen) = &a.screen else { return phone::create(a, s) };
-        let screen = (screen.bounds)((screen.display)());
-        let times = (0.8 * screen.w / w).min(0.8 * screen.h / h).floor().max(1.0);
+        let most = largest(screen);
+        let times = (most.0 / w).min(most.1 / h).floor().max(1.0);
         let all = Rect { x: 0.0, y: 0.0, w: w * times, h: h * times };
         let win = msg!(a, class(c"NSWindow"), "alloc" => Id);
         // Styl: pasek tytułu, zamykanie, minimalizacja, zmiana rozmiaru.
@@ -10541,21 +10655,25 @@ mod mac {
             s.held.clear();
         }
     }
-    // Kursor z wciśniętym przyciskiem to jeden palec. Obraz jest pośrodku okna, a (0, 0) okna to lewy dolny róg.
-    unsafe fn mouse(a: &Api, s: &mut State, e: Id, kind: usize) {
-        if kind == 2 || msg!(a, e, "window" => usize) != s.window {
-            return s.fingers.clear();
-        }
-        let at = msg!(a, e, "locationInWindow" => Size);
+    unsafe fn inside(a: &Api, s: &State) -> Rect {
         let view = msg!(a, s.window as Id, "contentView" => Id);
         let mut all = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
         let bounds = msg!(a, view, "valueForKey:", Id = text(a, "bounds") => Id);
         msg!(a, bounds, "getValue:", *mut Rect = &mut all => ());
-        let times = (all.w / s.size.0 as f64).min(all.h / s.size.1 as f64);
-        let (w, h) = (s.size.0 as f64 * times, s.size.1 as f64 * times);
+        all
+    }
+    // Kursor z wciśniętym przyciskiem to jeden palec. Obraz jest pośrodku okna, a (0, 0) okna to lewy dolny róg.
+    unsafe fn mouse(a: &Api, s: &mut State, e: Id, kind: usize) {
+        if kind == 2 || msg!(a, e, "window" => usize) != s.window {
+            return s.touch.down.clear();
+        }
+        let at = msg!(a, e, "locationInWindow" => Size);
+        let all = inside(a, s);
+        let times = (all.w / s.touch.size.0 as f64).min(all.h / s.touch.size.1 as f64);
+        let (w, h) = (s.touch.size.0 as f64 * times, s.touch.size.1 as f64 * times);
         let (x, y) = (at.0 - (all.w - w) / 2.0, all.h - at.1 - (all.h - h) / 2.0);
-        if kind == 1 || !s.fingers.is_empty() {
-            s.finger(0, kind == 1, (x, y), (w, h));
+        if kind == 1 || !s.touch.down.is_empty() {
+            s.touch.at(0, kind == 1, (x, y), (w, h));
         }
     }
     const COMMAND: usize = 1 << 20;
@@ -10613,7 +10731,7 @@ mod mac {
                 if s.window == 0 {
                     create(a, s, width, pixels.len() / width);
                 }
-                s.size = (width, pixels.len() / width);
+                s.touch.size = (width, pixels.len() / width);
                 if self.is_open() {
                     draw(a, s, &pixels, width);
                 }
@@ -10660,10 +10778,24 @@ mod mac {
             out
         }
         fn touched(&self) -> Vec<i64> {
-            std::mem::take(&mut self.0.borrow_mut().touched)
+            std::mem::take(&mut self.0.borrow_mut().touch.touched)
         }
         fn fingers(&self) -> Vec<i64> {
-            self.0.borrow().fingers.iter().map(|f| f.1).collect()
+            self.0.borrow().touch.points()
+        }
+        fn size(&self) -> Result<(i64, i64), Ctl> {
+            // SAFETY: jak w show.
+            let Size(width, height) = self.run(|a, s| unsafe {
+                match &a.screen {
+                    None => phone::size(a),
+                    Some(screen) if s.window == 0 => largest(screen),
+                    Some(_) => {
+                        let all = inside(a, s);
+                        Size(all.w, all.h)
+                    }
+                }
+            })?;
+            Ok((width as i64, height as i64))
         }
     }
 
@@ -10804,17 +10936,25 @@ mod mac {
             (s.window, s.layer) = (WINDOW.load(Relaxed) as usize, layer as usize);
             place(a, s);
         }
-        // Powiększenie jest całkowite, w prawdziwych punktach ekranu, więc wszystkie piksele są równe.
-        unsafe fn place(a: &Api, s: &State) -> Rect {
+        // Bezpieczna część ekranu i ile prawdziwych punktów ekranu ma jeden punkt systemu.
+        unsafe fn room(a: &Api) -> (Rect, f64) {
             let view = VIEW.load(Relaxed);
             let all = msg!(a, view, "bounds" => Rect);
             // Odstępy: góra, lewo, dół, prawo.
             let Rect { x: top, y: left, w: bottom, h: right } = msg!(a, view, "safeAreaInsets" => Rect);
             let dots = msg!(a, msg!(a, (a.class)(c"UIScreen".as_ptr()), "mainScreen" => Id), "nativeScale" => f64);
-            let (w, h) = (all.w - left - right, all.h - top - bottom);
-            let (wide, high) = (s.size.0.max(1) as f64, s.size.1.max(1) as f64);
-            let fits = (w / wide).min(h / high) * dots;
-            let times = if fits < 1.0 { fits } else { fits.floor() } / dots;
+            (Rect { x: left, y: top, w: all.w - left - right, h: all.h - top - bottom }, dots)
+        }
+        pub unsafe fn size(a: &Api) -> Size {
+            let (all, dots) = room(a);
+            Size(all.w * dots, all.h * dots)
+        }
+        // Obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe. Na gęstym ekranie telefonu nie
+        // widać, że jedne piksele są o punkt szersze od innych, a czarne pasy widać.
+        unsafe fn place(a: &Api, s: &State) -> Rect {
+            let (Rect { x: left, y: top, w, h }, dots) = room(a);
+            let (wide, high) = (s.touch.size.0.max(1) as f64, s.touch.size.1.max(1) as f64);
+            let times = (w / wide).min(h / high);
             let size = (wide * times, high * times);
             let round = |x: f64| (x * dots + 0.5).floor() / dots;
             Rect { x: round(left + (w - size.0) / 2.0), y: round(top + (h - size.1) / 2.0), w: size.0, h: size.1 }
@@ -10837,9 +10977,9 @@ mod mac {
                 }
             }
             for t in TOUCHES.0.take() {
-                s.finger(t.id, t.phase == 0, (t.x - now.x, t.y - now.y), (now.w, now.h));
+                s.touch.at(t.id, t.phase == 0, (t.x - now.x, t.y - now.y), (now.w, now.h));
                 if t.phase > 2 {
-                    s.fingers.retain(|f| f.0 != t.id);
+                    s.touch.down.retain(|f| f.0 != t.id);
                 }
             }
         }
@@ -10862,6 +11002,8 @@ mod page {
         // Nazwy klawiszy albo numery punktów (0 pressed, 1 held, 2 touched, 3 fingers) rozdzielone zerem;
         // długość wyniku, a treść odbiera take.
         fn window_keys(what: i32) -> usize;
+        // 0 szerokość, 1 wysokość.
+        fn window_size(what: i32) -> i32;
         fn speaker_open() -> i32;
         fn speaker_play(samples: *const i16, count: usize);
         fn files_open() -> i32;
@@ -10917,6 +11059,9 @@ mod page {
         }
         fn fingers(&self) -> Vec<i64> {
             names(unsafe { window_keys(3) }).iter().filter_map(|n| n.parse().ok()).collect()
+        }
+        fn size(&self) -> Result<(i64, i64), Ctl> {
+            Ok(unsafe { (window_size(0) as i64, window_size(1) as i64) })
         }
     }
 
@@ -14116,7 +14261,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                     None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
             }
-            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers") => {
+            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers" | "size") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
             (Cap::Tcp(t), "url" | "needs_tls" | "login" | "open" | "push" | "ask" | "more" | "start_tls" | "nonce" | "recall" | "remember" | "done" | "close") => {
@@ -15101,6 +15246,12 @@ fn on_thread(go: impl FnOnce() + Send + 'static) -> bool {
         overflow::catch();
         go()
     };
+    // Na iPhonie główny wątek prowadzi system (moduł phone), więc program działa w nim. Duży stos daje mu linker.
+    #[cfg(target_os = "macos")]
+    if on_iphone() {
+        go();
+        return true;
+    }
     // Okno potrzebuje głównego wątku, więc czeka on w main_thread::serve, a nie od razu w join.
     #[cfg(target_os = "macos")]
     if let Some(work) = main_thread::work() {

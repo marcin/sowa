@@ -4,8 +4,12 @@
 // Segment zaczyna się nagłówkiem 16 B: u64 z przesunięciem danych względem początku kodu i u64 zero. Za nim
 // jest kod, a za kodem dane. W samym szablonie zamiast przesunięcia są same jedynki: taki plik wypisuje
 // adresy kodu i pomocników, które build.rs wbudowuje w `sowa`.
+//
+// Na Androidzie (`sowa build --target android`) szablon jest biblioteką, a takiej nie da się tu uruchomić. Adresy
+// build.rs czyta więc wprost z pliku, z sekcji sowa_tab, a program trafia do nowego segmentu na końcu.
 use super::help;
 
+#[cfg(target_os = "macos")]
 #[used]
 #[unsafe(link_section = "__SOWA,__code")]
 static SLOT: [u64; 2048] = [u64::MAX; 2048];
@@ -14,6 +18,47 @@ static SLOT: [u64; 2048] = [u64::MAX; 2048];
 pub const ONES: usize = 4096;
 static mut SHARED: [u128; ONES] = [0; ONES];
 
+#[cfg(target_os = "android")]
+mod table {
+    use super::*;
+    const COUNT: usize = help::TABLE.len();
+    #[repr(C)]
+    pub struct Table {
+        // Jak daleko od tego miejsca jest nagłówek programu. Wpisuje to `image::link`.
+        pub program: usize,
+        helpers: [*const (); COUNT],
+        ones: *const [u128; ONES],
+    }
+    // SAFETY: same adresy, których nikt nie zmienia.
+    unsafe impl Sync for Table {}
+    #[used]
+    #[unsafe(link_section = "sowa_tab")]
+    pub static TABLE: Table = Table {
+        program: 0,
+        helpers: {
+            let mut all = [core::ptr::null(); COUNT];
+            let mut i = 0;
+            while i < COUNT {
+                all[i] = help::TABLE[i].1.0;
+                i += 1;
+            }
+            all
+        },
+        ones: &raw const SHARED,
+    };
+}
+#[cfg(target_os = "android")]
+pub fn run() {
+    // SAFETY: w gotowej aplikacji jest tam nagłówek, kod i dane programu.
+    unsafe {
+        let at = &raw const table::TABLE.program;
+        let head = (at as usize + std::ptr::read_volatile(at)) as *const usize;
+        let code = head.add(2) as *const u8;
+        help::start(code.add(*head), code as usize, &raw mut SHARED as usize, true);
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn run() {
     // SAFETY: segment ma co najmniej nagłówek; black_box, bo jego zawartość zmienia się po kompilacji.
     unsafe {
@@ -32,6 +77,7 @@ pub fn run() {
 
 // Kod programu czyta listę wprost z pamięci (CAP, PTR, LEN w expr.rs), a układ Rc i Vec to sprawa biblioteki
 // Rusta. Gdy nowa wersja go zmieni, ma się nie udać budowa kompilatora, a nie działanie programów.
+#[cfg(target_os = "macos")]
 fn layout() {
     use std::prelude::v1::*;
     let mut xs: Vec<u64> = Vec::with_capacity(5);
@@ -44,6 +90,7 @@ fn layout() {
 }
 
 // Adres początku kodu, adresy pomocników i wspólnych bloków bez przesunięcia ASLR, po jednym w wierszu.
+#[cfg(target_os = "macos")]
 fn addresses(slot: usize) {
     layout();
     unsafe extern "C" {

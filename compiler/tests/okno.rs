@@ -30,9 +30,10 @@ fn w_testach_petla_przechodzi_raz() {
     window.show([255, 0, 16777215, 1, 2, 3], 3)
     frames = frames + 1
     terminal.write(join(window.pressed() + window.held(), ",") + to_string(frames + len(window.touched() + window.fingers())))
-  terminal.write(" koniec")
+  size = window.size()
+  terminal.write(" koniec " + to_string(size.width) + "x" + to_string(size.height))
 "#;
-    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec\"\n";
+    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec 1280x720\"\n";
     let dir = project_with("okno-testy", TOML, body, tests);
     assert_eq!(check(&dir), (Some(0), vec![]));
     for args in [&["test"][..], &["test", "--release"]] {
@@ -59,17 +60,105 @@ fn aplikacja_na_iphone() {
         let sign = std::process::Command::new("codesign").arg("--verify").arg(&app).output().unwrap();
         assert!(sign.status.success(), "{}", String::from_utf8_lossy(&sign.stderr));
     }
+    // Ikona z assets/: w aplikacji jest w kilku rozmiarach, a zła to błąd.
+    let app = dir.join(".sowa/ios/okno.app");
+    let plist = || fs::read_to_string(app.join("Info.plist")).unwrap().contains("CFBundleIcons");
+    assert!(!plist());
+    let tetris = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tetris/assets/icon.png");
+    fs::create_dir(dir.join("assets")).unwrap();
+    fs::copy(&tetris, dir.join("assets/icon.png")).unwrap();
+    let out = sowa(&dir, &["build", "--target", "ios"], b"");
+    assert_eq!((out.code, plist()), (Some(0), true), "{}", out.stderr);
+    for (name, side) in [("icon60x60@2x", 120u32), ("icon60x60@3x", 180), ("icon76x76@2x~ipad", 152), ("icon83.5x83.5@2x~ipad", 167)] {
+        let b = fs::read(app.join(format!("{name}.png"))).unwrap();
+        assert_eq!([&b[16..20], &b[20..24]], [side.to_be_bytes(); 2], "{}", name);
+    }
+    let mut wide = fs::read(&tetris).unwrap();
+    wide[16..20].copy_from_slice(&1023u32.to_be_bytes());
+    for bad in [&wide[..], b"GIF89a", b""] {
+        fs::write(dir.join("assets/icon.png"), bad).unwrap();
+        let out = sowa(&dir, &["build", "--target", "ios"], b"");
+        assert_eq!((out.code, out.stderr.contains("ikona aplikacji musi być kwadratowym PNG")), (Some(1), true), "{}", out.stderr);
+    }
+    fs::remove_file(dir.join("assets/icon.png")).unwrap();
+    assert_eq!(sowa(&dir, &["build", "--target", "ios"], b"").code, Some(0));
+    assert_eq!((plist(), app.join("icon60x60@2x.png").exists()), (false, false));
     fs::remove_dir_all(&dir).unwrap();
     let dir = files("okno-ios-bez", &[("sowa.toml", TOML), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"x\")\n"), ("docs/README.md", "# O\n")]);
     let out = sowa(&dir, &["build", "--target", "ios"], b"");
     assert_eq!((out.code, out.stderr.contains("--target ios: aplikacja potrzebuje zasobu Window")), (Some(1), true), "{}", out.stderr);
     fs::remove_dir_all(dir).unwrap();
+    // Files zapisuje w danych aplikacji, więc dir nie może z nich wychodzić. Innych zasobów jeszcze nie ma.
+    for (ty, settings, text, error) in [
+        ("Files", "dir = \"dane\"", "\"b\"", ""),
+        ("Files", "dir = \"../dane\"", "\"b\"", "dir zasobu own musi leżeć w aplikacji, np. dir = \"dane\""),
+        ("Files", "dir = \"/dane\"", "\"b\"", "dir zasobu own musi leżeć w aplikacji"),
+        ("ExecutableFiles", "dir = \"dane\"", "to_bytes(\"b\")", "ExecutableFiles jeszcze nie działa na iPhonie"),
+    ] {
+        let toml = format!("{}\n[resources]\nown = {{ type = \"{}\", {} }}\n", TOML, ty, settings);
+        let main = format!("fn main(window: Window, own: {})\n", ty);
+        let code = format!("{}  if own.write(\"a\", {}) is FileSaved\n    window.show([0], 1)\n", main, text);
+        let dir = files("okno-ios-pliki", &[("sowa.toml", &toml), ("src/main.sowa", &main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
+        let out = sowa(&dir, &["build", "--target", "ios"], b"");
+        assert_eq!((out.code, out.stderr.contains(error)), (Some(!error.is_empty() as i32), true), "{}", out.stderr);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+// Sama budowa: uruchamia ją dopiero emulator albo telefon.
+#[cfg(sowa_native)]
+#[test]
+fn aplikacja_na_androida() {
+    let build = |dir: &Path| sowa(dir, &["build", "--target", "android"], b"");
+    let dir = files("okno-android-bez", &[("sowa.toml", TOML), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"x\")\n"), ("docs/README.md", "# O\n")]);
+    let out = build(&dir);
+    assert_eq!((out.code, out.stderr.contains("--target android: aplikacja potrzebuje zasobu Window")), (Some(1), true), "{}", out.stderr);
+    fs::remove_dir_all(dir).unwrap();
     let toml = format!("{}\n[resources]\nown = {{ type = \"Files\", dir = \"dane\" }}\n", TOML);
     let main = "fn main(window: Window, own: Files)\n";
     let code = format!("{}  window.show([len(own.list(\"\") as List<String> or [])], 1)\n", main);
-    let dir = files("okno-ios-pliki", &[("sowa.toml", &toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
-    let out = sowa(&dir, &["build", "--target", "ios"], b"");
-    assert_eq!((out.code, out.stderr.contains("jeszcze nie działają na iPhonie")), (Some(1), true), "{}", out.stderr);
+    let dir = files("okno-android-pliki", &[("sowa.toml", &toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
+    let out = build(&dir);
+    assert_eq!((out.code, out.stderr.contains("--target android: Files jeszcze nie działa na Androidzie")), (Some(1), true), "{}", out.stderr);
+    fs::remove_dir_all(dir).unwrap();
+
+    let main = "fn main(window: Window, speaker: Speaker, terminal: Terminal)\n";
+    let code = format!("{}  window.show([0], 1)\n  speaker.play([0])\n  terminal.write(\"x\")\n", main);
+    let dir = files("okno-android", &[("sowa.toml", "[project]\nname = \"moje-okno\"\n"), ("src/main.sowa", main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
+    let out = build(&dir);
+    // Bez Android SDK albo źródeł Rusta nie ma czego dalej sprawdzać, a te komunikaty to dobry wynik. Każdy inny
+    // powód, np. runtime, który się nie kompiluje (build.rs), to błąd.
+    if ["rustup component add rust-src", "lld: Android SDK build-tools", "potrzebuje Android SDK"].iter().any(|m| out.stderr.contains(m)) {
+        eprintln!("{}", out.stderr);
+        return fs::remove_dir_all(dir).unwrap();
+    }
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    let unzip = |args: &[&str]| std::process::Command::new("unzip").args(args).current_dir(dir.join(".sowa/android")).output().unwrap().stdout;
+    let list = || String::from_utf8(unzip(&["-Z1", "moje-okno.apk"])).unwrap();
+    assert!(!list().contains("res/"), "{}", list());
+    // Biblioteka dla procesora ARM64 (183), bez kompresji i od granicy strony, bo system czyta ją prosto z APK.
+    let so = unzip(&["-p", "moje-okno.apk", "lib/arm64-v8a/libmoje-okno.so"]);
+    assert_eq!((&so[..5], so[18]), (&b"\x7fELF\x02"[..], 183));
+    let apk = fs::read(dir.join(".sowa/android/moje-okno.apk")).unwrap();
+    let at = apk.windows(64).position(|w| w == &so[..64]).unwrap();
+    assert_eq!(at % 16384, 0);
+    // W nazwie pakietu nie może być `-`. Teksty manifestu są w UTF-16.
+    let wanted: Vec<u8> = "app.sowa.moje_okno".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let manifest = unzip(&["-p", "moje-okno.apk", "AndroidManifest.xml"]);
+    assert!(manifest.windows(wanted.len()).any(|w| w == wanted));
+    // Żadna zmiana w telefonie nie zamyka aplikacji: wszystkie bity configChanges, każdy to jedna zmiana.
+    assert!(manifest.windows(4).any(|w| w == 0xd000_ffffu32.to_le_bytes()));
+    // Ikona z assets/: jest w aplikacji, zła to błąd, a po usunięciu znika.
+    fs::create_dir(dir.join("assets")).unwrap();
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tetris/assets/icon.png"), dir.join("assets/icon.png")).unwrap();
+    let out = build(&dir);
+    assert_eq!((out.code, list().contains("picture.png")), (Some(0), true), "{}{}", out.stderr, list());
+    fs::write(dir.join("assets/icon.png"), b"GIF89a").unwrap();
+    let out = build(&dir);
+    assert_eq!((out.code, out.stderr.contains("ikona aplikacji musi być kwadratowym PNG")), (Some(1), true), "{}", out.stderr);
+    fs::remove_file(dir.join("assets/icon.png")).unwrap();
+    let out = build(&dir);
+    assert_eq!((out.code, list().contains("res/")), (Some(0), false), "{}", out.stderr);
     fs::remove_dir_all(dir).unwrap();
 }
 

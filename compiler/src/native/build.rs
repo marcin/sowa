@@ -28,6 +28,14 @@ pub fn link(kind: Kind, p: &mut Program) -> Result<(), String> {
     p.code.link(base, data, image::ones(kind), &|h| image::helper(kind, h))
 }
 
+// Biblioteka z programem dla aplikacji na Androida.
+pub fn android(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> Result<Vec<u8>, String> {
+    let mut p = compile(project, env, res, fakes, true)?;
+    link(Kind::Android, &mut p)?;
+    p.place();
+    image::link_android(&p.bytes(), &p.data)
+}
+
 // Err: program używa czegoś, czego ten kompilator jeszcze nie umie, albo pliku nie da się zapisać.
 pub fn build(project: &Project, env: &Env, res: &[String], fakes: &[String], exe: &Path) -> Result<(), String> {
     let mut p = compile(project, env, res, fakes, true)?;
