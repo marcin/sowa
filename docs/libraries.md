@@ -190,21 +190,23 @@ slownie/
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Przedrostek `so` ma tylko biblioteka, która jest osobnym produktem i można ją opisać niezależnie, np. framework do stron WWW (`soweb`) albo system operacyjny (`soos`), a `postgres` czy `crypto` już nie. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
 3. Zmiana wchodzi przez PR z wynikiem `sowa check`, `sowa test` i `sowa review --base main` w opisie ([jak go napisać](pull-requests.md)). README biblioteki [linkuje do tych zasad](pull-requests.md#link-w-każdej-bibliotece), bo agent, który w niej pracuje, nie widzi repozytorium Sowy.
-4. Wersja to tag, np. `v0.1.0`, zawsze trzy liczby. Nowa biblioteka [zaczyna od 0.1.0](#od-010-do-100), a każdy następny numer podaje `sowa review` ([niżej](#numer-wersji)). Tag dostaje commit na `main`, już po scaleniu PR. Tagu z gałęzi, którą GitHub scalił jednym nowym commitem, następne liczenie nie zobaczy.
+4. Wersja to tag, np. `v0.1.0`, zawsze trzy liczby. Nowa biblioteka [zaczyna od 0.1.0](#od-010-do-100), a AI w każdym następnym wydaniu [zwiększa ostatnią liczbę o 1](#od-010-do-100). Czy to wystarczy, mówi `sowa review` ([niżej](#numer-wersji)). Tag dostaje commit na `main`, już po scaleniu PR. Tagu z gałęzi, którą GitHub scalił jednym nowym commitem, następne liczenie nie zobaczy.
 5. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
 
 ### Od 0.1.0 do 1.0.0
 
 - **Nowa biblioteka zaczyna od 0.1.0.** Wersja 0.x jest próbna: funkcje i typy mogą się jeszcze zmienić. README mówi o tym na początku.
 - **W 0.x** poprawka i nowa funkcja zwiększają ostatnią liczbę (0.1.1), a zmiana, która może zepsuć aplikacje, środkową (0.2.0). Biblioteki, które jej używają, potrzebują więc nowego wydania tylko po zmianie środkowej.
+- **AI zwiększa tylko ostatnią liczbę, zawsze o 1:** po 0.1.0 wydaje 0.1.1, a potem 0.1.2. Środkową i pierwszą zmienia dopiero na wyraźną prośbę człowieka. Po zmianie środkowej każda biblioteka, która tej używa, potrzebuje nowego wydania, a każda aplikacja zmienia je wszystkie naraz.
+- **Gdy `sowa review` podaje wyższy numer,** AI najpierw próbuje zrobić to samo bez psucia aplikacji, np. dodaje nową funkcję obok starej. Gdy się nie da, nie wydaje wersji, tylko opisuje zmianę w PR i czeka na decyzję. Nie wydaje jej też pod niższym numerem, bo `sowa update` podniósłby wtedy aplikacje do wersji, z którą się nie kompilują.
 - **O 1.0.0 decyduje człowiek.** Agent wydaje 1.0.0 tylko na jego wyraźną prośbę. Tak samo 2.0.0 i każdą następną zmianę pierwszej liczby. Gdy uważa, że już czas, pisze to w opisie PR. Same przechodzące testy nie wystarczą, bo 1.0.0 znaczy, że biblioteka sprawdziła się w prawdziwych programach, a jej funkcje się nie zmienią.
-- **Od 1.0.0** zmiana, która psuje aplikacje, wymaga nowej pierwszej liczby. Agent jej nie wydaje, tylko opisuje ją w PR i czeka na decyzję.
+- **Od 1.0.0** zmiana, która psuje aplikacje, wymaga nowej pierwszej liczby, a nowa funkcja środkowej. O obu decyduje człowiek.
 
 Za wysokiego numeru nie da się cofnąć bez śladu. `sowa add` bierze najwyższą wersję, więc wydanie trzeba by usunąć, a GitHub nie pozwala użyć drugi raz numeru usuniętego niezmiennego wydania.
 
 ### Numer wersji
 
-Numeru nie trzeba zgadywać. W repozytorium biblioteki ostatnia linia `sowa review` mówi, jaki ma być następny:
+Numeru nie trzeba zgadywać. W repozytorium biblioteki `sowa review` mówi na końcu, jaki ma być następny:
 
 ```
 $ sowa review --base main
@@ -215,6 +217,7 @@ Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
   [2] zwykłe           country  src/iban.sowa:18   nowa funkcja
 …
 Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
+  o tym wydaniu decyduje człowiek: AI samo zwiększa tylko ostatnią liczbę
 ```
 
 | Po 1.0.1 | Po 0.1.1 | Kiedy | Przykłady |
@@ -227,7 +230,7 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 - **Przy typie ważne jest, gdzie stoi.** Ostrzejszy warunek psuje aplikację, gdy podaje ona ten typ w parametrze, a luźniejszy, gdy dostaje go w wyniku. Typu, którego nie ma w żadnej funkcji, aplikacja może używać na oba sposoby, więc psuje ją każda z tych zmian.
 - **Numer liczy się od ostatniego wydania**, a nie od gałęzi z `--base`. Wychodzi dobry także wtedy, gdy na `main` są już zmiany, których nikt nie wydał. Przed samym wydaniem uruchom `sowa review --base v1.0.1` na `main`.
 - **Gdy Sowa nie umie porównać dwóch warunków**, liczy to jako zmianę, która psuje aplikacje.
-- **Raport tylko podaje numer.** Nową pierwszą liczbę wydaje się dopiero [na prośbę człowieka](#od-010-do-100), a 1.0.0 po 0.x raport nigdy nie proponuje.
+- **Raport tylko podaje numer.** Nową środkową albo pierwszą liczbę wydaje się dopiero [na prośbę człowieka](#od-010-do-100), a 1.0.0 po 0.x raport nigdy nie proponuje.
 - **Ta sama obietnica nie znaczy, że wyniki są te same.** Poprawka błędu też zmienia wynik i pokazuje to część „Wyniki”. Jeśli aplikacje mogły na starym wyniku polegać, podnieś numer bardziej.
 - W CI `actions/checkout` domyślnie nie pobiera tagów. Bez `fetch-depth: 0` raport nie ma linii z wersją.
 

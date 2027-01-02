@@ -1528,7 +1528,11 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
     let text = next.map(|n| n.to_string()).join(".");
     // Np. tag na gałęzi, którą scalono jednym nowym commitem, albo wydanie nowsze niż ta gałąź.
     let taken = tags(&["tag"])?.contains(&next);
-    let note = if taken { t!("\n  note: tag v{} already exists, but not on this branch", "\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
+    let mut note = if taken { t!("\n  note: tag v{} already exists, but not on this branch", "\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
+    // Agent w repozytorium biblioteki nie widzi zasad z repozytorium Sowy, a ten raport ma zawsze.
+    if next != [a, b, c + 1] {
+        note += tr("\n  a person decides on this release: AI on its own only raises the last number", "\n  o tym wydaniu decyduje człowiek: AI samo zwiększa tylko ostatnią liczbę");
+    }
     Some(t!("Version: {} (the last one is {}), because {}{}", "Wersja: {} (ostatnia to {}), bo {}{}", text, last, why, note))
 }
 

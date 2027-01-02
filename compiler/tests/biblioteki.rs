@@ -1034,7 +1034,7 @@ fn wersja_liczy_sie_od_ostatniego_wydania() {
     let text = review_lib(&lib);
     assert!(text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0)") && text.contains("uwaga: tag v2.0.0 już jest, ale poza tą gałęzią"), "{}", text);
     let text = sowa(&lib, &["review", "--base", "v1.10.0", "--lang", "en"], b"").text();
-    for want in ["[1] breaks apps      double", "Version: 2.0.0 (the last one is 1.10.0), because it can break apps: double\n  note: tag v2.0.0 already exists, but not on this branch\n"] {
+    for want in ["[1] breaks apps      double", "Version: 2.0.0 (the last one is 1.10.0), because it can break apps: double\n  note: tag v2.0.0 already exists, but not on this branch\n  a person decides on this release: AI on its own only raises the last number\n"] {
         assert!(text.contains(want), "{:?} w:\n{}", want, text);
     }
     // Po wydaniu, bez zmian względem niego, raport jest pusty.
@@ -1056,11 +1056,13 @@ fn wersja_probna_nie_przechodzi_sama_na_1_0_0() {
     };
     let twice = "\n\nfn twice(n: Int) -> Int\n";
     for (text, want) in [
-        (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
+        (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n  o tym wydaniu decyduje człowiek: AI samo zwiększa tylko ostatnią liczbę\n"),
         (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.1.2 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
         (with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), "0.1.2 (ostatnia to 0.1.1), bo nie zmienia"),
     ] {
         assert!(text.contains(&format!("Wersja: {}", want)), "{:?} w:\n{}", want, text);
+        // Sama ostatnia liczba nie wymaga decyzji człowieka.
+        assert_eq!(text.contains("decyduje człowiek"), want.starts_with("0.2.0"), "{}", text);
     }
 }
 

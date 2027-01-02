@@ -1204,8 +1204,11 @@ Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-we
 
 W 0.x środkowa liczba mówi tylko, że wersje do siebie nie pasują. Do 2027-01-02 zwiększała ją też nowa funkcja. Po dodaniu `bcrypt_matches` do `crypto` (0.1 → 0.2) trzeba było wydać od nowa `soweb` i `postgres`, a po dodaniu szyfrowania (0.2 → 0.3) jeszcze raz, choć stare funkcje `crypto` się nie zmieniły. Teraz nowa funkcja zwiększa ostatnią liczbę, tak jak w [Cargo](https://doc.rust-lang.org/cargo/reference/semver.html#change-categories), więc podnosi ją `sowa update`. Ceną jest to, że z samego numeru 0.1.2 nie widać, czy doszła funkcja, czy poprawka. Mówi to `sowa review`.
 
+AI zwiększa tylko ostatnią liczbę, a o środkowej i pierwszej decyduje człowiek. Każda zmiana środkowej wymaga nowych wydań wszystkich bibliotek, które danej używają. Ponieważ aplikacja ma każdą bibliotekę w jednej wersji, musi je też zmienić naraz. W ciągu jednej doby dwa takie wydania `crypto` dały sześć PR-ów, które tylko podnosiły wersje. Dart nazywa to [version lock](https://dart.dev/tools/pub/versioning): nikt nie może zrobić pierwszego kroku, bo zmusza on do zmiany wszystkich pozostałych. AI wydaje często i nie widzi tego kosztu, więc ma najpierw szukać zmiany, która niczego nie psuje. Zdanie o tym wypisuje też `sowa review`, bo agent w repozytorium biblioteki nie widzi zasad Sowy. Ceną jest to, że w bibliotece zostaje czasem stara funkcja obok nowej, aż człowiek zgodzi się ją usunąć.
+
 Odrzucone:
 
+- **AI zwiększa środkową liczbę zawsze, gdy tak mówi `sowa review`:** tak było do 2027-01-02. Numer był dobry, ale nikt nie pytał, czy taka zmiana jest warta nowych wydań innych bibliotek.
 - **W 0.x nowsza środkowa liczba też pasuje, gdy biblioteka tylko coś dodała:** z numeru nie byłoby tego widać, więc `sowa check` musiałby mieć kod obu wersji i je porównywać.
 - **W 0.x ostatnia liczba także po zmianie, która psuje aplikacje:** `sowa update` podnosiłby wtedy do wersji, z którą program się nie kompiluje, a `sowa check` nie zauważyłby, że dwie biblioteki potrzebują niezgodnych wersji trzeciej.
 - **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
