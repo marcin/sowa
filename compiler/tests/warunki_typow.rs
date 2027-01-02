@@ -244,6 +244,7 @@ fn with_na_wariancie() {
         "
 type Payment = Free | Card(amount: Int(value > 0), note: String) | Refund(amount: Int(value < 0))
 type Mixed = First(v: Int(value > 0)) | Second(v: String) | Third(v: Int)
+type Mixed3 = A(v: Int(value > 0)) | B(v: Int(value > 1)) | C(v: Int)
 
 fn one(x: Card) -> Card
   return x with amount: -1  // błąd: Card ma pole amount: Int(value > 0), a -1 nigdy nie pasuje
@@ -302,6 +303,19 @@ fn paths(c: Bool) -> Mixed
   if c
     x = Third(v: 1)
   return x with v: -1  // uwaga: First ma pole v: Int(value > 0), a nie wiadomo, czy -1 pasuje
+
+// Po `if` zostają A i B, a -1 nie pasuje do żadnego.
+fn excluded(x: Mixed3) -> Mixed3
+  if x is C
+    return x
+  return x with v: -1  // błąd: A ma pole v: Int(value > 0), a -1 nigdy nie pasuje
+
+// Uwaga mówi o wariancie, do którego wynik funkcji nie pasuje.
+fn five() -> Int
+  return 5
+
+fn from_call(x: Payment) -> Payment
+  return x with amount: five()  // uwaga: Refund ma pole amount: Int(value < 0), a nie wiadomo, czy five() pasuje
 
 // O wartości po with na kilku wariantach nie wiadomo, którym jest wariantem.
 fn unknown_path(x: Payment, c: Bool) -> Payment

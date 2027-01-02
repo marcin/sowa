@@ -20,7 +20,7 @@ Polecenie dopisuje w `sowa.toml` linię:
 iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", hash = "sha384-d9b53504…" }
 ```
 
-`version` to tag `v0.1.0` w repozytorium biblioteki, a `hash` pilnuje, że to dokładnie te pliki. `sowa add` i `sowa review` wypisują link do tego kodu na GitHubie: `https://github.com/sowalang/iban/tree/v0.1.0`.
+`version` to tag `v0.1.0` w repozytorium biblioteki, a `hash` pilnuje, że to dokładnie te pliki. `sowa add` i `sowa review` wypisują link do tego kodu na GitHubie: `https://github.com/sowalang/iban/tree/refs/tags/v0.1.0`.
 
 Do commita aplikacji trafia tylko ta linia. Źródła leżą poza gitem, w `.sowa/libs/iban-0.1.0/`. Gdy ich tam nie ma, np. w świeżym klonie, pierwsze `sowa check`, `test`, `run` albo `build` pobiera je po tagu. Dalej sieć nie jest potrzebna, a pliki za każdym razem są porównywane z hashem.
 
@@ -50,7 +50,7 @@ podnosi każdą bibliotekę z gita do najnowszej wersji, która według numeru j
 
 ```
 shop 0.3.0 → 0.3.2 z https://github.com/firma/shop
-  na GitHubie: https://github.com/firma/shop/compare/5d1c…...a07e…
+  na GitHubie: https://github.com/firma/shop/compare/refs/tags/v0.3.0...refs/tags/v0.3.2
   co się zmieniło: sowa review --base HEAD .sowa/libs/shop-0.3.2
 nowsza, ale niezgodna: money 1.0.0 (jest 0.1.2); program może wymagać zmian: sowa add https://github.com/firma/money 1.0.0
 czy program działa z nowymi wersjami: sowa test
@@ -60,7 +60,7 @@ czy program działa z nowymi wersjami: sowa test
 - **Biblioteki, które się blokują, podnosi razem.** Gdy nowe `money` nie działa z dzisiejszym `shop`, `sowa update` bierze do tej samej zmiany najnowszy zgodny `shop`. Tak samo robi `sowa add`, a w wyniku podaje powód: `także shop 0.3.0 → 0.3.2 z …, bo używa money`.
 - **Wersję niezgodną tylko wypisuje,** jeśli program sam woła tę bibliotekę. Zmienia ją wtedy `sowa add` z podanym adresem i numerem. Bibliotekę, której program nie woła, `sowa update` podnosi też do niezgodnej wersji, gdy potrzebuje jej nowa wersja innej, np. nowy `shop`.
 - **W 0.x numer nie ostrzega** przed zmianą, która psuje program. Pokaże ją `sowa check`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
-- **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki, także w jej najnowszej zgodnej wersji,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają.
+- **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki, także w jej najnowszej zgodnej wersji,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają. Nie pasuje też wtedy, gdy inna biblioteka podaje jej wartość, która nigdy nie spełnia warunku w typie.
 - **Gdy nowa wersja używa biblioteki, której aplikacja nie ma,** `sowa update` ją dopisuje, tak jak `sowa add`.
 - **Gdy nie da się pobrać listy wersji choć jednej biblioteki,** nie zmienia się nic.
 - Jedną bibliotekę zmienia `sowa add ADRES`. Bierze najnowszą wersję, także niezgodną.
@@ -422,7 +422,7 @@ Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które po
 ```
 zmieniona biblioteka: https://github.com/sowalang/iban 0.1.0  →  https://github.com/sowalang/iban 0.2.0
     co się w niej zmieniło: sowa review --base REF .sowa/libs/iban-0.2.0
-    https://github.com/sowalang/iban/compare/v0.1.0...v0.2.0
+    https://github.com/sowalang/iban/compare/refs/tags/v0.1.0...refs/tags/v0.2.0
 ```
 
 Każda zmiana w jej plikach zmienia hash w `sowa.toml`, więc unieważnia zatwierdzenie aplikacji. `sowa check --ci` potrzebuje sieci, bo pobiera biblioteki z gita jeszcze raz.

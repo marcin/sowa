@@ -1205,7 +1205,7 @@ Koszty:
 Do tego dnia wpis miał też pole `commit`, a źródła pobierały się z niego. Zostały `version` i `hash`, bo commit niczego nie dodawał:
 
 - **Treści pilnuje hash.** Z innego commita z tymi samymi plikami powstaje ten sam program, a inne pliki zatrzyma hash.
-- **Miejsce wskazuje tag.** `v0.1.0` mówi człowiekowi więcej niż 40 znaków, także w linku do różnicy: `compare/v0.1.0...v0.2.0`.
+- **Miejsce wskazuje tag.** `v0.1.0` mówi człowiekowi więcej niż 40 znaków, także w linku do różnicy: `compare/refs/tags/v0.1.0...refs/tags/v0.2.0`. Bez `refs/tags/` GitHub pokazałby gałąź o nazwie `v0.1.0`, gdy autor taką ma, a Sowa pobiera tag.
 - **Podstawić dało się więcej.** GitHub pod adresem repozytorium oddaje też commity z jego forków, więc `sowa check --ci` musiał porównywać commit z tagiem. Po tagu cudzy fork się nie pobierze.
 
 Tak samo robią Go (wersja i suma) i Zig (adres i hash). Linia jest krótsza o 53 znaki, a przy zmianie wersji człowiek porównuje o jeden długi ciąg mniej.
@@ -1235,7 +1235,7 @@ Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-we
 
 Każde wydanie zwiększa numer o 0.0.1, a po 0.0.9 jest 0.1.0. Nikt nie musi się zastanawiać, którą liczbę podnieść. Zgodność mówi sama pierwsza liczba. Do 2027-01-02 w 0.x mówiła ją środkowa, a takie wersje do siebie nie pasowały. Po dodaniu `bcrypt_matches` do `crypto` (0.1 → 0.2) trzeba było wydać od nowa `soweb` i `postgres`, a po dodaniu szyfrowania (0.2 → 0.3) jeszcze raz, choć stare funkcje `crypto` się nie zmieniły. Ponieważ aplikacja ma każdą bibliotekę w jednej wersji, musiała też zmienić wszystkie naraz. W ciągu jednej doby dało to sześć PR-ów, które tylko podnosiły wersje. Dart nazywa to [version lock](https://dart.dev/tools/pub/versioning): nikt nie może zrobić pierwszego kroku, bo zmusza on do zmiany wszystkich pozostałych.
 
-Ceną jest to, że w 0.x numer nie ostrzega przed zmianą, która psuje aplikacje. Zastępują go trzy rzeczy. `sowa review` w bibliotece mówi, że zmiana może zepsuć aplikacje, i AI samo takiej nie wydaje. `sowa add` i `sowa update` sprawdzają, czy typy bibliotek pasują do siebie, i w razie błędu zostawiają starą wersję. Kod samej aplikacji sprawdza `sowa check`. Zdanie o decyzji człowieka wypisuje sam raport, bo agent w repozytorium biblioteki nie widzi zasad Sowy. W bibliotece zostaje też czasem stara funkcja obok nowej, aż człowiek zgodzi się ją usunąć.
+Ceną jest to, że w 0.x numer nie ostrzega przed zmianą, która psuje aplikacje. Zastępują go trzy rzeczy. `sowa review` w bibliotece mówi, że zmiana może zepsuć aplikacje, i AI samo takiej nie wydaje. `sowa add` i `sowa update` sprawdzają, czy typy bibliotek razem z warunkami pasują do siebie, i w razie błędu zostawiają starą wersję. Kod samej aplikacji sprawdza `sowa check`. Zdanie o decyzji człowieka wypisuje sam raport, bo agent w repozytorium biblioteki nie widzi zasad Sowy. W bibliotece zostaje też czasem stara funkcja obok nowej, aż człowiek zgodzi się ją usunąć.
 
 Odrzucone:
 

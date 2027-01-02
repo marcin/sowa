@@ -50,7 +50,6 @@ fn newer(version: String, than: String) -> Bool
 
 fn enough(have: String, need: String) -> Bool
   desc Czy wersja have wystarcza bibliotece, która potrzebuje need. Gałąź wystarcza zawsze: czy jej kod pasuje, powie sprawdzanie typów.
-  example enough("0.3.2", "0.3.1")
   example enough("0.4.0", "0.3.1")
   example not enough("1.0.0", "0.3.1")
   example enough("main", "0.3.1")

@@ -381,6 +381,11 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     out.into_iter().map(|d| prefixed(&l.path, d)).collect()
 }
 
+// Wartości w kodzie biblioteki, które nigdy nie pasują do warunku w typie, np. po zmianie biblioteki, której używa.
+pub fn misfits(l: &Library) -> Vec<Diag> {
+    crate::prove::misfits(&Env::of(&l.proj)).broken.into_iter().map(|d| prefixed(&l.path, d)).collect()
+}
+
 pub fn prefixed(path: &str, d: Diag) -> Diag {
     // sowa add sprawdza bibliotekę, której nie ma jeszcze w projekcie.
     if path.is_empty() {

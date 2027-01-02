@@ -400,6 +400,13 @@ fn branch_only_in_the_app() {
     add(&dir, "app", "shop", "0.1.0");
     assert!(read(&dir, "app") == text && text.contains("money\", branch = \"main\" }"), "{}", read(&dir, "app"));
 
+    // Gałąź shop, która nie pasuje do nowego money, nie ma nowszej wersji do wyboru. Nowszy kod bierze człowiek.
+    good(&dir, "app", &["add", &money, "0.1.0"]);
+    good(&dir, "app", &["add", &shop, "--branch", "main"]);
+    let advice = format!("shop używa money 0.1.0, a to polecenie zmieniłoby ją na 1.0.0; shop jest z gałęzi main, więc najpierw weź nowszy kod: sowa add {shop} --branch main albo wydaną wersję: sowa add {shop}\n");
+    bad(&dir, "app", &["add", &money, "1.0.0"], &advice);
+    std::fs::write(dir.join("app/sowa.toml"), text).unwrap();
+
     let want = format!("[libraries] money: biblioteka może używać tylko wydanych wersji innych bibliotek, a to gałąź main; uruchom sowa add {}", money);
     good(&dir, "shop", &["add", &money, "--branch", "main"]);
     let out = sowa(&dir.join("shop"), &["check"], b"");
@@ -557,6 +564,36 @@ fn update_changes_libraries_together() {
     passes(&dir.join("app"), &["test"]);
 }
 
+// Typy się zgadzają, ale shop woła money.scale z 0.5, a nowe money przyjmuje tylko liczby większe od 1.
+#[test]
+fn stricter_condition_blocks_a_library_that_breaks_it() {
+    let dir = remote("stricter");
+    add(&dir, "app", "shop", "0.1.0");
+    let before = read(&dir, "app");
+    for file in ["money/src/money.sowa", "money/impl/money.impl.sowa"] {
+        change(&dir, file, "by: Float)", "by: Float(value > 1.0))");
+    }
+    change(&dir, "money/src/money.sowa", "0.5) == Price(amount: 2,", "2.0) == Price(amount: 8,");
+    release(&dir, "money", "0.1.2");
+    let why = ".sowa/libs/shop-0.1.0/impl/shop.impl.sowa:11: money.scale ma parametr by: Float(value > 1.0), a 0.5 nigdy nie pasuje";
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains(&format!("money zostaje w wersji 0.1.0: {}", why)) && !said.contains(" → "), "{}", said);
+    bad(&dir, "app", &["add", &format!("{HOST}money"), "0.1.2"], why);
+    assert_eq!(read(&dir, "app"), before);
+
+    // Ten sam błąd w nowej wersji shop.
+    add(&dir, "shop", "money", "0.1.2");
+    release(&dir, "shop", "0.1.1");
+    bad(&dir, "app", &["add", &format!("{HOST}shop"), "0.1.1"], &format!("{HOST}shop 0.1.1 ma błędy:\n  impl/shop.impl.sowa:11: money.scale ma parametr by"));
+
+    // Poprawiony shop podnosi się razem z money.
+    change(&dir, "shop/impl/shop.impl.sowa", "0.5)", "1.5)");
+    release(&dir, "shop", "0.1.2");
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains("shop 0.1.0 → 0.1.2 ") && said.contains("money 0.1.0 → 0.1.2 ") && !said.contains("zostaje"), "{}", said);
+    passes(&dir.join("app"), &["check"]);
+}
+
 // Aplikacja używa shop i cart, a money tylko przez nie.
 fn two_users(name: &str) -> PathBuf {
     let dir = remote(name);
@@ -622,6 +659,22 @@ fn libraries_that_block_each_other_change_together() {
     assert_eq!(read(&dir, "app"), second);
     add(&dir, "app", "shop", "0.1.2");
     passes(&app, &["check"]);
+}
+
+// Nowy shop wymaga money 1.0.0, a jest już 1.0.1. Zepsute 0.1.2 jest wtedy starsze niż to, co wpisał shop.
+#[test]
+fn update_goes_to_the_newest_version_at_once() {
+    let dir = two_users("at-once");
+    change(&dir, "money/impl/money.impl.sowa", "return len(s)", "return nieznana(s)");
+    release(&dir, "money", "0.1.2");
+    change(&dir, "money/impl/money.impl.sowa", "return nieznana(s)", "return len(s)");
+    renamed(&dir, "scale", "resize", "1.0.0", &[("shop", "0.1.1"), ("cart", "0.1.1")]);
+    release(&dir, "money", "1.0.1");
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains(&format!("money 0.1.0 → 1.0.1 z {HOST}money, bo używa jej ")) && !said.contains("używa jej \n"), "{}", said);
+    assert!(!said.contains("zostaje") && !said.contains("niezgodna"), "{}", said);
+    assert_eq!(passes(&dir.join("app"), &["run"]), "x0 Pln\n");
+    assert_eq!(good(&dir, "app", &["update"]), "żadna biblioteka nie ma nowszej zgodnej wersji\n");
 }
 
 #[test]

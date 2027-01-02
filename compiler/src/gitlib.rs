@@ -120,8 +120,9 @@ pub fn branch_name(s: &str) -> Result<(), String> {
 }
 
 // Strona z kodem biblioteki, a przy zmianie wersji z różnicą dwóch. Dawna gałąź wskazuje dziś co innego niż wtedy.
+// Sama nazwa v1.0.0 pokazałaby na GitHubie gałąź o tej nazwie, a Sowa pobiera tag.
 pub fn link(p: &Pin, old: Option<&Pin>) -> Option<String> {
-    let at = |p: &Pin| if p.is_branch() { p.version.to_string() } else { tag(p.version) };
+    let at = |p: &Pin| if p.is_branch() { p.version.to_string() } else { tag_ref(p.version) };
     page(p.url, &at(p), old.filter(|o| o.url == p.url && !o.is_branch()).map(at).as_deref())
 }
 
@@ -136,6 +137,10 @@ fn page(url: &str, now: &str, old: Option<&str>) -> Option<String> {
 
 fn tag(version: &str) -> String {
     format!("v{}", version)
+}
+
+fn tag_ref(version: &str) -> String {
+    format!("refs/tags/{}", tag(version))
 }
 
 // 1.20.3 jako liczby, żeby 1.10.0 było nowsze niż 1.9.0.
@@ -304,7 +309,7 @@ fn release(url: &str, version: &str) -> Result<Fetched, String> {
     if let Some(got) = RELEASES.lock().unwrap().get(&key) {
         return Ok(got.clone());
     }
-    let got = fetch(url, &format!("refs/tags/{}", tag(version)))
+    let got = fetch(url, &tag_ref(version))
         .map_err(|e| t!("cannot fetch version {} (tag {}) from {}:\n  {}", "nie da się pobrać wersji {} (tag {}) z {}:\n  {}", version, tag(version), url, e))?;
     RELEASES.lock().unwrap().insert(key, got.clone());
     Ok(got)
@@ -788,7 +793,10 @@ fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, Stop
         for need in self::entries(&dir) {
             let (Ok(need), Some(n)) = (pin(&need), need.value.str("git").and_then(is_new)) else { continue };
             if !need.is_branch() && !enough(&n.version, need.version) {
-                let next = if is_git(e) {
+                let next = if let Some(p) = pin(e).ok().filter(|p| p.is_branch()) {
+                    t!("{} comes from branch {}, so first take newer code: sowa add {} --branch {}, or a release: sowa add {}",
+                        "{} jest z gałęzi {}, więc najpierw weź nowszy kod: sowa add {} --branch {} albo wydaną wersję: sowa add {}", e.key, p.version, p.url, p.version, p.url)
+                } else if is_git(e) {
                     t!("the newest compatible version of {} does not work with it", "najnowsza zgodna wersja {} z nią nie działa", e.key)
                 } else {
                     t!("first run sowa add {} {} {}", "najpierw uruchom sowa add {} {} {}", n.url, n.version, path)
@@ -857,7 +865,11 @@ fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), Stop> {
         errors(&n.url, &n.version, &own.collect::<Vec<_>>()).into()
     };
     let p = project::load_with(&tmp.0, &at).map_err(report)?;
-    let bad: Vec<Diag> = p.libs.iter().flat_map(|l| library::rules(&l.proj).into_iter().map(|d| library::prefixed(&l.path, d)).chain(library::errors(l))).collect();
+    let mut bad: Vec<Diag> = p.libs.iter().flat_map(|l| library::rules(&l.proj).into_iter().map(|d| library::prefixed(&l.path, d)).chain(library::errors(l))).collect();
+    // Warunki w typach można sprawdzać dopiero w kodzie bez innych błędów.
+    if bad.is_empty() {
+        bad = p.libs.iter().flat_map(library::misfits).collect();
+    }
     if bad.is_empty() { Ok(()) } else { Err(report(bad)) }
 }
 
@@ -964,24 +976,25 @@ pub fn update(root: &Path) -> Result<String, String> {
         lists.into_iter().map(|l| l.join().unwrap()).collect::<Result<Vec<_>, _>>()
     })?;
 
-    let mut todo: Vec<(&str, &str)> = pins.iter().zip(&all).filter_map(|((_, p), all)| Some((p.url, &all.iter().rfind(|v| enough(v, p.version))?[..]))).collect();
     let (mut text, mut done) = (first.clone(), vec![]);
-    // Wersja, która dziś nie pasuje, może pasować po zmianie innej, więc próbuje się tak długo, jak coś się zmienia.
+    // Wersja, która dziś nie pasuje, może pasować po zmianie innej, a podniesiona razem z inną może mieć jeszcze nowszą.
+    // Próbuje się więc tak długo, jak coś się zmienia.
     let kept = loop {
-        let (before, mut kept) = (todo.len(), vec![]);
-        for (url, version) in todo {
-            match raise(root, &text, url, version) {
+        let (before, mut kept) = (done.len(), vec![]);
+        for (_, p) in &pins {
+            let now = parsed(&text)?.remove(SECTION).unwrap_or_default();
+            let Some((url, version)) = find(&now, p.url).map_or(Ok(None), newer)? else { continue };
+            match raise(root, &text, &url, &version) {
                 Ok((t, new)) => {
                     text = t;
                     done.extend(new);
                 }
-                Err(why) => kept.push((url, version, why)),
+                Err(why) => kept.push((p.url, why)),
             }
         }
-        if kept.is_empty() || kept.len() == before {
+        if done.len() == before {
             break kept;
         }
-        todo = kept.iter().map(|k| (k.0, k.1)).collect();
     };
     if text != first {
         write_toml(root, &text)?;
@@ -991,8 +1004,11 @@ pub fn update(root: &Path) -> Result<String, String> {
     // Jedną bibliotekę mogły zmienić dwa kroki. Liczy się ostatni, a poprzednia wersja to ta sprzed polecenia.
     let mut new: Vec<New> = vec![];
     for n in done.into_iter().rev() {
-        if !new.iter().any(|x| x.key == n.key) {
-            new.push(New { old: find(entries, &n.url).cloned(), ..n });
+        match new.iter_mut().find(|x| x.key == n.key) {
+            // Krok do najnowszej wersji nie ma powodu, ale miał go wcześniejszy, który zmienił pierwszą liczbę.
+            Some(x) if x.user.is_empty() && x.uses.is_empty() => (x.user, x.uses) = (n.user, n.uses),
+            Some(_) => {}
+            None => new.push(New { old: find(entries, &n.url).cloned(), ..n }),
         }
     }
     new.sort_by_key(|n| after.iter().position(|e| e.key == n.key));
@@ -1001,7 +1017,7 @@ pub fn update(root: &Path) -> Result<String, String> {
         said.push(tr("no library has a newer compatible version", "żadna biblioteka nie ma nowszej zgodnej wersji").to_string());
     }
     let current = |url: &str| find(&after, url).and_then(|e| Some((&e.key[..], e.value.str("version")?))).unwrap_or_default();
-    for (url, _, why) in &kept {
+    for (url, why) in &kept {
         let (key, version) = current(url);
         said.push(t!("{} stays at {}: {}", "{} zostaje w wersji {}: {}", key, version, why));
     }
@@ -1058,9 +1074,6 @@ fn calls(root: &Path, doc: &toml::Doc, key: &str) -> bool {
 // biblioteka, której program sam nie woła. Czy inne biblioteki z nią działają, sprawdza plan.
 fn raise(root: &Path, text: &str, url: &str, version: &str) -> Result<(String, Vec<New>), String> {
     let doc = parsed(text)?;
-    if doc.get(SECTION).and_then(|es| pin(find(es, url)?).ok()).is_some_and(|p| enough(p.version, version)) {
-        return Ok((text.to_string(), vec![]));
-    }
     let (text, new) = plan(root, text, url, version)?;
     for n in &new {
         if let Some(had) = n.before().filter(|had| series(had) != series(&n.version) && calls(root, &doc, &n.key)) {
@@ -1143,13 +1156,13 @@ mod tests {
     fn links() {
         let pin = |version| Pin { url: "https://github.com/a/b.git", version, hash: "" };
         let to = |now, old: Option<&'static str>| link(&pin(now), old.map(pin).as_ref()).unwrap();
-        assert_eq!(to("1.0.0", None), "https://github.com/a/b/tree/v1.0.0");
-        assert_eq!(to("1.0.1", Some("1.0.0")), "https://github.com/a/b/compare/v1.0.0...v1.0.1");
-        assert_eq!(to("1.0.0", Some("1.0.0")), "https://github.com/a/b/tree/v1.0.0");
-        assert_eq!(to("main", Some("1.0.0")), "https://github.com/a/b/compare/v1.0.0...main");
+        assert_eq!(to("1.0.0", None), "https://github.com/a/b/tree/refs/tags/v1.0.0");
+        assert_eq!(to("1.0.1", Some("1.0.0")), "https://github.com/a/b/compare/refs/tags/v1.0.0...refs/tags/v1.0.1");
+        assert_eq!(to("1.0.0", Some("1.0.0")), "https://github.com/a/b/tree/refs/tags/v1.0.0");
+        assert_eq!(to("main", Some("1.0.0")), "https://github.com/a/b/compare/refs/tags/v1.0.0...main");
         // Dawna gałąź wskazuje dziś co innego niż wtedy, a inny adres to inne repozytorium.
-        assert_eq!(to("1.0.0", Some("main")), "https://github.com/a/b/tree/v1.0.0");
-        assert_eq!(link(&pin("1.0.1"), Some(&Pin { url: "https://github.com/c/b", ..pin("1.0.0") })).unwrap(), "https://github.com/a/b/tree/v1.0.1");
+        assert_eq!(to("1.0.0", Some("main")), "https://github.com/a/b/tree/refs/tags/v1.0.0");
+        assert_eq!(link(&pin("1.0.1"), Some(&Pin { url: "https://github.com/c/b", ..pin("1.0.0") })).unwrap(), "https://github.com/a/b/tree/refs/tags/v1.0.1");
         assert_eq!(link(&Pin { url: "https://gitlab.com/a/b", ..pin("1.0.0") }, None), None);
     }
 
