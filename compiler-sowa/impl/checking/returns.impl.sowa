@@ -44,28 +44,28 @@ fn gives_value(s: Stmt) -> Bool
     MatchStmt x => return len(x.arms.filter(a => returns_value(a.body))) > 0
     _ => return false
 
-fn lost_results(s: State, steps: List<Stmt>) -> List<Int>
+fn lost_results(s: checking.State, steps: List<Stmt>) -> List<Int>
   return open_ends(steps).filter(x => is_lost_result(s, x)).map(x => step_line(x))
 
-fn is_lost_result(s: State, step: Stmt) -> Bool
+fn is_lost_result(s: checking.State, step: Stmt) -> Bool
   match step
     ExprStmt x => return has_result(s, x.value)
     _ => return false
 
-fn must_return(s: State, steps: List<Stmt>, what: Text) -> State
+fn must_return(s: checking.State, steps: List<Stmt>, what: Text) -> checking.State
   var out = s
   for step in open_ends(steps)
     reason = why_open(s, step)
     if reason.en != ""
-      out = err(out, step_line(step), Text(en: what.en + ", but " + reason.en, pl: what.pl + ", ale " + reason.pl))
+      out = checking.state.err(out, step_line(step), Text(en: what.en + ", but " + reason.en, pl: what.pl + ", ale " + reason.pl))
   return out
 
 // Pusty tekst: linia ma już swój błąd, „wynik tego warunku ginie”.
-fn why_open(s: State, step: Stmt) -> Text
+fn why_open(s: checking.State, step: Stmt) -> Text
   match step
     ExprStmt x =>
-      if s.owner != "" && is_condition(x.value)
-        return names.both("")
+      if s.owner != "" && checking.steps.is_condition(x.value)
+        return names.text.both("")
       if has_result(s, x.value)
         return Text(
           en: "the result of this line is lost: write `return` before it",
@@ -87,11 +87,11 @@ fn ends_here() -> Text
   return Text(en: "it ends here without `return`", pl: "tu kończy się bez `return`")
 
 // Czy linia z samym wyrażeniem daje wartość, którą warto zwrócić. Metody uprawnień często jej nie mają.
-fn has_result(s: State, e: Expr) -> Bool
+fn has_result(s: checking.State, e: Expr) -> Bool
   match e.kind
     Call c =>
-      match names.find_fn(s.env, c.name)
-        names.FnEntry f => return f.decl.result is TypeExpr
+      match names.env.find_fn(s.env, c.name)
+        names.env.FnEntry f => return f.decl.result is TypeExpr
         NoKey => return true
     MethodCall m => return m.name == "map" || m.name == "filter"
     TryOp t => return has_result(s, t.value)
@@ -107,27 +107,27 @@ fn step_line(s: Stmt) -> Int
     WhileStmt x => return x.line
     MatchStmt x => return x.line
 
-fn must_end(s: State, steps: List<Stmt>) -> State
+fn must_end(s: checking.State, steps: List<Stmt>) -> checking.State
   var out = s
   for step in open_ends(steps)
-    out = err(out, step_line(step), Text(
+    out = checking.state.err(out, step_line(step), Text(
       en: "the block after `or` must end with return",
       pl: "blok po `or` musi zakończyć się return",
     ))
   return out
 
-fn empty_return(s: State, line: Int) -> State
+fn empty_return(s: checking.State, line: Int) -> checking.State
   owner = s.lambda.owner
   if always_gives(owner)
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: "return without a value, but a lambda in " + owner + " must return one: write return <value>",
       pl: "return bez wartości, a lambda w " + owner + " ma ją zwrócić: napisz return <wartość>",
     ))
   if s.lambda.depth > 0
     return s
   shape = s.result as TypeExpr or return s
-  text = names.type_text(shape)
-  return err(s, line, Text(
+  text = names.text.type_text(shape)
+  return checking.state.err(s, line, Text(
     en: "return without a value, but the function returns " + text + ": write return <value>",
     pl: "return bez wartości, a funkcja zwraca " + text + ": napisz return <wartość>",
   ))

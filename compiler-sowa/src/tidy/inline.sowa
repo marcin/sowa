@@ -16,4 +16,4 @@ fn small_of(f: MaybeFunc) -> MaybeSmall
     Do wklejenia nadaje się funkcja do 40 instrukcji i do 256 bajtów ramki: ramka rekurencji ma zostać
     mała.
 
-fn inlined(f: Func, small: List<MaybeSmall>) -> Work
+fn inlined(f: Func, small: List<MaybeSmall>) -> tidy.Work

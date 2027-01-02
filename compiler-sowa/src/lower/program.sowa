@@ -1,25 +1,25 @@
 desc Cały program: funkcje, które wołają się nawzajem, typy, zasoby i nagłówek danych.
 
-fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> lower.state.Lowered | lower.state.CannotLower
   desc
     Kod pośredni i dane całego programu. resources: zasoby dla main, w kolejności parametrów. fakes: te z nich,
     które biorą opis z [resources.test]. embed: pliki ze `static` trafiają do programu. helpers: nazwy pomocników
     w kolejności TABLE.
 
-fn run_jobs(c: Ctx, s: Low) -> Low
+fn run_jobs(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.Low
   desc Tłumaczy funkcje, dopóki są potrzebne następne. Kończy przy pierwszej, której nie umie.
 
-fn want(s: Low, x: Sig) -> Low
+fn want(s: lower.state.Low, x: lower.state.Sig) -> lower.state.Low
   desc Funkcja będzie potrzebna.
 
-fn want_any(s: Low, x: Sig, dyns: List<Bool>) -> MadeInt
+fn want_any(s: lower.state.Low, x: lower.state.Sig, dyns: List<Bool>) -> lower.state.MadeInt
   desc To samo dla wersji, która wskazane argumenty dostaje jako Dyn. Wynik: jej numer.
 
-fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
+fn entry(c: lower.state.Ctx, s: lower.state.Low, name: String, given: Int) -> lower.state.MadeInt
   desc Funkcja, którą woła runtime: (0, *argumenty Dyn, *wynik) → błąd. Wynik: jej numer.
 
-fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
+fn entry_body(c: lower.state.Ctx, s: lower.state.Low, name: String, given: Int) -> lower.state.Low
   desc Ciało z `entry`: przekazuje pierwsze argumenty funkcji name, a resztę zwalnia.
 
-fn def(c: Ctx, s: Low, name: String, body: TypeBody) -> MadeDescs
+fn def(c: lower.state.Ctx, s: lower.state.Low, name: String, body: TypeBody) -> lower.state.MadeDescs
   desc Opisy typu z programu: rekord albo warianty i sam typ.

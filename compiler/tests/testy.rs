@@ -285,31 +285,31 @@ fn directories() {
     let base = [
         ("sowa.toml", "[project]\nname = \"app\"\n"),
         ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.orders.count(Big)))\n"),
         ("src/sales/orders.sowa", "type Size = Small | Big\n\nfn count(s: Size) -> Int\n  example count(Small) == 1\n"),
         ("impl/sales/orders.impl.sowa", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
     ];
-    let main = base[2].1.replace("Big", "sales.Big");
+    let main = base[2].1.replace("Big", "sales.orders.Big");
     let with = |name: &str, tests: &[(&str, &str)]| {
         let mut all = base.to_vec();
         all[2].1 = &main;
         all.extend(tests);
         files(&format!("testy-katalogi-{}", name), &all)
     };
-    // W tests/sales/ nazwy są krótkie, tak jak w src/sales/. Katalog ogolne jest tylko w tests/.
+    // W tests/sales/orders nazwy są krótkie, tak jak w src/sales/orders. Katalog ogolne jest tylko w tests/.
     let dir = with(
         "ok",
         &[
             ("tests/sales/orders.test.sowa", "fn count(s: Size) -> Int\n  example count(Big) == 2\n\ntest Suma\n  count(Big) + count(Small) == 3\n"),
-            ("tests/ogolne/program.test.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.count(sales.Small) == 1\n"),
+            ("tests/ogolne/program.test.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.orders.count(sales.orders.Small) == 1\n"),
         ],
     );
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     assert!(fast.text().contains("przykłady: 2") && fast.text().contains("testy: 2"), "{}", fast.text());
     same("katalogi", &fast, &sowa(&dir, &["test", "--release"], b""));
-    let out = sowa(&with("glebiej", &[("tests/a/b/c.test.sowa", "test A\n  1 == 1\n")]), &["check"], b"");
-    assert!(out.stderr.contains("w tests/ jest tylko jeden poziom katalogów"), "{}", out.stderr);
+    let out = sowa(&with("glebiej", &[("tests/a/b/c.test.sowa", "test A\n  1 == 1\n")]), &["test"], b"");
+    assert!(out.code == Some(0) && out.text().contains("testy: 1"), "{}{}", out.text(), out.stderr);
 }
 
 fn git(dir: &Path, args: &[&str]) {

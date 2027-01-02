@@ -185,7 +185,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/waits.rs` | czekanie w `db.transaction` |
 | `src/returns.rs` | drogi bez `return` |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
-| `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
+| `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.orders.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`, także te, których używają inne: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
 | `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add` i `sowa update` z ostrzeżeniem przed świeżą wersją, pobieranie źródeł do `.sowa/libs/`, ich hash przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
@@ -222,7 +222,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 
 `sowa.js` to moduł bez zależności, z dwiema funkcjami:
 
-- `load(source, { env })` pobiera i kompiluje program. Wystarczy raz. `source` to adres albo bajty pliku, np. w Node `await load(readFileSync(".sowa/app.wasm"))`. Wynik ma też [funkcje z `src/`](../docs/browser.md#wołanie-funkcji-z-javascriptu), np. `app.sales.discount(12)`. `env` to zmienne środowiska dla tych funkcji: z `{ SOWA_LANG: "pl" }` ich błędy są po polsku. Można je pominąć.
+- `load(source, { env })` pobiera i kompiluje program. Wystarczy raz. `source` to adres albo bajty pliku, np. w Node `await load(readFileSync(".sowa/app.wasm"))`. Wynik ma też [funkcje z `src/`](../docs/browser.md#wołanie-funkcji-z-javascriptu), np. `app.sales.discount.percent(12)`. `env` to zmienne środowiska dla tych funkcji: z `{ SOWA_LANG: "pl" }` ich błędy są po polsku. Można je pominąć.
 - `run(app, { input, args, env, write, canvas, signal, sound, files })` uruchamia go od początku, z nową pamięcią, i zwraca `{ code, output, errors }`: kod wyjścia, to, co wypisał, i to, co trafiło na stderr. Wszystkie opcje można pominąć. `input` to tekst albo `Uint8Array`, `args` to argumenty programu, a `env` zmienne środowiska. `write` dostaje kolejne kawałki wyjścia jako `Uint8Array`; wtedy pole `output` jest puste. Przydaje się, gdy program wypisuje dane, które nie są tekstem, albo bardzo dużo tekstu.
   - `canvas` to element strony na obraz z `Window`. Mały obraz jest powiększany całkowitą liczbę razy, a większy od karty zmniejszany, chyba że strona sama wpisze elementowi `style.width`. Klawisze działają, gdy element jest aktywny.
   - `signal` (z `AbortController`) zamyka okno, tak jak Cmd+W na komputerze: `window.is_open()` daje fałsz i program sam się kończy.
@@ -324,8 +324,8 @@ python3 tests/natywny/run.py target/release/sowa --pamiec           # szczyt pam
 ## Co sprawdza `sowa check`
 
 - Sygnatura w `impl/` jest taka sama jak w `src/`, a każda funkcja z `src/` ma ciało w `impl/` w pliku o tej samej nazwie. Funkcja tylko w `impl/` jest prywatna dla swojego modułu.
-- Nazwy typów, wariantów i funkcji są unikalne w katalogu w `src/`, a nazwy z plików wprost w `src/` w całym projekcie. Nieznane typy, nazwy i funkcje to błąd, a gdy taka nazwa jest w innym katalogu, komunikat ją podaje (`jest sales.total`).
-- Katalogi w `src/` mają jeden poziom i nazwę z małych liter, inną niż biblioteki i zmienne.
+- Nazwy typów, wariantów i funkcji są unikalne w pliku, a nazwy z plików wprost w `src/` w całym projekcie. Nieznane typy, nazwy i funkcje to błąd, a gdy taka nazwa jest w innym pliku, komunikat ją podaje (`jest sales.orders.total`).
+- Katalogi w `src/` i pliki w nich mają nazwę z małych liter. Nazwa katalogu wprost w `src/` jest inna niż biblioteki i zmienne.
 - Przypisanie do istniejącej nazwy bez `var` to błąd („jest niezmienne, użyj var”), a `var` o zajętej nazwie to przesłanianie. Nieużyte nazwy to uwaga.
 - Uprawnienia nie są polami, elementami list ani wynikiem. Nie dostają też drugiej nazwy: nazwa uprawnienia stoi tylko przed metodą albo w argumencie, którego parametr jest uprawnieniem. Metody uprawnień są z listy (`Db`: `get`, `all`, `save`, `delete`, `transaction`; `DbRead`: `get`, `all`; `Clock`: `now`, `today`, `sleep`; `Http`: `post`, `get`; `Server`: `serve`; `Random`: `int`, `choice`, `token`; `Terminal`: `args`, `read`, `read_line`, `lines`, `chunks`, `read_bytes`, `write`, `write_bytes`, `write_error`, `exit`; `Window`: `is_open`, `show`, `set_title`, `pressed`, `held`; `Speaker`: `play`; `Threads`: `map`; `Files`: `read`, `lines`, `chunks`, `read_bytes`, `write`, `write_bytes`, `append`, `list`, `remove`; `ExecutableFiles`: `write`). Przy `Db`, `Terminal`, `Window`, `Speaker`, `Files` i `ExecutableFiles` sprawdza też liczbę, nazwy i typy argumentów (w `Db` typ tylko przy `collection`), a `x = terminal.write(…)` i `x = db.save(…)` to błąd, bo te metody nie mają wyniku. Metoda bez nawiasów (`terminal.args`) też jest błędem. Wyniku zapisu (`write`, `write_bytes`, `append`, `remove` w `Files` i `write` w `ExecutableFiles`) nie można pominąć. Uprawnienie przekazuje się tylko przez nazwę; `Db` można dać tam, gdzie `DbRead`.
 - Parametry `main` to dokładnie zasoby z `[resources]` o tych samych typach (`Terminal`, `Window`, `Speaker`, `Threads`, `Clock` i `Random` bez ustawień dopisuje `src/project.rs` na podstawie `main` z `src/`), a `[resources.test]` ma tylko te nazwy. `args` i `input` zasobu `Terminal` mogą stać tylko w `[resources.test]`.

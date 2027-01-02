@@ -11,17 +11,17 @@ type CommandLine
 fn main(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles)
   words = terminal.args()
   if len(words) > 0 && at(words, 0) == "dump"
-    dump.run(terminal, files, templates, output, but_first(words))
+    dump.dump.run(terminal, files, templates, output, but_first(words))
     return
   match language(words)
     Failure f => stop(terminal, f, false)
     CommandLine c =>
       match run(terminal, files, templates, output, c)
-        Text done => terminal.write(names.in_language(done, c.polish) + "\n")
+        Text done => terminal.write(names.text.in_language(done, c.polish) + "\n")
         Failure f => stop(terminal, f, c.polish)
 
 fn stop(terminal: Terminal, failure: Failure, polish: Bool)
-  terminal.write_error(names.in_language(failure.message, polish) + "\n")
+  terminal.write_error(names.text.in_language(failure.message, polish) + "\n")
   terminal.exit(failure.code)
 
 // SOWA_LANG czyta tylko kompilator w Ruście: program w Sowie nie widzi zmiennych środowiskowych.
@@ -44,7 +44,7 @@ fn language(words: List<String>) -> CommandLine | Failure
       rest = rest + [word]
     i = i + 1
   if not contains(["en", "pl"], name)
-    return Failure(code: 2, message: names.both("unknown language " + name + ": --lang takes en or pl"))
+    return Failure(code: 2, message: names.text.both("unknown language " + name + ": --lang takes en or pl"))
   return CommandLine(words: rest, polish: name == "pl")
 
 fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, call: CommandLine) -> Text | Failure
@@ -60,20 +60,20 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
       pl: "nieznane polecenie " + command,
     )))
   project = try read_project(dir, files)
-  if command == "build" && load.is_library(project)
+  if command == "build" && load.project.is_library(project)
     return Failure(code: 1, message: Text(
       en: project.name + ": this is a library, so there is no program to run; check it with sowa check and sowa test",
       pl: project.name + ": to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
     ))
-  unreleased = load.unreleased(project)
+  unreleased = load.project.unreleased(project)
   if command == "build" && len(unreleased) > 0
     lines = diag_lines(error(), unreleased)
     return Failure(code: 1, message: Text(en: trim(lines.en), pl: trim(lines.pl)))
-  env = names.build(project.files + project.lib_files)
+  env = names.env.build(project.files + project.lib_files)
   found = try warnings(project, env, files, command == "check")
-  terminal.write_error(names.in_language(found, call.polish))
+  terminal.write_error(names.text.in_language(found, call.polish))
   if command == "build"
-    match load.rust_library(project)
+    match load.rustlib.rust_library(project)
       String name =>
         return Failure(code: 1, message: Text(
           en: project.name + ": library " + name + " is in Rust, and this compiler cannot add it; use sowa build from the compiler in Rust",
@@ -81,14 +81,14 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
         ))
       NoKey => _ = command
     return try build(project, env, files, templates, output)
-  terminal.write_error(names.in_language(diag_lines(warning(), skipped_proofs(project)), call.polish))
+  terminal.write_error(names.text.in_language(diag_lines(warning(), skipped_proofs(project)), call.polish))
   return checked(project)
 
 fn checked(project: load.Project) -> Text
   specs = files_text(len(project.files.filter(f => not f.is_impl)), ".sowa")
   code = files_text(len(project.files.filter(f => f.is_impl && not f.is_test)), ".impl.sowa")
   tests = files_text(len(project.tests), ".test.sowa")
-  docs = names.plural(len(project.docs), ["file", "files"], ["plik", "pliki", "plików"])
+  docs = names.text.plural(len(project.docs), ["file", "files"], ["plik", "pliki", "plików"])
   return Text(
     en: project.name + ": OK (" + join([specs.en, code.en, tests.en, docs.en], ", ") + " in docs/)",
     pl: project.name + ": w porządku (" + join([specs.pl, code.pl, tests.pl, docs.pl], ", ") + " w docs/)",
@@ -96,7 +96,7 @@ fn checked(project: load.Project) -> Text
 
 fn files_text(count: Int, extension: String) -> Text
   english = [extension + " file", extension + " files"]
-  return names.plural(count, english, ["plik " + extension, "pliki " + extension, "plików " + extension])
+  return names.text.plural(count, english, ["plik " + extension, "pliki " + extension, "plików " + extension])
 
 fn but_first(words: List<String>) -> List<String>
   var rest = []
@@ -122,12 +122,12 @@ fn project_dir(words: List<String>) -> String | Failure
   return dir
 
 fn read_project(dir: String, files: Files) -> load.Project | Failure
-  match load.find_root(dir, files)
+  match load.project.find_root(dir, files)
     NoKey => return Failure(code: 1, message: no_project(dir))
     String root =>
-      match load.load(root, files)
+      match load.project.load(root, files)
         load.Project p => return p
-        load.NotLoaded e =>
+        load.project.NotLoaded e =>
           lines = diag_lines(error(), e.diags)
           return Failure(code: 1, message: Text(en: trim(lines.en), pl: trim(lines.pl)))
 
@@ -145,16 +145,16 @@ fn no_project(dir: String) -> Text
 
 // Tekst z uwagami albo, gdy są błędy, uwagi i błędy razem.
 fn warnings(project: load.Project, env: names.Env, files: Files, tests: Bool) -> Text | Failure
-  match checking.problems(project, env, docslock.warnings(project, env, files), tests)
-    checking.BrokenLibraries broken =>
+  match checking.problems.problems(project, env, docslock.docslock.warnings(project, env, files), tests)
+    checking.problems.BrokenLibraries broken =>
       lines = diag_lines(error(), broken.errors)
       count = errors_text(len(broken.errors))
       return Failure(code: 1, message: Text(
         en: lines.en + project.name + ": " + count.en + " in libraries",
         pl: lines.pl + project.name + ": " + count.pl + " w bibliotekach",
       ))
-    checking.Checked done =>
-      text = diag_lines(warning(), load.branch_warnings(project, files) + done.warnings)
+    checking.check.Checked done =>
+      text = diag_lines(warning(), load.project.branch_warnings(project, files) + done.warnings)
       if len(done.errors) == 0
         return text
       lines = diag_lines(error(), done.errors)
@@ -181,9 +181,9 @@ fn skipped_proofs(project: load.Project) -> List<Diag>
   return out
 
 fn build(project: load.Project, env: names.Env, files: Files, templates: Files, output: ExecutableFiles) -> Text | Failure
-  path = load.under(project.root, ".sowa/app")
-  match builder.program_file(project, env, [], "app", files, templates)
-    builder.BuildError e => return Failure(code: 1, message: names.with_start(project.name + ": ", e.message))
+  path = load.project.under(project.root, ".sowa/app")
+  match builder.builder.program_file(project, env, [], "app", files, templates)
+    builder.builder.BuildError e => return Failure(code: 1, message: names.text.with_start(project.name + ": ", e.message))
     Bytes program =>
       match output.write(path, program)
         FileSaved => return Text(en: project.name + ": saved " + path, pl: project.name + ": zapisano " + path)
@@ -199,12 +199,12 @@ fn warning() -> Text
   return Text(en: "warning", pl: "uwaga")
 
 fn errors_text(count: Int) -> Text
-  return names.plural(count, ["error", "errors"], ["błąd", "błędy", "błędów"])
+  return names.text.plural(count, ["error", "errors"], ["błąd", "błędy", "błędów"])
 
 fn diag_lines(kind: Text, found: List<Diag>) -> Text
   return Text(
-    en: join(found.map(d => kind.en + ": " + names.diag_text(d, false) + "\n"), ""),
-    pl: join(found.map(d => kind.pl + ": " + names.diag_text(d, true) + "\n"), ""),
+    en: join(found.map(d => kind.en + ": " + names.text.diag_text(d, false) + "\n"), ""),
+    pl: join(found.map(d => kind.pl + ": " + names.text.diag_text(d, true) + "\n"), ""),
   )
 
 fn with_usage(message: Text) -> Text

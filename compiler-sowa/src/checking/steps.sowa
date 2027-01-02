@@ -1,17 +1,17 @@
 desc Przejście przez treść funkcji: instrukcje, wyrażenia, wzorce i nazwy w zasięgu.
 
-fn check_steps(s: State, steps: List<Stmt>) -> State
+fn check_steps(s: checking.State, steps: List<Stmt>) -> checking.State
   desc Kroki w nowym zakresie.
 
-fn check_expr(s: State, e: Expr) -> State
+fn check_expr(s: checking.State, e: Expr) -> checking.State
 
 fn is_condition(e: Expr) -> Bool
   desc Porównanie, `is` albo warunek z `&&`, `||` i `not`.
 
-fn check_decl_conds(s: State, decl: TypeDecl) -> State
+fn check_decl_conds(s: checking.State, decl: TypeDecl) -> checking.State
   desc Warunki we wszystkich typach z definicji typu.
 
-fn check_conds(s: State, shape: TypeExpr) -> State
+fn check_conds(s: checking.State, shape: TypeExpr) -> checking.State
   desc Warunki w typie, np. `Money(value > 0.5)`. value ma typ bez warunku.
 
-fn check_field_conds(s: State, fields: List<Field>) -> State
+fn check_field_conds(s: checking.State, fields: List<Field>) -> checking.State

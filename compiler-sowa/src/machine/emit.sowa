@@ -4,7 +4,7 @@ type Piece
   desc short: skok z warunkiem nie sięga celu.
 
   words: List<Int>
-  refs: List<Reference>
+  refs: List<machine.code.Reference>
   short: Bool
 
-fn translate(f: Func, helpers: Helpers) -> Piece
+fn translate(f: Func, helpers: machine.code.Helpers) -> Piece

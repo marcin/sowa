@@ -1,0 +1,6 @@
+fn percent(quantity: Quantity) -> Percent
+  example percent(1) == 0
+  example percent(11) == 5
+  example percent(49) == 5
+  example percent(51) == 10
+  example percent(1000) == 10

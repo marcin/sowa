@@ -1,6 +1,6 @@
 desc sowa.toml i main: zasoby, atrapy i ustawienia serwera.
 
-fn check_resources(s: State, project: load.Project) -> State
+fn check_resources(s: checking.State, project: load.Project) -> checking.State
 
 fn is_listen(address: String) -> Bool
   desc Adres i port, na których słucha serwer.

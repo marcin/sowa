@@ -1,65 +1,65 @@
-fn check_review(project: load.Project) -> Checked
-  entries = load.section(project.toml, "review")
+fn check_review(project: load.Project) -> checking.check.Checked
+  entries = load.toml.section(project.toml, "review")
   var errors = []
   var warnings = []
   for e in entries
     message = entry_error(e)
     if message.en != ""
-      errors = errors + [diag("sowa.toml", e.line, names.with_start("[review] " + e.key + ": ", message))]
-    if e.key == "agent" && e.value is load.TomlText
-      warnings = warnings + [diag("sowa.toml", e.line, Text(
+      errors = errors + [checking.state.diag("sowa.toml", e.line, names.text.with_start("[review] " + e.key + ": ", message))]
+    if e.key == "agent" && e.value is load.toml.TomlText
+      warnings = warnings + [checking.state.diag("sowa.toml", e.line, Text(
         en: "[review] agent: a second reviewing agent does not work yet",
         pl: "[review] agent: drugi agent-recenzent jeszcze nie działa",
       ))]
   signs = entries.filter(e => e.key == "sign")
-  if len(signs) == 0 || at(signs, 0).value != load.TomlBool(value: true) || has_approvers(entries)
-    return Checked(errors: errors, warnings: warnings)
+  if len(signs) == 0 || at(signs, 0).value != load.toml.TomlBool(value: true) || has_approvers(entries)
+    return checking.check.Checked(errors: errors, warnings: warnings)
   message = Text(
     en: "[review] sign = true needs approvers: who can approve",
     pl: "[review] sign = true potrzebuje approvers: kto może zatwierdzać",
   )
-  return Checked(errors: errors + [diag("sowa.toml", at(signs, 0).line, message)], warnings: warnings)
+  return checking.check.Checked(errors: errors + [checking.state.diag("sowa.toml", at(signs, 0).line, message)], warnings: warnings)
 
-fn entry_error(e: load.TomlEntry) -> Text
+fn entry_error(e: load.toml.TomlEntry) -> Text
   match e.key
     "approvers" =>
       match e.value
-        load.TomlList l =>
+        load.toml.TomlList l =>
           if len(l.items.filter(x => not is_approver(x))) > 0
             return Text(
               en: "each entry is a GitHub \"@login\" or an e-mail address",
               pl: "każdy wpis to \"@login\" z GitHuba albo adres e-mail",
             )
-          return names.no_text()
+          return names.text.no_text()
         _ => return Text(en: "expected a list of texts", pl: "oczekiwano: lista tekstów")
     "sign" =>
-      if e.value is load.TomlBool
-        return names.no_text()
+      if e.value is load.toml.TomlBool
+        return names.text.no_text()
       return Text(en: "expected true or false", pl: "oczekiwano: true albo false")
     "agent" =>
-      if e.value is load.TomlText
-        return names.no_text()
+      if e.value is load.toml.TomlText
+        return names.text.no_text()
       return Text(en: "expected text", pl: "oczekiwano: tekst")
     _ => return Text(
       en: "unknown key (approvers, sign, agent)",
       pl: "nieznany klucz (approvers, sign, agent)",
     )
 
-fn is_approver(value: load.TomlValue) -> Bool
+fn is_approver(value: load.toml.TomlValue) -> Bool
   match value
-    load.TomlText t =>
+    load.toml.TomlText t =>
       if starts_with(t.text, "@")
         login = drop_prefix(t.text, "@")
-        return login != "" && all_in(login, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
-      return contains(t.text, "@") && len(chars(t.text).filter(c => syntax.is_white(c))) == 0
+        return login != "" && checking.resources.all_in(login, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+      return contains(t.text, "@") && len(chars(t.text).filter(c => syntax.characters.is_white(c))) == 0
     _ => return false
 
 // Liczy się pierwszy wpis approvers, także pojedynczy tekst, choć ma zły typ.
-fn has_approvers(entries: List<load.TomlEntry>) -> Bool
+fn has_approvers(entries: List<load.toml.TomlEntry>) -> Bool
   given = entries.filter(e => e.key == "approvers")
   if len(given) == 0
     return false
   match at(given, 0).value
-    load.TomlList l => return len(l.items.filter(x => x is load.TomlText)) > 0
-    load.TomlText => return true
+    load.toml.TomlList l => return len(l.items.filter(x => x is load.toml.TomlText)) > 0
+    load.toml.TomlText => return true
     _ => return false

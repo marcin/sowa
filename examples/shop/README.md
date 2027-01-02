@@ -13,28 +13,28 @@ Koszulka, 79.90 zł x 10 = 759.05 zł, zostało: 90
 
 ```
 src/
-  main.sowa               # program: łączy katalogi
-  types.sowa              # typy wspólne: Price, Quantity, Percent
-  catalog/products.sowa   # produkty
-  stock/levels.sowa       # stan magazynu
-  sales/orders.sowa       # pozycja zamówienia i jej wartość
-  sales/discounts.sowa    # rabat za ilość
-impl/                     # te same ścieżki, w środku kod
-tests/                    # te same ścieżki, w środku dalsze testy
-  main.sowa               # testy całego programu: co klient wpisał i co zobaczył
-  sales/discounts.sowa    # rabat na granicach progów
+  main.sowa             # program: łączy katalogi
+  types.sowa            # typy wspólne: Price, Quantity, Percent
+  catalog/product.sowa  # produkty
+  stock/level.sowa      # stan magazynu
+  sales/line.sowa       # pozycja zamówienia i jej wartość
+  sales/discount.sowa   # rabat za ilość
+impl/                   # te same ścieżki, w środku kod
+tests/                  # te same ścieżki, w środku dalsze testy
+  main.test.sowa        # testy całego programu: co klient wpisał i co zobaczył
+  sales/discount.test.sowa  # rabat na granicach progów
 ```
 
 ## Jak odwołać się do rzeczy z katalogu
 
-Przed nazwą pisze się katalog: `catalog.find(code)`, `sales.Line`, `stock.TooFew`. Nie ma `import`.
+Nazwa to ścieżka do pliku z kropkami: `find` z `src/catalog/product.sowa` to `catalog.product.find(code)`. Nie ma `import`.
 
-- **Z innego katalogu i z `main.sowa`:** zawsze z katalogiem. Dlatego `catalog.describe` (opis produktu) i `sales.describe` (pozycja na paragonie) mogą nazywać się tak samo.
-- **W tym samym katalogu:** bez przedrostka. [impl/sales/orders.impl.sowa](impl/sales/orders.impl.sowa) woła po prostu `discount(…)` z pliku obok.
+- **Typ o nazwie pliku jej nie powtarza:** `Line` z `src/sales/line.sowa` to `sales.Line`. Zapis `sales.line.Line` też działa.
+- **W tym samym pliku:** bez przedrostka. Do pliku obok pisze się całą nazwę: [impl/sales/line.impl.sowa](impl/sales/line.impl.sowa) woła `sales.discount.percent(…)`.
 - **Z plików wprost w `src/`:** wszędzie bez przedrostka. `Quantity` z [src/types.sowa](src/types.sowa) to `Quantity` w każdym katalogu.
-- **Nazwa pliku się nie liczy:** `total` z `src/sales/orders.sowa` to `sales.total`. Plik w katalogu można podzielić bez zmian w reszcie programu.
+- **Te same nazwy w dwóch plikach nie przeszkadzają:** `catalog.product.describe` to opis produktu, a `sales.line.describe` pozycja na paragonie.
 
-W opisach jest tak samo: [docs/sales.md](docs/sales.md) odwołuje się do `{sales.discount}`.
+W opisach jest tak samo: [docs/sales.md](docs/sales.md) odwołuje się do `{sales.discount.percent}`.
 
 Wszystkie reguły: [docs/design.md](../../docs/design.md#katalogi-w-src).
 

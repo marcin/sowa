@@ -97,7 +97,7 @@ fn funkcje_z_javascriptu() {
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
     // Bez main, funkcji prywatnych i z uprawnieniami i bez danych, których nie da się zapisać w JSON-ie.
     let names = "funkcje dla JavaScriptu: above, countdown, counts, deep, discount, div, grow, inner, later, longest, maker, minus, page, rich, \
-        sales.label, sales.status, sales.total, sorted, sum\n";
+        sales.old.paid.all.total, sales.orders.label, sales.orders.status, sales.orders.total, sorted, sum\n";
     assert!(o.text().contains(names), "{}", o.text());
     calls(&dir, "pl", functions::PL);
     calls(&dir, "en", functions::EN);

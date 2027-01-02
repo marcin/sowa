@@ -187,7 +187,7 @@ On large files Sowa splits the work between all the cores by itself. Blood uses 
 
 ## In the browser
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. When it needs only the functions, `sowa build --target js` saves them as a small JavaScript module. [How to run it](docs/browser.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount.percent(12)`, with the conditions from their types. When it needs only the functions, `sowa build --target js` saves them as a small JavaScript module. [How to run it](docs/browser.md)
 
 ## Libraries
 

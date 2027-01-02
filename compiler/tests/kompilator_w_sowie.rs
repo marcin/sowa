@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/directories.rs"]
+mod directories;
 #[path = "wspolne/dropped.rs"]
 mod dropped;
 #[path = "wspolne/fields.rs"]
@@ -154,6 +156,9 @@ mod bootstrap {
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
+        for (name, files, _) in super::directories::right() {
+            write_all(&dir, &format!("examples/{name}"), &files);
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -254,6 +259,13 @@ mod bootstrap {
             for (project, lang) in inside.flat_map(|p| LANGUAGES.map(|l| (p, l))) {
                 let failed = same_check(&sowa, &format!("{name}/{project}"), lang, &dir);
                 assert!(failed || project != "app", "{name}: aplikacja ma mieć błąd");
+            }
+        }
+        for (name, files, _) in super::directories::wrong() {
+            write_all(&dir, &format!("dirs/{name}"), &files);
+            for lang in LANGUAGES {
+                let failed = same_check(&sowa, &format!("dirs/{name}"), lang, &dir);
+                assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }
         fs::remove_dir_all(&dir).unwrap();
@@ -782,7 +794,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.fakes.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
                 ),
                 ("src/orders/total.sowa", "fn total() -> Int\n"),
                 ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
@@ -792,19 +804,19 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ),
                 (
                     "tests/main.test.sowa",
-                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.fakes.start() == 1\n",
                 ),
-                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return orders.total.total()\n\ntest Katalog\n  start() == 1\n"),
             ],
         ),
         (
-            "funkcje-do-testow-za-gleboko",
+            "funkcje-do-testow-zly-katalog",
             &[
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
-                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/a/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
             ],
         ),
         (
@@ -871,7 +883,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "fn one(db: Tcp)\n"),
                 ("lib/src/deep/two.sowa", "fn two(db: Tcp)\n"),
-                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two(db)\n"),
+                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two.two(db)\n"),
                 ("lib/impl/deep/two.impl.sowa", "fn two(db: Tcp)\n  db.close()\n"),
             ],
         ),

@@ -38,21 +38,21 @@ fn set_int(d: Int, x: Int) -> List<Int>
   example hex(set_int(1, -2)) == "92800021"
   example hex(set_int(1, 65538)) == "d2800041 f2a00021"
 
-fn set_wide(d: Int, w: Wide) -> List<Int>
-  example hex(set_wide(2, Wide(high: 1431655765, low: 1431655765))) == "b200f3e2"
+fn set_wide(d: Int, w: machine.numbers.Wide) -> List<Int>
+  example hex(set_wide(2, machine.numbers.Wide(high: 1431655765, low: 1431655765))) == "b200f3e2"
 
 fn add_int(d: Int, n: Int, x: Int) -> List<Int>
   desc d = n + x bez zmiany flag. Przy dużej stałej niszczy s1.
   example hex(add_int(31, 31, -32)) == "d10083ff"
   example hex(add_int(0, 1, 4097)) == "91400420 91000400"
 
-fn add_wide(d: Int, n: Int, w: Wide) -> List<Int>
+fn add_wide(d: Int, n: Int, w: machine.numbers.Wide) -> List<Int>
 
 fn compare_int(n: Int, x: Int, tmp: Int) -> List<Int>
   desc Ustawia flagi. Przy dużej stałej niszczy tmp.
   example hex(compare_int(2, -1, 17)) == "b100045f"
 
-fn compare_wide(n: Int, w: Wide, tmp: Int) -> List<Int>
+fn compare_wide(n: Int, w: machine.numbers.Wide, tmp: Int) -> List<Int>
 fn compare_regs(n: Int, m: Int) -> Int
 
 fn load(size: Size, t: Int, base: Int, offset: Int) -> List<Int>

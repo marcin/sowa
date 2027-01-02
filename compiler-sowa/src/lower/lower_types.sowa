@@ -1,58 +1,58 @@
 desc Typy dla runtime, domknięcia, `return` i sprawdzanie wartości, zanim zapytamy runtime.
 
-fn ty_desc(c: Ctx, s: Low, t: TypeExpr, caps: List<Caught>, d: Desc) -> MadeDesc
+fn ty_desc(c: lower.state.Ctx, s: lower.state.Low, t: TypeExpr, caps: List<lower.state.Caught>, d: lower.state.Desc) -> lower.state.MadeDesc
   desc Dopisuje opis typu. caps: zmienne, od których zależą warunki.
 
-fn captured(s: Low, set: moves.Names) -> List<Caught>
+fn captured(s: lower.state.Low, set: moves.moves.Names) -> List<lower.state.Caught>
   desc Zmienne z otoczenia o tych nazwach, alfabetycznie. Czyta je kod w innej funkcji.
 
-fn sorted_names(set: moves.Names) -> List<String>
+fn sorted_names(set: moves.moves.Names) -> List<String>
   desc
     Nazwy alfabetycznie. Osobna funkcja, bo elementy keys() mają nieznany rodzaj: każde wywołanie z takim
     argumentem kopiowałoby wszystkie pozostałe.
 
-fn ty(c: Ctx, s: Low, t: PlacedType) -> MadeOperand
+fn ty(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType) -> lower.state.MadeOperand
   desc Typ jako argument pomocnika: numer albo typ zbudowany w miejscu, który zwalnia pomocnik.
 
-fn make_env(c: Ctx, s: Low, caps: List<Caught>) -> MadeEnv
+fn make_env(c: lower.state.Ctx, s: lower.state.Low, caps: List<lower.state.Caught>) -> lower.state.MadeEnv
   desc Rekord z kopiami zmiennych.
 
-fn closure_begin(c: Ctx, s: Low, param: String, key: Int, caps: List<Caught>) -> MadeOuter
+fn closure_begin(c: lower.state.Ctx, s: lower.state.Low, param: String, key: Int, caps: List<lower.state.Caught>) -> lower.state.MadeOuter
   desc
     Zaczyna funkcję (zmienne, *argument, *wynik) → błąd: tak woła lambdę runtime. Dalej idzie jej ciało,
     a kończy ją `closure_end`. Numer funkcji to `id` w wyniku.
 
-fn closure_end(c: Ctx, s: Low, outer: Outer) -> Low
+fn closure_end(c: lower.state.Ctx, s: lower.state.Low, outer: lower.state.Outer) -> lower.state.Low
   desc Kończy funkcję z closure_begin i wraca do tej, w której powstała.
 
-fn closure_value(c: Ctx, s: Low, id: Int, caps: List<Caught>) -> MadeVal
+fn closure_value(c: lower.state.Ctx, s: lower.state.Low, id: Int, caps: List<lower.state.Caught>) -> lower.state.MadeVal
   desc Domknięcie jako wartość: funkcja o numerze id razem z kopiami zmiennych caps.
 
-fn fall_off(c: Ctx, s: Low) -> Low
+fn fall_off(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.Low
   desc Koniec ciała bez return: wynikiem jest Unit.
 
-fn return_value(c: Ctx, s: Low, v: Val) -> Low
+fn return_value(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.Low
   desc `return`: wartość na miejsce wyniku, zwolnienie zmiennych i skok na koniec.
 
-fn leave(c: Ctx, s: Low, v: Val) -> Low
+fn leave(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.Low
   desc Wyjście przez `try` z błędem. Z lambdy wychodzi on osobno, żeby transakcja mogła cofnąć zmiany.
 
-fn conform(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
+fn conform(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val, t: lower.state.PlacedType, wh: Int, to: lower.state.Kind) -> lower.state.MadeVal
   desc Pełne sprawdzenie typu w runtime. Zabiera wartość i oddaje sprawdzoną, rodzaju to.
 
-fn wh(s: Low, text: String) -> MadeInt
+fn wh(s: lower.state.Low, text: String) -> lower.state.MadeInt
   desc Opis miejsca do komunikatu błędu, np. parametr funkcji.
 
-fn wh_field(s: Low, rec: String, field: String) -> MadeInt
+fn wh_field(s: lower.state.Low, rec: String, field: String) -> lower.state.MadeInt
   desc Opis miejsca: pole rekordu.
 
-fn quick(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, ok: Int) -> Low
+fn quick(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, k: lower.state.Kind, a: lower.state.At, ok: Int) -> lower.state.Low
   desc
     Sprawdza wartość na miejscu a (jest jego własnością) i skacze do ok, gdy na pewno pasuje do typu.
     Dalej idzie droga, na której sprawdza runtime.
 
-fn list_of(c: Ctx, t: PlacedType) -> ListItem
+fn list_of(c: lower.state.Ctx, t: lower.state.PlacedType) -> lower.state.ListItem
   desc Lista, także pod własną nazwą albo z warunkiem: typ elementu, o ile go podano.
 
-fn unwrapped(s: Low, a: At, k: Kind) -> MadeVal
+fn unwrapped(s: lower.state.Low, a: lower.state.At, k: lower.state.Kind) -> lower.state.MadeVal
   desc Wartość z Dyn, którego wariant już sprawdzono.

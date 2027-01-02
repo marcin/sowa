@@ -1,26 +1,26 @@
 fn tidy_funcs(funcs: List<MaybeFunc>) -> List<MaybeFunc>
-  small = funcs.map(f => small_of(f))
+  small = funcs.map(f => tidy.inline.small_of(f))
   return funcs.map(f => tidy_maybe(f, small))
 
-fn tidy_maybe(f: MaybeFunc, small: List<MaybeSmall>) -> MaybeFunc
+fn tidy_maybe(f: MaybeFunc, small: List<tidy.inline.MaybeSmall>) -> MaybeFunc
   match f
     Func g => return tidy_func(g, small)
     NoFunc => return NoFunc
 
-fn tidy_func(f: Func, small: List<MaybeSmall>) -> Func
-  pasted = inlined(f, small)
-  shared = reuse(straight_all(pasted))
-  used = unused(shared, read_counts(shared))
-  return closed(shorten(rotate(choose(early(parity_all(used))))))
+fn tidy_func(f: Func, small: List<tidy.inline.MaybeSmall>) -> Func
+  pasted = tidy.inline.inlined(f, small)
+  shared = tidy.reuse.reuse(straight_all(pasted))
+  used = tidy.reuse.unused(shared, tidy.work.read_counts(shared))
+  return tidy.work.closed(shorten(rotate(tidy.choose.choose(early(parity_all(used))))))
 
-fn straight_all(w: Work) -> Work
-  reads = read_counts(w)
-  writes = write_counts(w)
+fn straight_all(w: tidy.Work) -> tidy.Work
+  reads = tidy.work.read_counts(w)
+  writes = tidy.work.write_counts(w)
   return w with code: w.code.map(ins => straight(ins, reads, writes))
 
 // t = a + 1; sprawdzenie t; v = t  →  v = a + 1; sprawdzenie v. Błąd kończy funkcję, więc nikt już nie
 // zobaczy, że v ma nową wartość za wcześnie.
-fn straight(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
+fn straight(ins: List<Ins>, reads: tidy.work.Uses, writes: tidy.work.Uses) -> List<Ins>
   var out = []
   // Działanie z wynikiem w rejestrze made i same sprawdzenia tego wyniku po nim.
   var tail = []
@@ -85,11 +85,11 @@ fn redirected(i: Ins, d: Int) -> Ins
     CheckFloat x => return x with reg: d
     _ => return i
 
-fn parity_all(w: Work) -> Work
+fn parity_all(w: tidy.Work) -> tidy.Work
   if len(w.code.filter(ins => even_test(ins))) == 0
     return w
-  reads = read_counts(w)
-  writes = write_counts(w)
+  reads = tidy.work.read_counts(w)
+  writes = tidy.work.write_counts(w)
   return w with code: w.code.map(ins => parity(ins, reads, writes))
 
 fn even_test(ins: List<Ins>) -> Bool
@@ -105,7 +105,7 @@ fn even_test(ins: List<Ins>) -> Bool
     _, _ => return false
 
 // x % 8 == 0  →  x & 7 == 0: to samo także dla liczb ujemnych.
-fn parity(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
+fn parity(ins: List<Ins>, reads: tidy.work.Uses, writes: tidy.work.Uses) -> List<Ins>
   if not even_test(ins)
     return ins
   match at(ins, len(ins) - 2)
@@ -130,10 +130,10 @@ fn masked(o: IntOp) -> Ins
     _ => return o
 
 // Pętla sprawdza warunek na końcu, a nie skacze po niego na początek: jeden skok mniej na obrót.
-fn rotate(w: Work) -> Work
+fn rotate(w: tidy.Work) -> tidy.Work
   var code = []
   for ins in w.code
-    match last_ins(ins)
+    match tidy.work.last_ins(ins)
       Jump j => code = code + [with_test(code, at(w.place, j.to), ins)]
       _ => code = code + [ins]
   return w with code: code
@@ -143,12 +143,12 @@ fn with_test(done: List<List<Ins>>, k: Int, ins: List<Ins>) -> List<Ins>
   if k >= len(done)
     return ins
   head = at(done, k)
-  if len(head) <= 6 && len(machine.targets(last_ins(head))) == 2
-    return without_last(ins) + head
+  if len(head) <= 6 && len(machine.registers.targets(tidy.work.last_ins(head))) == 2
+    return tidy.work.without_last(ins) + head
   return ins
 
 // Krótkie drogi od wejścia do wyniku, np. `if n < 2: return n`, nie potrzebują ramki ani zachowanych rejestrów.
-fn early(w: Work) -> Work
+fn early(w: tidy.Work) -> tidy.Work
   var code = w.code
   var exits = w.func.early
   var label = at(w.labels, 0)
@@ -184,7 +184,7 @@ fn early_exit(f: Func, code: List<List<Ins>>, place: List<Int>, b: Branch) -> Ma
   match known(f, code, place, b.yes), known(f, code, place, b.no)
     Known v, _ => return Exit(early: Early(cc: b.cc, param: b.left, against: b.right, value: v.value), to: b.no)
     _, Known v =>
-      return Exit(early: Early(cc: opposite(b.cc), param: b.left, against: b.right, value: v.value), to: b.yes)
+      return Exit(early: Early(cc: tidy.work.opposite(b.cc), param: b.left, against: b.right, value: v.value), to: b.yes)
     _, _ => return NoExit
 
 fn int_param(f: Func, r: Int) -> Bool
@@ -227,7 +227,7 @@ fn value_of(values: Map<Int, Operand>, r: Int) -> Operand
     Operand o => return o
 
 // Skok do bloku, który tylko skacze dalej, idzie od razu do celu. Bloki, do których nic nie prowadzi, znikają.
-fn shorten(w: Work) -> Work
+fn shorten(w: tidy.Work) -> tidy.Work
   var ends = empty_map()
   for b in w.labels
     ends = put(ends, b, end_of(w.code, w.place, b))
@@ -240,12 +240,12 @@ fn shorten(w: Work) -> Work
     k = k + 1
     if not has_key(seen, b)
       seen = put(seen, b, true)
-      todo = todo + machine.targets(last_ins(at(code, at(w.place, b))))
+      todo = todo + machine.registers.targets(tidy.work.last_ins(at(code, at(w.place, b))))
   var gone = empty_map()
   for b in w.labels
     if not has_key(seen, b)
       gone = put(gone, b, true)
-  return without((w with code: code), gone)
+  return tidy.work.without((w with code: code), gone)
 
 fn end_of(code: List<List<Ins>>, place: List<Int>, start: Int) -> Int
   var label = start
@@ -261,15 +261,15 @@ fn end_of(code: List<List<Ins>>, place: List<Int>, start: Int) -> Int
   return label
 
 fn shortened(ins: List<Ins>, ends: Map<Int, Int>) -> List<Ins>
-  last = last_ins(ins)
+  last = tidy.work.last_ins(ins)
   short = short_jump(last, ends)
   if short == last
     return ins
-  return without_last(ins) + [short]
+  return tidy.work.without_last(ins) + [short]
 
 fn short_jump(last: Ins, ends: Map<Int, Int>) -> Ins
   match last
-    Jump j => return Jump(to: number_at(ends, j.to))
-    Branch b => return b with yes: number_at(ends, b.yes), no: number_at(ends, b.no)
-    FloatBranch b => return b with yes: number_at(ends, b.yes), no: number_at(ends, b.no)
+    Jump j => return Jump(to: tidy.work.number_at(ends, j.to))
+    Branch b => return b with yes: tidy.work.number_at(ends, b.yes), no: tidy.work.number_at(ends, b.no)
+    FloatBranch b => return b with yes: tidy.work.number_at(ends, b.yes), no: tidy.work.number_at(ends, b.no)
     _ => return last

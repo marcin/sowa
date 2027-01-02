@@ -48,7 +48,7 @@ fn read_counts(w: Work) -> Uses
   var reads = empty_map()
   for ins in w.code
     for i in ins
-      for r in machine.reads(i)
+      for r in machine.registers.reads(i)
         match get(reads, r)
           Int n => reads = put(reads, r, n + 1)
           NoKey => reads = put(reads, r, 1)
@@ -62,7 +62,7 @@ fn write_counts(w: Work) -> Uses
   var writes = empty_map()
   for ins in w.code
     for i in ins
-      match machine.written(i)
+      match machine.registers.written(i)
         Reg d =>
           match get(writes, d.reg)
             Int n => writes = put(writes, d.reg, n + 1)
@@ -82,7 +82,7 @@ fn listed(m: Map<Int, Int>, count: Int, missing: Int) -> List<Int>
 fn ways_in(w: Work) -> List<Int>
   var ways = empty_map()
   for ins in w.code
-    for t in machine.targets(last_ins(ins))
+    for t in machine.registers.targets(last_ins(ins))
       match get(ways, t)
         Int n => ways = put(ways, t, n + 1)
         NoKey => ways = put(ways, t, 1)

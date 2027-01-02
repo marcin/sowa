@@ -10,13 +10,13 @@ type Step
   ins: List<Ins>
   known: List<Fact>
 
-fn reuse(w: Work) -> Work
-  ways = ways_in(w)
+fn reuse(w: tidy.Work) -> tidy.Work
+  ways = tidy.work.ways_in(w)
   mixed = frame_escapes(w)
   var from = empty_map()
   var k = 0
   for ins in w.code
-    for t in machine.targets(last_ins(ins))
+    for t in machine.registers.targets(tidy.work.last_ins(ins))
       from = put(from, t, k)
     k = k + 1
   var code = []
@@ -26,7 +26,7 @@ fn reuse(w: Work) -> Work
     b = at(w.labels, len(code))
     var known = []
     if len(code) > 0 && at(ways, b) == 1
-      before = number_at(from, b)
+      before = tidy.work.number_at(from, b)
       if before < len(ends)
         known = at(ends, before)
     var out = []
@@ -40,7 +40,7 @@ fn reuse(w: Work) -> Work
 
 // Czy adres miejsca w ramce trafia gdzieś poza argumenty pomocników. Wtedy zapis do ramki może zmienić to,
 // co czytamy przez rejestr.
-fn frame_escapes(w: Work) -> Bool
+fn frame_escapes(w: tidy.Work) -> Bool
   var frame = empty_map()
   for ins in w.code
     for i in ins
@@ -54,7 +54,7 @@ fn frame_escapes(w: Work) -> Bool
   for ins in w.code
     for i in ins
       if not i is CallFn
-        for r in machine.reads(i)
+        for r in machine.registers.reads(i)
           if has_key(frame, r)
             return true
   return false
@@ -66,7 +66,7 @@ fn step(known: List<Fact>, original: Ins, mixed: Bool) -> Step
       had = loaded(known, i)
       if had >= 0
         return copied(known, i.d, had)
-      if i.at is RegAt && machine.reads(i) == [i.d]
+      if i.at is RegAt && machine.registers.reads(i) == [i.d]
         return Step(ins: [i], known: forget(known, i.d))
       return Step(ins: [i], known: remember(forget(known, i.d), LoadFact(size: i.size, at: i.at, reg: i.d)))
     IntOp i =>
@@ -103,7 +103,7 @@ fn step(known: List<Fact>, original: Ins, mixed: Bool) -> Step
     Release => return Step(ins: [ins], known: counted(known))
     ReleaseMemory => return Step(ins: [ins], known: counted(known))
     _ =>
-      match machine.written(ins)
+      match machine.registers.written(ins)
         Reg d => return Step(ins: [ins], known: forget(known, d.reg))
         NoReg => return Step(ins: [ins], known: known)
 
@@ -173,10 +173,10 @@ fn forget(known: List<Fact>, r: Int) -> List<Fact>
 fn about(f: Fact, r: Int) -> Bool
   match f
     LoadFact x => return x.reg == r || based_on(x.at, r)
-    OpFact x => return x.left == r || x.reg == r || is_reg(x.right, r)
+    OpFact x => return x.left == r || x.reg == r || tidy.work.is_reg(x.right, r)
     SameFact x => return x.copy == r || x.of == r
     RangeFact x => return x.reg == r
-    IndexFact x => return x.index == r || is_reg(x.length, r)
+    IndexFact x => return x.index == r || tidy.work.is_reg(x.length, r)
 
 fn based_on(m: Memory, r: Int) -> Bool
   match m
@@ -276,7 +276,7 @@ fn origin_why(known: List<Fact>, w: Why) -> Why
     WhyAt x => return WhyAt(index: origin(known, x.index), length: origin(known, x.length))
     _ => return w
 
-fn unused(w: Work, reads: Uses) -> Work
+fn unused(w: tidy.Work, reads: tidy.work.Uses) -> tidy.Work
   var left_reads = reads
   var code = []
   for ins in w.code.reverse()
@@ -284,7 +284,7 @@ fn unused(w: Work, reads: Uses) -> Work
     for i in ins.reverse()
       d = removable(i)
       if d >= 0 && (get(left_reads, d) as Int or 0) == 0
-        for r in machine.reads(i)
+        for r in machine.registers.reads(i)
           left_reads = put(left_reads, r, (get(left_reads, r) as Int or 0) - 1)
       else
         left = left + [i]

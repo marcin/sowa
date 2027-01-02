@@ -1,18 +1,18 @@
 desc Instrukcje: przypisania, `if`, pętle i `match`.
 
-fn stmts(c: Ctx, s: Low, steps: List<Stmt>) -> Low
+fn stmts(c: lower.state.Ctx, s: lower.state.Low, steps: List<Stmt>) -> lower.state.Low
   desc Kod instrukcji po kolei.
 
-fn text_var(s: Low, name: String) -> Int
+fn text_var(s: lower.state.Low, name: String) -> Int
   desc Numer zmiennej z tekstem, który należy do niej, albo −1.
 
 fn root(e: Expr) -> String
   desc Zmienna, przez którą wyrażenie dochodzi do wartości: x, x.pole, at(x, i). Pusty tekst: żadna.
 
-fn element(c: Ctx, s: Low, name: String, key: Int, k: Kind, m: Memory, only: Int, set: Bool, taken: Bool) -> Low
+fn element(c: lower.state.Ctx, s: lower.state.Low, name: String, key: Int, k: lower.state.Kind, m: Memory, only: Int, set: Bool, taken: Bool) -> lower.state.Low
   desc
     Zmienna z elementem listy z miejsca m. Element, którego kod nie zabiera (taken) ani nie zmienia (set),
     jest tylko czytany.
 
-fn name_type(name: String) -> PlacedType
+fn name_type(name: String) -> lower.state.PlacedType
   desc Typ o samej nazwie, np. z wzorca.

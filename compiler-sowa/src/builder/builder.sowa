@@ -11,7 +11,7 @@ fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: Stri
 fn helper_names() -> List<String>
   desc Pomocnicy runtime w kolejności tablicy TABLE z compiler/src/native/help.rs.
 
-fn helpers() -> machine.Helpers
+fn helpers() -> machine.code.Helpers
   desc Numery tych pomocników, których woła sam kod maszynowy.
   example at(helper_names(), helpers().free) == "free"
   example at(helper_names(), helpers().err_at) == "err_at"

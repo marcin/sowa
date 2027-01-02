@@ -3,7 +3,7 @@ desc
   czekałyby z nią wszystkie inne żądania serwera. Liczy się też czekanie w funkcji, którą transakcja woła,
   i w lambdzie ze zmiennej. Odpowiada compiler/src/waits.rs.
 
-fn check_waits(s: State) -> State
+fn check_waits(s: checking.State) -> checking.State
 
 fn waiting(cap: String) -> List<String>
   desc Metody uprawnienia, które czekają.

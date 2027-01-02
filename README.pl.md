@@ -187,7 +187,7 @@ Na dużych plikach Sowa sama dzieli pracę między wszystkie rdzenie. Blood domy
 
 ## W przeglądarce
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount(12)`, z warunkami z typów. Gdy potrzebuje tylko funkcji, `sowa build --target js` zapisuje je jako mały moduł JavaScriptu. [Jak to uruchomić](docs/browser.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount.percent(12)`, z warunkami z typów. Gdy potrzebuje tylko funkcji, `sowa build --target js` zapisuje je jako mały moduł JavaScriptu. [Jak to uruchomić](docs/browser.md)
 
 ## Biblioteki
 

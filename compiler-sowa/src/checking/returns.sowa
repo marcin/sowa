@@ -11,16 +11,16 @@ fn returns_value(steps: List<Stmt>) -> Bool
   desc Czy gdzieś w bloku jest `return` z wartością.
   example not returns_value([ReturnStmt(value: NoExpr, line: 1)])
 
-fn lost_results(s: State, steps: List<Stmt>) -> List<Int>
+fn lost_results(s: checking.State, steps: List<Stmt>) -> List<Int>
   desc Linie na końcu bloku, który ma coś zwrócić: dają wynik, ale bez `return`.
 
-fn must_return(s: State, steps: List<Stmt>, what: Text) -> State
+fn must_return(s: checking.State, steps: List<Stmt>, what: Text) -> checking.State
   desc Zgłasza każdą drogę bez `return` w bloku, który ma coś zwrócić. what mówi, kto zwraca, np. „twice zwraca Int”.
 
-fn must_end(s: State, steps: List<Stmt>) -> State
+fn must_end(s: checking.State, steps: List<Stmt>) -> checking.State
   desc To samo dla bloku po `or`.
 
-fn empty_return(s: State, line: Int) -> State
+fn empty_return(s: checking.State, line: Int) -> checking.State
   desc `return` bez wartości w funkcji z wynikiem albo w lambdzie, która ma coś zwrócić.
 
 fn always_gives(name: String) -> Bool

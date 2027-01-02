@@ -1,6 +1,6 @@
 fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
-  match names.find_type(env, name)
-    names.TypeEntry t =>
+  match names.env.find_type(env, name)
+    names.env.TypeEntry t =>
       match t.decl.body
         Rhs r => return r.alts
         RecordBody => return []
@@ -8,19 +8,19 @@ fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
 
 // Pola rekordu z programu.
 fn fields_of(env: names.Env, name: String) -> MaybeFields
-  match names.find_type(env, name)
-    names.TypeEntry t =>
+  match names.env.find_type(env, name)
+    names.env.TypeEntry t =>
       match t.decl.body
         RecordBody r => return Fields(list: r.fields)
         Rhs => return NoFields
     NoKey =>
-      match names.builtin_record(name)
-        List known => return Fields(list: known.map(f => Field(name: f.name, shape: names.named(f.shape), line: 0)))
+      match names.builtin.builtin_record(name)
+        List known => return Fields(list: known.map(f => Field(name: f.name, shape: names.text.named(f.shape), line: 0)))
         NoKey => return NoFields
 
 fn is_record(env: names.Env, name: String) -> Bool
-  match names.find_type(env, name)
-    names.TypeEntry t => return t.decl.body is RecordBody
+  match names.env.find_type(env, name)
+    names.env.TypeEntry t => return t.decl.body is RecordBody
     NoKey => return false
 
 fn flat(env: names.Env, shape: TypeExpr) -> List<TypeExpr>
@@ -34,8 +34,8 @@ fn add_flat(env: names.Env, shape: TypeExpr, found: List<TypeExpr>, depth: Int) 
         terms = terms_of(env, t.name)
         if len(terms) > 0
           return add_all_flat(env, terms, found, depth + 1)
-      match names.builtin_union(t.name)
-        List variants => return found + variants.map(v => names.named(v))
+      match names.builtin.builtin_union(t.name)
+        List variants => return found + variants.map(v => names.text.named(v))
         NoKey => return found + [shape]
 
 fn add_all_flat(env: names.Env, shapes: List<TypeExpr>, found: List<TypeExpr>, depth: Int) -> List<TypeExpr>
@@ -60,8 +60,8 @@ fn base(env: names.Env, shape: TypeExpr) -> String
 
 fn base_in(env: names.Env, shape: TypeExpr, depth: Int) -> String
   name = name_of(shape)
-  if names.is_prim(name) || name == "List" || name == "Map" || is_record(env, name)
-    || names.builtin_record(name) is not NoKey || name == "lambda"
+  if names.builtin.is_prim(name) || name == "List" || name == "Map" || is_record(env, name)
+    || names.builtin.builtin_record(name) is not NoKey || name == "lambda"
     return name
   terms = terms_of(env, name)
   if len(terms) == 1 && depth < 20
@@ -70,7 +70,7 @@ fn base_in(env: names.Env, shape: TypeExpr, depth: Int) -> String
 
 fn cap_of(shape: TypeExpr) -> String
   name = name_of(shape)
-  if names.is_cap(name)
+  if names.builtin.is_cap(name)
     return name
   return ""
 
@@ -114,7 +114,7 @@ fn field_type(env: names.Env, shape: TypeExpr, name: String) -> MaybeType
   match fields_of(env, base(env, shape))
     Fields f => return find_field(f.list, name)
     NoFields => _ = shape
-  found = names.find_variant(env, name_of(shape)) as names.VariantEntry or return NoType
+  found = names.env.find_variant(env, name_of(shape)) as names.env.VariantEntry or return NoType
   match found.fields
     Fields f => return find_field(f.list, name)
     NoFields => return NoType
@@ -239,14 +239,14 @@ fn inner_clash(env: names.Env, want: TypeExpr, want_name: String, have: TypeExpr
 fn shown(env: names.Env, shape: TypeExpr) -> String
   kind = base(env, shape)
   if kind == "" || kind == "List" || kind == "Map"
-    return names.type_text(shape)
+    return names.text.type_text(shape)
   return kind
 
 fn bad_key(env: names.Env, key: TypeExpr) -> String
   for x in flat(env, key)
     name = name_of(x)
-    known = names.is_type(env, name) || names.variant_fields(env, name) is not NoKey
-    if known && not contains(names.key_types(), name)
+    known = names.env.is_type(env, name) || names.env.variant_fields(env, name) is not NoKey
+    if known && not contains(names.builtin.key_types(), name)
       return name
   return ""
 
@@ -260,9 +260,9 @@ fn number_of(a: String, b: String) -> MaybeType
   if not is_num(a) || not is_num(b)
     return NoType
   if a == b || b == "Int"
-    return names.named(a)
+    return names.text.named(a)
   if a == "Int"
-    return names.named(b)
+    return names.text.named(b)
   return NoType
 
 fn mixed(a: String, b: String) -> Text
@@ -271,12 +271,12 @@ fn mixed(a: String, b: String) -> Text
       en: "; to_money(x, places) makes an amount from a Float, to_float(x) makes a Float from an amount, and a constant amount is written `0.5 as Money`",
       pl: "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`",
     )
-  return names.no_text()
+  return names.text.no_text()
 
 fn list_of(item: MaybeType) -> TypeExpr
   match item
     TypeExpr x => return NamedType(name: "List", args: [x], cond: NoExpr, fields: NoFields, line: 0)
-    NoType => return names.named("List")
+    NoType => return names.text.named("List")
 
 fn map_of(key: TypeExpr, value: TypeExpr) -> TypeExpr
   return NamedType(name: "Map", args: [key, value], cond: NoExpr, fields: NoFields, line: 0)
@@ -292,7 +292,7 @@ fn dir_hint(env: names.Env, name: String) -> Text
       en: "; mail is sent by a library: sowa add https://github.com/sowalang/mailer",
       pl: "; pocztę wysyła biblioteka: sowa add https://github.com/sowalang/mailer",
     )
-  return names.hint(name, keys(env.types) + keys(env.variants))
+  return names.env.hint(name, keys(env.types) + keys(env.variants))
 
 fn without_last(shapes: List<TypeExpr>) -> List<TypeExpr>
   var out = []

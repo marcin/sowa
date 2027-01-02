@@ -20,13 +20,13 @@ fn uses(env: names.Env) -> List<Diag>
     s = decl_uses(in_place(s, t.file.path, false), t.decl.body)
   for f in env.fn_list
     match f.imp
-      names.FnSource i =>
+      names.env.FnSource i =>
         match i.decl.body
           Body b =>
             s = params_uses(in_place(s, i.file.path, false), i.decl.params, false)
             s = steps_uses(result_uses(s, i.decl.result), b.steps)
           NoBody => _ = i
-      names.NoFn => _ = f
+      names.env.NoFn => _ = f
   return s.found
 
 fn test_uses(project: load.Project, env: names.Env, given: List<String>) -> List<Diag>
@@ -44,15 +44,15 @@ fn test_uses(project: load.Project, env: names.Env, given: List<String>) -> List
   for d in project.docs
     for b in d.blocks
       match b.steps
-        load.DocBody x =>
+        load.project.DocBody x =>
           s = steps_uses(all_visible(in_place(s, project.docs_dir + "/" + d.rel, true), given), x.steps)
-        load.DocError e => bad = bad + [e.diag]
+        load.project.DocError e => bad = bad + [e.diag]
   return s.found + bad
 
-fn source_uses(s: Uses, source: names.MaybeFn, given: List<String>) -> Uses
+fn source_uses(s: Uses, source: names.env.MaybeFn, given: List<String>) -> Uses
   match source
-    names.FnSource f => return fn_test_uses(s, f.file.path, f.decl, given)
-    names.NoFn => return s
+    names.env.FnSource f => return fn_test_uses(s, f.file.path, f.decl, given)
+    names.env.NoFn => return s
 
 fn fn_test_uses(s: Uses, path: String, d: FnDecl, given: List<String>) -> Uses
   var out = s
@@ -90,7 +90,7 @@ fn back_to(s: Uses, outer: List<String>) -> Uses
   return out with own: outer
 
 fn told(s: Uses, line: Int, message: Text) -> Uses
-  return s with found: s.found + [diag(s.path, line, message)]
+  return s with found: s.found + [checking.state.diag(s.path, line, message)]
 
 fn told_in_cond(s: Uses, line: Int, message: Text) -> Uses
   if s.in_cond
@@ -112,7 +112,7 @@ fn term_uses(s: Uses, term: TypeExpr) -> Uses
   match term
     UnionType => return s
     NamedType t =>
-      if names.is_type(s.env, t.name)
+      if names.env.is_type(s.env, t.name)
         return type_uses(s, term)
       match t.fields
         Fields f => return fields_uses(s, f.list)
@@ -134,7 +134,7 @@ fn params_uses(s: Uses, params: List<Param>, random: Bool) -> Uses
 
 fn has_cap_name(shape: TypeExpr) -> Bool
   match shape
-    NamedType t => return names.is_cap(t.name)
+    NamedType t => return names.builtin.is_cap(t.name)
     UnionType => return false
 
 fn result_uses(s: Uses, shape: MaybeType) -> Uses
@@ -153,8 +153,8 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
     UnionType u => return types_uses(s, u.alts)
     NamedType t =>
       var out = s
-      if not names.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
-        hint = dir_hint(s.env, t.name)
+      if not names.env.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
+        hint = checking.shapes.dir_hint(s.env, t.name)
         out = told(out, t.line, Text(en: "unknown type " + t.name + hint.en, pl: "nieznany typ " + t.name + hint.pl))
       out = types_uses(out, t.args)
       match t.cond
@@ -165,7 +165,7 @@ fn cond_uses(s: Uses, cond: Expr, line: Int) -> Uses
   outer = s.own
   was = s.in_cond
   var inner = s with own: [], in_cond: true
-  if is_visible(s, "value") && has_key(moves.expr_names(cond), "value")
+  if is_visible(s, "value") && has_key(moves.moves.expr_names(cond), "value")
     inner = told(inner, line, Text(
       en: "in a type condition `value` is the value being checked; give the other `value` a different name",
       pl: "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej",
@@ -233,7 +233,7 @@ fn pattern_uses(s: Uses, pattern: Pattern) -> Uses
       return out
     NamePattern p =>
       var out = s
-      if not has_key(s.env.variants, p.name) && not names.is_type(s.env, p.name)
+      if not has_key(s.env.variants, p.name) && not names.env.is_type(s.env, p.name)
         out = told(out, 0, Text(
           en: "unknown variant or type " + p.name + " in the pattern",
           pl: "nieznany wariant albo typ " + p.name + " we wzorcu",
@@ -306,15 +306,15 @@ fn expr_uses(s: Uses, e: Expr) -> Uses
 fn alt_uses(s: Uses, alt: MaybeAlt, line: Int) -> Uses
   match alt
     NoAlt => return s
-    ValueAlt v => return expr_uses(told_in_cond(s, line, names.both("`or`")), v.value)
-    ReturnAlt r => return maybe_uses(told_in_cond(s, line, names.both("`or`")), r.value)
-    BlockAlt b => return block_uses(told_in_cond(s, line, names.both("`or`")), b.steps)
+    ValueAlt v => return expr_uses(told_in_cond(s, line, names.text.both("`or`")), v.value)
+    ReturnAlt r => return maybe_uses(told_in_cond(s, line, names.text.both("`or`")), r.value)
+    BlockAlt b => return block_uses(told_in_cond(s, line, names.text.both("`or`")), b.steps)
 
 // Warunki w typie błędu nie mogą odwoływać się do parametrów wołanej funkcji, więc sprawdza się je tutaj.
 fn try_uses(s: Uses, value: Expr, line: Int) -> Uses
   if s.in_cond
-    return told_in_cond(s, line, names.both("`try`"))
-  rest = names.try_rest(s.env, value)
+    return told_in_cond(s, line, names.text.both("`try`"))
+  rest = names.env.try_rest(s.env, value)
   if len(rest) > 0
     return expr_uses(types_uses(s, rest), value)
   match value.kind
@@ -334,8 +334,8 @@ fn try_uses(s: Uses, value: Expr, line: Int) -> Uses
     ))
 
 fn call_uses(s: Uses, name: String, args: List<Arg>, line: Int) -> Uses
-  match names.find_fn(s.env, name)
-    names.FnEntry f =>
+  match names.env.find_fn(s.env, name)
+    names.env.FnEntry f =>
       if s.in_cond
         return told(s, line, Text(
           en: "a type condition cannot call the function " + name + ": conditions are pure and simple",
@@ -343,17 +343,17 @@ fn call_uses(s: Uses, name: String, args: List<Arg>, line: Int) -> Uses
         ))
       return fn_call_uses(s, name, f.decl.params, args, line)
     NoKey => _ = name
-  if names.record_fields(s.env, name) is not NoKey || names.variant_fields(s.env, name) is not NoKey
+  if names.env.record_fields(s.env, name) is not NoKey || names.env.variant_fields(s.env, name) is not NoKey
     return args_uses(s, args)
   if name == "run_main"
     return run_main_uses(s, args, line)
-  if starts_with(name, load.rust_call())
+  if starts_with(name, load.rustlib.rust_call())
     return args_uses(s, args)
-  match names.builtin_fn(name)
-    names.BuiltinFn b =>
+  match names.builtin.builtin_fn(name)
+    names.builtin.BuiltinFn b =>
       out = args_uses(s, args)
       if b.lambda
-        return told_in_cond(out, line, names.both(name))
+        return told_in_cond(out, line, names.text.both(name))
       return out
     NoKey => return told(s, line, Text(
       en: "unknown function " + name + fn_hint(s.env, name).en,
@@ -396,7 +396,7 @@ fn param_place(params: List<Param>, name: String) -> Int
   return -1
 
 fn run_main_uses(s: Uses, args: List<Arg>, line: Int) -> Uses
-  known = names.run_main_args().map(x => x.name)
+  known = names.builtin.run_main_args().map(x => x.name)
   var out = s
   var given = []
   var good = true
@@ -446,12 +446,12 @@ fn name_hint(s: Uses, name: String) -> Text
       pl: "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
     )
     _ =>
-      if len(keys(s.env.fns).filter(k => names.prefix_of(k) == "rust." + name)) > 0
+      if len(keys(s.env.fns).filter(k => names.env.prefix_of(k) == "rust." + name)) > 0
         return Text(
           en: "; this is a Rust library, so write rust." + name,
           pl: "; to biblioteka w Ruście, więc napisz rust." + name,
         )
-      return names.hint(name, keys(s.env.variants))
+      return names.env.hint(name, keys(s.env.variants))
 
 fn fn_hint(env: names.Env, name: String) -> Text
   match name
@@ -469,7 +469,7 @@ fn fn_hint(env: names.Env, name: String) -> Text
     "Map" => return map_hint()
     "dict" => return map_hint()
     "HashMap" => return map_hint()
-    _ => return names.hint(name, keys(env.fns) + keys(env.types) + keys(env.variants))
+    _ => return names.env.hint(name, keys(env.fns) + keys(env.types) + keys(env.variants))
 
 fn write_hint() -> Text
   return Text(
