@@ -363,13 +363,9 @@ fn room(s: &Shared, wide: i32, high: i32) -> [usize; 4] {
     let [left, top, right, bottom] = s.cut;
     [left, top, (wide - left - right).max(1), (high - top - bottom).max(1)].map(|x| x.max(0) as usize)
 }
-// Powiększenie jest całkowite, więc wszystkie piksele są równe.
+// Obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe, tak jak na iPhonie.
 fn place([left, top, w, h]: [usize; 4], (wide, high): (usize, usize)) -> [usize; 4] {
-    let (w2, h2) = match (w / wide).min(h / high) {
-        0 if w * high < h * wide => (w, (w * high / wide).max(1)),
-        0 => ((h * wide / high).max(1), h),
-        times => (wide * times, high * times),
-    };
+    let (w2, h2) = if w * high < h * wide { (w, (w * high / wide).max(1)) } else { ((h * wide / high).max(1), h) };
     [left + (w - w2) / 2, top + (h - h2) / 2, w2, h2]
 }
 fn now() -> f64 {
@@ -418,8 +414,11 @@ unsafe fn draw(s: &Shared, pixels: &[u32], (wide, high): (usize, usize)) -> Opti
                 *to = color(*c);
             }
         } else if w > wide {
-            for (to, c) in out.chunks_exact_mut(w / wide).zip(line) {
-                to.fill(color(*c));
+            let mut from = 0;
+            for (x, c) in line.iter().enumerate() {
+                let to = (x + 1) * w / wide;
+                out[from..to].fill(color(*c));
+                from = to;
             }
         } else {
             for (x, to) in out.iter_mut().enumerate() {

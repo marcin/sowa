@@ -88,13 +88,21 @@ fn aplikacja_na_iphone() {
     let out = sowa(&dir, &["build", "--target", "ios"], b"");
     assert_eq!((out.code, out.stderr.contains("--target ios: aplikacja potrzebuje zasobu Window")), (Some(1), true), "{}", out.stderr);
     fs::remove_dir_all(dir).unwrap();
-    let toml = format!("{}\n[resources]\nown = {{ type = \"Files\", dir = \"dane\" }}\n", TOML);
-    let main = "fn main(window: Window, own: Files)\n";
-    let code = format!("{}  window.show([len(own.list(\"\") as List<String> or [])], 1)\n", main);
-    let dir = files("okno-ios-pliki", &[("sowa.toml", &toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
-    let out = sowa(&dir, &["build", "--target", "ios"], b"");
-    assert_eq!((out.code, out.stderr.contains("jeszcze nie działają na iPhonie")), (Some(1), true), "{}", out.stderr);
-    fs::remove_dir_all(dir).unwrap();
+    // Files zapisuje w danych aplikacji, więc dir nie może z nich wychodzić. Innych zasobów jeszcze nie ma.
+    for (ty, settings, text, error) in [
+        ("Files", "dir = \"dane\"", "\"b\"", ""),
+        ("Files", "dir = \"../dane\"", "\"b\"", "dir zasobu own musi leżeć w aplikacji, np. dir = \"dane\""),
+        ("Files", "dir = \"/dane\"", "\"b\"", "dir zasobu own musi leżeć w aplikacji"),
+        ("ExecutableFiles", "dir = \"dane\"", "to_bytes(\"b\")", "ExecutableFiles jeszcze nie działa na iPhonie"),
+    ] {
+        let toml = format!("{}\n[resources]\nown = {{ type = \"{}\", {} }}\n", TOML, ty, settings);
+        let main = format!("fn main(window: Window, own: {})\n", ty);
+        let code = format!("{}  if own.write(\"a\", {}) is FileSaved\n    window.show([0], 1)\n", main, text);
+        let dir = files("okno-ios-pliki", &[("sowa.toml", &toml), ("src/main.sowa", &main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
+        let out = sowa(&dir, &["build", "--target", "ios"], b"");
+        assert_eq!((out.code, out.stderr.contains(error)), (Some(!error.is_empty() as i32), true), "{}", out.stderr);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 // Sama budowa: uruchamia ją dopiero emulator albo telefon.
