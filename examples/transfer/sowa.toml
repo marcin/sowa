@@ -3,4 +3,4 @@
 name = "transfer"
 
 [libraries]
-iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", commit = "3059ac2d773f6cbc7be062b1733f301bcc829d22", hash = "sha384-d9b5350419fd6349ba5bd4cb66304254d36ca5e956ca6c744cdabece34fe65acaf6f9b58c4721e3174b91fdb7364febc" }
+iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", hash = "sha384-d9b5350419fd6349ba5bd4cb66304254d36ca5e956ca6c744cdabece34fe65acaf6f9b58c4721e3174b91fdb7364febc" }
