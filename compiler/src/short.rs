@@ -78,22 +78,29 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         let full = all.get(name).unwrap_or(name);
         names.insert(name.clone(), (public.get(to).unwrap_or(to).clone(), !env.is_type(full)));
     }
-    let change = &mut |n: Node| match n {
-        Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) | Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) => {
-            if let Some((to, _)) = names.get(name) {
-                *name = to.clone();
+    // `place` to plik z katalogu, w którym stoi kod, np. `billing.invoice`.
+    let change = |place: Option<String>| {
+        let names = &names;
+        move |n: Node| match n {
+            Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) | Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) => {
+                if let Some((to, _)) = names.get(name) {
+                    *name = to.clone();
+                }
             }
-        }
-        // Typ nie jest wartością, więc to może być zmienna o tej samej nazwie.
-        Node::Expr(Expr { kind: ExprKind::Ident(name), .. }) => {
-            if let Some((to, true)) = names.get(name) {
-                *name = to.clone();
+            // Typ nie jest wartością, więc to może być zmienna o tej samej nazwie. Krótka nazwa z pliku w katalogu
+            // stoi bez przedrostka: dirs.rs dały go typom, wzorcom i wywołaniom, a wartości tylko wtedy, gdy plik
+            // sam definiuje ten wariant.
+            Node::Expr(Expr { kind: ExprKind::Ident(name), .. }) => {
+                let here = || place.as_deref().and_then(|place| names.get(&crate::dirs::joined(place, name)));
+                if let Some((to, true)) = names.get(name).or_else(here) {
+                    *name = to.clone();
+                }
             }
+            _ => {}
         }
-        _ => {}
     };
     for f in p.files.iter_mut().chain(&mut p.tests) {
-        each_node_file(f, change);
+        each_node_file(f, &mut change(crate::dirs::of(f)));
         for it in &mut f.items {
             if let Item::Type(t) = it {
                 t.name = public.get(&t.name).unwrap_or(&t.name).clone();
@@ -101,6 +108,7 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         }
     }
     for md in &mut p.docs {
+        let change = &mut change(None);
         md.stmts.iter_mut().flatten().for_each(|b| each_node(b, change));
         for (name, _) in &mut md.refs {
             if let Some((to, _)) = names.get(name) {

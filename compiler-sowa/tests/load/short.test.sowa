@@ -148,6 +148,18 @@ test Zmienna może nazywać się jak typ, a jak wariant nie
   files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  Person = \"a\"\n  terminal.write(Person)\n") is FileSaved
   run_main(args: ["check", "app", "--lang", "pl"]).errors == "uwaga: impl/main.impl.sowa:2: Person nie jest używane\nbłąd: impl/main.impl.sowa:2: Person to nazwa wariantu; zmień nazwę zmiennej\napp: 1 błąd\n"
 
+test Krótka nazwa wariantu z pliku w katalogu działa w jego przykładach, kodzie i testach, a w innym pliku nie
+  write_app("", "billing.invoice.first()", files) is FileSaved
+  files.write("app/src/billing/invoice.sowa", "type Company = crm.client.Company\n\nfn first() -> crm.client.Kind\n  example first() == Company\n") is FileSaved
+  files.write("app/impl/billing/invoice.impl.sowa", "fn first() -> crm.client.Kind\n  return Company\n") is FileSaved
+  files.write("app/tests/billing/invoice.test.sowa", "test Pierwsza jest firma\n  [first(), Company] == [Company, Company]\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+  write_app("", "Company", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: impl/main.impl.sowa:2: nieznana nazwa Company; jest crm.client.Company\napp: 1 błąd\n"
+  write_app("", "1", files) is FileSaved
+  files.write("app/impl/billing/invoice.impl.sowa", "fn first() -> crm.client.Kind\n  Company = 3\n  return crm.client.Company\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "uwaga: impl/billing/invoice.impl.sowa:2: Company nie jest używane\nbłąd: impl/billing/invoice.impl.sowa:2: Company to nazwa wariantu; zmień nazwę zmiennej\napp: 1 błąd\n"
+
 test Krótka nazwa krótkiej nazwy i dwie nazwy jednego typu
   write_app("type Who = people.all.Who\ntype Client = crm.Client\n", "[Who(name: \"a\"), Client(name: \"b\")]", files) is FileSaved
   files.write("app/src/people/all.sowa", "type Who = people.more.Who\n") is FileSaved
