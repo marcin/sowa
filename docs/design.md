@@ -616,7 +616,7 @@ fn beep() -> List<Int>
 - **`play` nie czeka na koniec dźwięku.** Następny `play` gra po poprzednim, a nie razem z nim.
 - **Koniec programu ucisza dźwięk.**
 - **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
-- **Działa na macOS i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
+- **Działa na macOS, na Linuksie (ALSA, także przez PipeWire i PulseAudio) i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
 
 Dźwięk liczony próbka po próbce jest w [tasman](https://github.com/sowalang/tasman1).
 

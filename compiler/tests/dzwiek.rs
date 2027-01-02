@@ -46,13 +46,11 @@ fn play_nie_czeka_na_koniec_dzwieku() {
         let out = sowa(&dir, args, b"");
         assert_eq!(out.code, Some(0), "{:?}: {}{}", args, out.text(), out.stderr);
     }
-    if cfg!(target_os = "macos") {
-        let start = std::time::Instant::now();
-        for out in runs(&dir, "") {
-            assert_eq!((out.code, out.text()), (Some(0), "koniec".into()), "{}", out.stderr);
-        }
-        assert!(start.elapsed().as_secs() < 20, "program czekał na koniec dźwięku");
+    let start = std::time::Instant::now();
+    for out in runs(&dir, "") {
+        assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), "koniec".into(), ""));
     }
+    assert!(start.elapsed().as_secs() < 20, "program czekał na koniec dźwięku");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -69,7 +67,7 @@ fn zla_probka_to_blad_programu() {
     }
     let dir = project_with("dzwiek-probka", TOML, &body, "");
     for (i, (samples, want)) in cases.iter().enumerate() {
-        let want = if cfg!(target_os = "macos") { format!("speaker.play: {}", want) } else { "Speaker działa na razie tylko na macOS i w przeglądarce".into() };
+        let want = format!("speaker.play: {}", want);
         for out in runs(&dir, &i.to_string()) {
             assert_eq!(bare(&out.stderr), format!("błąd programu: {}\n", want), "play({})", samples);
             assert_eq!(out.code, Some(1), "play({})", samples);
