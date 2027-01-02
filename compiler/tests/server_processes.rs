@@ -462,6 +462,7 @@ fn closed_output() {
 fn wrong_settings() {
     let number = "processes musi być liczbą całkowitą od 1 do 256";
     let log = "log musi być true albo false";
+    let body = "max_body_mb musi być liczbą całkowitą od 1 do 1024";
     let db = "processes nie działa razem z db (Db): między get a save mógłby wejść inny proces";
     let disk = "processes nie działa razem z disk (Files): między read a write mógłby wejść inny proces";
     let tools = "processes nie działa razem z tools (ExecutableFiles): między read a write mógłby wejść inny proces";
@@ -473,6 +474,10 @@ fn wrong_settings() {
         ("processes = true", "", Some(number)),
         ("log = \"no\"", "", Some(log)),
         ("log = 0", "", Some(log)),
+        ("max_body_mb = 0", "", Some(body)),
+        ("max_body_mb = 1025", "", Some(body)),
+        ("max_body_mb = \"2\"", "", Some(body)),
+        ("max_body_mb = 1024", "", None),
         ("processes = 2", "db = { type = \"Db\" }", Some(db)),
         ("processes = 2", "disk = { type = \"Files\", dir = \"data\" }", Some(disk)),
         ("processes = 2", "tools = { type = \"ExecutableFiles\", dir = \"data\" }", Some(tools)),

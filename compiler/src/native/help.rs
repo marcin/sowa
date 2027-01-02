@@ -1183,7 +1183,7 @@ pub unsafe fn start(data: *const u8, code: usize, ones: usize, own: bool) {
     }
     if count >> 30 & 1 != 0 {
         let processes = r.n();
-        server_setup(if own { processes } else { 0 }, r.n() != 0);
+        server_setup(if own { processes } else { 0 }, r.n() != 0, r.n());
     }
     let params: Vec<&'static str> = (0..count & !(3 << 30)).map(|_| r.s()).collect();
     let specs: Vec<(&'static str, Spec)> = (0..r.n()).map(|_| spec(&mut r)).collect();

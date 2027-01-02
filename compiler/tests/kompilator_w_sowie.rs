@@ -333,6 +333,7 @@ mod bootstrap {
         // processes i log = false też idą do nagłówka, za limitami.
         ("procesy", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 4, log = false }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
         ("jeden-proces", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 1, log = true }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
+        ("limit-tresci", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", max_body_mb = 20 }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
         (
             "bez-logu-z-limitem",
             &[
@@ -607,7 +608,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
         (
             "procesy-tekst",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = \"auto\", log = \"no\", proceses = 2 }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = \"auto\", log = \"no\", max_body_mb = 0, proceses = 2 }\n"),
                 ("src/main.sowa", "fn main(web: Server)\n"),
                 ("impl/main.impl.sowa", "fn main(web: Server)\n  return\n"),
             ],

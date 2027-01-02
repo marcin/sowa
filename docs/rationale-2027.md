@@ -1458,6 +1458,24 @@ Klient, który nie zna z góry długości treści, wysyła ją w kawałkach (`Tr
 - **Serwer sam odpowiada 415, gdy program czyta `req.body as Invoice`, a treść nie jest podpisana jako JSON:** ten sam zapis czyta też formularz, a wiele prostych klientów nie podaje rodzaju treści. Dziś działające programy zaczęłyby odmawiać.
 - **Nagłówki po treści w `Request`:** prawie nikt ich nie wysyła, a program nie wiedziałby, czy nagłówek przyszedł przed treścią, czy po niej.
 
+## Większa treść żądania: `max_body_mb` (2027-01-02)
+
+**Stan: propozycja, zrobiona w obu kompilatorach.** Reguły: [Server](design.md#serwer).
+
+Serwer przyjmował najwyżej 1 MB treści i nie dało się tego zmienić. Zdjęcie z telefonu ma zwykle kilka MB, więc program, który przyjmuje zdjęcia, odpowiadał kodem 413. Teraz limit podnosi `max_body_mb` przy serwerze, od 1 do 1024.
+
+- **Domyślnie dalej 1 MB.** Treść czeka w pamięci, więc większy limit pozwala obcej osobie zająć jej więcej. Decyduje o tym człowiek: pole stoi w `sowa.toml`, a `sowa review` pokazuje `treść żądania do 20 MB`.
+- **Treść dalej jest w całości w pamięci.** To wystarcza na zdjęcia i dokumenty. Pliki po kilka GB wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+- **Limit jest jeden dla całego serwera**, bo serwer czyta treść, zanim program zobaczy adres.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| wyższy limit domyślny | każdy program potrzebowałby więcej pamięci na obce żądania, także ten, który przyjmuje tylko krótkie formularze |
+| pole w `[program]` obok `max_memory_mb` | tamte limity może obniżyć gospodarz przez zmienne środowiska, a ten należy do jednego serwera |
+| osobny limit dla każdego adresu | w `sowa.toml` powstałaby druga lista adresów obok `handle` |
+
 ## Treść żądania jako bajty (2027-01-02)
 
 **Stan: zrobione.** Reguły: [Server](design.md#serwer).
@@ -1475,7 +1493,7 @@ type Request
 - **Serwer daje same bajty.** Formularz z plikami (`multipart/form-data`) rozkłada na części biblioteka, np. soweb. Taki kod nie potrzebuje żadnych uprawnień, więc może być w bibliotece i zmieniać się bez nowej wersji języka.
 - **Typ jest jeden dla całego programu**, bo serwer czyta treść, zanim program zobaczy adres. Program z plikami robi tekst sam, przez `to_text(req.body)`, i sam odpowiada, gdy to nie jest tekst.
 - **Programy z `body: String` działają tak jak dotąd**, razem z kodem 400 dla treści, która nie jest tekstem.
-- **Limit 1 MB zostaje.** Większe pliki wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+- **Limit 1 MB zostaje domyślny.** Większy ustawia [`max_body_mb`](#większa-treść-żądania-max_body_mb-2027-01-02).
 
 ### Odrzucone
 

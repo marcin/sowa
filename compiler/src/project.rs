@@ -146,16 +146,19 @@ pub fn program_limits(doc: &toml::Doc, diags: &mut Vec<Diag>) -> [u32; 3] {
     out
 }
 
-// `processes` i `log = false` serwera z [resources]: liczba procesów, 0 gdy wystarczy jeden, i 1, gdy program nie pisze
-// wiersza o każdym zapytaniu. Błędne wartości zgłasza check.
-pub fn server_setup(doc: &toml::Doc) -> [u32; 2] {
-    let mut out = [0, 0];
+// `processes`, `log = false` i `max_body_mb` serwera z [resources]: liczba procesów, 0 gdy wystarczy jeden, 1, gdy program
+// nie pisze wiersza o każdym zapytaniu, i limit treści, 0 gdy domyślny. Błędne wartości zgłasza check.
+pub fn server_setup(doc: &toml::Doc) -> [u32; 3] {
+    let mut out = [0; 3];
     for e in doc.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some("Server")) {
         if let Some(toml::Value::Int(n @ 2..)) = e.value.get("processes") {
             out[0] = *n as u32;
         }
         if let Some(toml::Value::Bool(false)) = e.value.get("log") {
             out[1] = 1;
+        }
+        if let Some(toml::Value::Int(n @ 2..)) = e.value.get("max_body_mb") {
+            out[2] = *n as u32;
         }
     }
     out

@@ -158,9 +158,9 @@ fn serwer_i_pliki_strony() {
     std::fs::write(dir.join("sowa.toml"), toml(", static = \"impl/public\"").replace("listen = \"127.0.0.1:0\", ", "")).unwrap();
     let text = review();
     assert!(text.contains("Server: nasłuch 127.0.0.1:7777, pliki strony z impl/public"), "{}", text);
-    std::fs::write(dir.join("sowa.toml"), toml(", processes = 8, log = false")).unwrap();
+    std::fs::write(dir.join("sowa.toml"), toml(", processes = 8, log = false, max_body_mb = 20")).unwrap();
     let text = review();
-    assert!(text.contains("Server: nasłuch 127.0.0.1:0, procesy: 8, bez logu zapytań"), "{}", text);
+    assert!(text.contains("Server: nasłuch 127.0.0.1:0, procesy: 8, bez logu zapytań, treść żądania do 20 MB"), "{}", text);
     git(&dir, &["checkout", "-q", "sowa.toml"]);
     std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
     std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();

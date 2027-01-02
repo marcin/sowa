@@ -91,11 +91,13 @@ fn program_limits(p: load.Project) -> List<Int>
     return []
   return [seconds, memory, request]
 
-// processes i log = false serwera: liczba procesów (0: jeden) i 1 bez logu zapytań; pusta lista, gdy nie ma ani jednego.
+// processes, log = false i max_body_mb serwera: liczba procesów (0: jeden), 1 bez logu zapytań i limit treści (0: domyślny);
+// pusta lista, gdy nie ma żadnego.
 // Wartości sprawdził już check.
 fn server_setup(p: load.Project) -> List<Int>
   var processes = 0
   var quiet = 0
+  var body = 0
   for e in load.toml.section(p.toml, "resources")
     if (load.toml.toml_text(e.value, "type") as String or "") == "Server"
       match load.toml.toml_field(e.value, "processes")
@@ -108,9 +110,14 @@ fn server_setup(p: load.Project) -> List<Int>
           if not b.value
             quiet = 1
         _ => _ = e
-  if processes == 0 && quiet == 0
+      match load.toml.toml_field(e.value, "max_body_mb")
+        load.toml.TomlInt n =>
+          if n.value > 1
+            body = n.value
+        _ => _ = e
+  if processes == 0 && quiet == 0 && body == 0
     return []
-  return [processes, quiet]
+  return [processes, quiet, body]
 
 // program.rs:143
 fn want(s: lower.state.Low, x: lower.state.Sig) -> lower.state.Low
