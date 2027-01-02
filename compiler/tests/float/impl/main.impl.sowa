@@ -23,6 +23,7 @@ fn calc(op: String, a: Float, b: Float) -> String
     "neg" => return to_string(-a) + " " + to_string(0 - a)
     "text" => return to_string(a)
     "json" => return to_json([a, b])
+    "ratio" => return to_json([a / b * b, a / b + a, a - a / b, 0 * (a / b), a / b - b / 2])
     "sum" => return to_string(sum([a, b, a])) + " " + to_string(sum([1, a, b]))
     "int" => return to_json([floor(a) + b, a - floor(b), floor(a) * b]) + to_json([floor(a) < b, a == floor(a), floor(a) >= b])
     _ => return "?"

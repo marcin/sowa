@@ -168,17 +168,40 @@ fn calls(e: &Expr, env: &Env) -> bool {
 
 // Początek obrotu `while`: w wątku pyta, czy przerwać kawałek. Samo pytanie trwa dłużej niż dodanie dwóch liczb,
 // więc pętla z licznikiem, bez drugiej pętli i bez wywołań funkcji programu, pyta raz na 64 obroty.
-pub(super) fn turn(body: &[Stmt], cx: &Cx, env: &Env) -> String {
+pub(super) struct Turn {
+    pub(super) start: String,
+    // Warunek pętli po obrotach do następnego pytania. Jest, gdy `start` taką pętlę zapowiada.
+    pub(super) leg: Option<String>,
+}
+impl Turn {
+    pub(super) fn none() -> Turn {
+        Turn { start: String::new(), leg: None }
+    }
+    // Linia, która jest tylko w kodzie z pytaniami.
+    pub(super) fn line(&self, text: impl Fn(&str) -> String) -> String {
+        self.leg.as_ref().map_or(String::new(), |c| format!("{TURN}{}\n", text(c)))
+    }
+}
+// `until`: licznik i koniec z warunku `while licznik < koniec`, gdy koniec się w pętli nie zmienia. Wtedy samo
+// pytanie, czy to już 64. obrót, też wychodzi z najkrótszej pętli: liczy ona do końca albo do wielokrotności 64.
+pub(super) fn turn(body: &[Stmt], until: Option<(String, String)>, cx: &Cx, env: &Env) -> Turn {
     let mut all = vec![];
     sets(body, true, &mut all);
     let step = |(x, e, top): &(&str, &Expr, bool)| {
         let once = *top && all.iter().filter(|s| s.0 == *x).count() == 1 && matches!(cx.get(x), Some((Rt::Int, _)));
-        stride(e, x).filter(|k| once && (1..64).contains(&k.abs())).map(|k| (v(x), k.abs()))
+        stride(e, x).filter(|k| once && (1..64).contains(&k.abs())).map(|k| (v(x), k))
     };
     match all.iter().find_map(step).filter(|_| !heavy(body, env)) {
         // Licznik rośnie o k, więc na każde 64 kolejne liczby trafia dokładnie raz w k pierwszych.
-        Some((x, k)) => format!("{TURN}if {x} & 63 < {k} {{ par::check_turns({})?; }}\n", 64 / k),
-        None => format!("{TURN}par::check()?;\n"),
+        Some((x, k)) => {
+            let ask = format!("{TURN}if {x} & 63 < {} {{ par::check_turns({})?; }}\n", k.abs(), 64 / k.abs());
+            // Licznik, który maleje, nigdy nie doszedłby do wielokrotności 64 nad sobą, więc pętla nie pytałaby już wcale.
+            match until.filter(|(i, _)| *i == x && k > 0) {
+                Some((_, end)) => Turn { start: format!("{ask}{TURN}let leg = ({x} | 63).saturating_add(1).min({end});\n"), leg: Some(format!("{x} < leg")) },
+                None => Turn { start: ask, leg: None },
+            }
+        }
+        None => Turn { start: format!("{TURN}par::check()?;\n"), leg: None },
     }
 }
 // Kod z tymi pytaniami albo bez nich.
@@ -707,9 +730,9 @@ const SAFE: &str = "
     par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs .step .piece
-    iadd isub imul idiv irem imin imax fsqrt ffloor fadd fsub fmul fdiv fmin fmax radd rsub rmul
+    iadd isub imul idiv irem imin imax fsqrt ffloor fadd fsub fmul fdiv fmin fmax radd rsub rmul rdiv
     scat sadd scut sapp srange sone spush sext near kept lmap lmap_same lpush lext lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
-    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ ints_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
+    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ ints_ float_ matches_ Konst Regex only_digits str_contains has_byte shas lhas
     byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json float_text
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";

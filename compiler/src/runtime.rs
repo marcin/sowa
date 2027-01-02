@@ -16053,11 +16053,15 @@ pub fn rmul(a: f64, b: f64) -> f64 {
     a * b + 0.0
 }
 #[inline(always)]
-pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
+pub fn rdiv(a: f64, b: f64) -> Result<f64, Ctl> {
     if b == 0.0 {
         return terr(tr("division by zero", "dzielenie przez zero"));
     }
-    fin(a / b + 0.0)
+    Ok(a / b + 0.0)
+}
+#[inline(always)]
+pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
+    fin(rdiv(a, b)?)
 }
 #[inline(always)]
 pub fn fsqrt(x: f64) -> Result<f64, Ctl> {

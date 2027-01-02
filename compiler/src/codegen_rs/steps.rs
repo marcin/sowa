@@ -50,6 +50,17 @@ impl Gen<'_> {
         Some(self.ex(e, cx).0)
     }
 
+    // Licznik i koniec z warunku `while licznik < koniec`, gdy koniec się w pętli nie zmienia.
+    pub(super) fn until(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<(String, String)> {
+        let ExprKind::Bin { op: "<", l, r } = &cond.kind else { return None };
+        if self.mut_on || cx.par.is_some() {
+            return None;
+        }
+        let mut all = vec![];
+        par::sets(body, true, &mut all);
+        Some((v(ident(l)?), self.fixed(r, &all, cx)?))
+    }
+
     // Ciało pętli bez sprawdzania sum po każdym kroku. `code` to gotowe ciało zwykłej pętli.
     pub(super) fn steps(&mut self, cond: &Expr, body: &[Stmt], code: &str, cx: &mut Cx) -> Option<Steps> {
         if self.mut_on || cx.par.is_some() {

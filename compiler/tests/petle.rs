@@ -170,6 +170,26 @@ fn wide(turns: Int) -> Int
     n = n + 64
   return x
 
+// Licznik maleje, a pętla czeka na większy, więc kończy ją dopiero `return`.
+fn sinking(from: Int) -> Int
+  var x = 1
+  var n = from
+  while n < 1000
+    x = (x * 31 + 7) % 1000003
+    n = n - 1
+    if n < 0 - 100
+      return x
+  return x
+
+// Pętla zmienia listę, więc warunek liczy się na końcu obrotu.
+fn marked(places: List<Int>, from: Int) -> Bytes
+  var out = bytes(places)
+  var n = from
+  while n < len(places)
+    out = replace_at(out, at(places, n), (at(out, at(places, n)) + n) % 256)
+    n = n + 1
+  return out
+
 fn halves(from: Int) -> Int
   var n = from
   var x = 0
@@ -192,13 +212,14 @@ fn turns(mode: String, place: Int) -> Int
     return 4000000000000000
   return 200
 
-fn all(count: Int) -> List<Int>
+fn all(count: Int, places: List<Int>) -> List<Int>
   var out = []
   var mode = "start"
   var i = 0
   while i < count
     place = i % 50
-    result = spin(turns(mode, place)) + down(i % 150) + wide(i * 64) + halves(i) + calling(i % 70)
+    short = sinking(i % 90) + at(marked(places, i), i % 200)
+    result = spin(turns(mode, place)) + down(i % 150) + wide(i * 64) + halves(i) + calling(i % 70) + short
     out = out + [result]
     if place == 4 && result > 0
       mode = "middle"
@@ -208,16 +229,59 @@ fn all(count: Int) -> List<Int>
   return out
 
 fn main(terminal: Terminal)
-  terminal.write(to_json(all(300)) + "\n")
+  var places = []
+  var i = 0
+  while i < 500
+    places = places + [i * 7 % 200]
+    i = i + 1
+  terminal.write(to_json(all(300, places)) + "\n")
 "#;
 
 #[test]
 fn krotka_petla_rzadziej_pyta_o_przerwanie() {
     let code = one("petle_pytania", ASKS);
     assert!(code.contains("par::each"), "{code}");
-    for (part, count) in [("if v_n & 63 < 1 { par::check_turns(64)?; }", 1), ("if v_n & 63 < 3 { par::check_turns(21)?; }", 1), ("par::check()?;", 3)] {
+    for (part, count) in [
+        ("if v_n & 63 < 1 { par::check_turns(64)?; }", 3),
+        ("if v_n & 63 < 3 { par::check_turns(21)?; }", 1),
+        ("par::check()?;", 3),
+        // Obroty do następnego pytania w osobnej pętli: w `spin` i w `marked`, a w `sinking` nie, bo licznik maleje.
+        ("let leg = (v_n | 63).saturating_add(1).min(", 2),
+        ("while v_n < leg {", 1),
+        ("if !(v_n < leg) { break; } }", 1),
+    ] {
         assert_eq!(code.matches(part).count(), count, "{part}\n{code}");
     }
+}
+
+// `contains` na liście nie przeszkadza w podziale pętli na wątki.
+const MEMBERS: &str = r#"
+type Spot
+  x: Int
+  name: String
+
+fn group(i: Int) -> String
+  return to_string(i % 97)
+
+fn taken(count: Int, skip: List<Int>, names: List<String>, spots: List<Spot>) -> List<Int>
+  var out = []
+  var i = 0
+  while i < count
+    name = group(i)
+    if not contains(skip, i % 211) && (contains(names, name) || contains(spots, Spot(x: i % 13, name: name)))
+      out = out + [i]
+    i = i + 1
+  return out
+
+fn main(terminal: Terminal)
+  spots = [Spot(x: 3, name: "5"), Spot(x: 12, name: "96")]
+  terminal.write(to_json(taken(40000, [1, 5, 210], ["7", "90"], spots)) + "\n")
+"#;
+
+#[test]
+fn contains_na_liscie_w_watkach() {
+    let code = one("petle_contains", MEMBERS);
+    assert!(code.contains("par::each"), "{code}");
 }
 
 // Plik większy niż próg czytania w kawałkach: znak na granicy kawałka i zły bajt w różnych miejscach.
