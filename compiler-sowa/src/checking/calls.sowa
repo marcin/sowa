@@ -32,6 +32,11 @@ fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, 
     Argumenty metody Terminal, Files, ExecutableFiles, Window, Speaker, Tcp, Http albo bazy: liczba, nazwy
     i typy. Tylko `headers` w Http można pominąć i zawsze ma nazwę.
 
+fn check_serve_args(s: State, args: List<Arg>, line: Int) -> State
+  desc
+    Argumenty web.serve: obsługa zapytania, a z nazwą `background` praca w tle. Bez nazwy nie byłoby widać,
+    która lambda jest która.
+
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   desc web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
 

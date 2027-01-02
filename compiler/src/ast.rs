@@ -532,10 +532,13 @@ impl fmt::Display for Expr {
                 let a: Vec<_> = fields.iter().map(|(n, v)| (Some(n), v)).collect();
                 write!(f, "{} with {}", Part(e, 8), values_str(&a))
             }
-            ExprKind::Lambda { param, body } => match body {
-                LambdaBody::Expr(e) => write!(f, "{} => {}", shown(param), e),
-                LambdaBody::Block(_) => write!(f, "{} => ...", shown(param)),
-            },
+            ExprKind::Lambda { param, body } => {
+                let param = if param.is_empty() { "()" } else { shown(param) };
+                match body {
+                    LambdaBody::Expr(e) => write!(f, "{} => {}", param, e),
+                    LambdaBody::Block(_) => write!(f, "{} => ...", param),
+                }
+            }
             ExprKind::Try(e) => write!(f, "try {}", Part(e, 8)),
         }
     }

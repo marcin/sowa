@@ -496,18 +496,25 @@ fn pattern(s: Source, start: Int) -> PatternAt | Diag
 
 fn expr(s: Source, pos: Int) -> ExprAt | Diag
   name = peek(s, pos)
+  // `() => …`: lambda bez parametru.
+  if is_mark(s, pos, "(") && is_mark(s, pos + 1, ")") && is_mark(s, pos + 2, "=>")
+    return lambda_expr(s, "", name.line, pos + 2)
   if name.kind is not Word || not is_mark(s, pos + 1, "=>") || is_keyword(name.text)
     return or_expr(s, pos)
-  id = peek(s, pos + 1).id
+  return lambda_expr(s, name.text, name.line, pos + 1)
+
+// Lambda, której strzałka stoi w miejscu arrow.
+fn lambda_expr(s: Source, name: String, line: Int, arrow: Int) -> ExprAt | Diag
+  id = peek(s, arrow).id
   inside = s with lambdas: s.lambdas + 1
-  param = dropped(name.text, name.line, inside.lambdas)
-  if opens_block(s, pos + 2) || kind(s, pos + 2) is Indent
-    steps = try block(inside, pos + 2)
+  param = dropped(name, line, inside.lambdas)
+  if opens_block(s, arrow + 1) || kind(s, arrow + 1) is Indent
+    steps = try block(inside, arrow + 1)
     lambda = Lambda(param: param, body: BlockBody(steps: steps.steps))
-    return ExprAt(expr: Expr(kind: lambda, line: name.line, id: id), pos: steps.pos)
-  value = try expr(inside, pos + 2)
+    return ExprAt(expr: Expr(kind: lambda, line: line, id: id), pos: steps.pos)
+  value = try expr(inside, arrow + 1)
   lambda = Lambda(param: param, body: ExprBody(value: value.expr))
-  return ExprAt(expr: Expr(kind: lambda, line: name.line, id: id), pos: value.pos)
+  return ExprAt(expr: Expr(kind: lambda, line: line, id: id), pos: value.pos)
 
 // Wyrażenie, którego operator stoi w miejscu pos.
 fn made(s: Source, pos: Int, kind: ExprKind, line: Int, after: Int) -> ExprAt

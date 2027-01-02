@@ -44,6 +44,9 @@ const HTTP_LOG: u64 = 20;
 // Po tym czasie serwer nie dokłada żądań do wspólnego zapisu. Żądania, które już trwa, nie przerywa, więc wolne
 // żądanie przedłuża wspólny zapis o swój czas.
 const HTTP_HOLD: std::time::Duration = std::time::Duration::from_millis(1);
+// Przerwa między końcem jednego wywołania pracy w tle a początkiem następnego.
+#[cfg(not(sowa_mini))]
+const PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 // Najdłuższe ciasteczko (nazwa i wartość) i najdłuższy czas w sekundach, jakie przyjmują przeglądarki.
 const COOKIE_MAX: usize = 4096;
@@ -630,6 +633,19 @@ enum Did {
     Blocked(crew::Want),
 }
 
+// Praca w tle: `web.serve(…, background: () => …)`.
+#[cfg(not(sowa_mini))]
+enum Job {
+    // Program jej nie ma albo serwer się zatrzymuje.
+    Off,
+    // Następne wywołanie ruszy w tej chwili.
+    Rest(std::time::Instant),
+    // Bieżące czeka na sieć w zadaniu o tym numerze.
+    Parked(usize),
+    // Zaczęło się w tej chwili i pójdzie od nowa, gdy skończy się żądanie, które trzyma te dane.
+    Blocked(crew::Want, std::time::Instant),
+}
+
 #[cfg(not(sowa_mini))]
 struct Conn {
     c: std::net::TcpStream,
@@ -683,6 +699,11 @@ impl Conn {
 struct Srv<'a> {
     site: Site,
     handler: &'a V,
+    work: &'a V,
+    job: Job,
+    // Koniec potoku, na którym słychać sygnał z `quiet`, i czy serwer się już zatrzymuje.
+    bell: c_int,
+    stopping: bool,
     // Rekord żądania w programie.
     req: T,
     poll: Poll,
@@ -719,9 +740,10 @@ struct Srv<'a> {
 
 #[cfg(not(sowa_mini))]
 impl Srv<'_> {
-    fn run(&mut self, l: std::net::TcpListener) -> R {
+    fn run(&mut self, l: std::net::TcpListener) {
         use std::os::fd::AsRawFd;
         use std::time::{Duration, Instant};
+        let mut l = Some(l);
         // Od kiedy log czeka w buforze.
         let mut since: Option<Instant> = None;
         loop {
@@ -736,18 +758,23 @@ impl Srv<'_> {
             if let Some(c) = self.crew {
                 c.away(before);
             }
+            let ms = self.job_ms(ms, before);
             let n = self.poll.wait(self.crew.map_or(ms, |c| c.wait_ms(ms)));
             self.tick();
             if let Some(c) = self.crew {
                 c.back(self.now);
             }
+            let mut quit = false;
             for i in 0..n {
                 self.left = n - i - 1;
                 let fd = self.poll.fd(i);
-                if fd == l.as_raw_fd() {
-                    self.accept(&l);
+                if let Some(l) = l.as_ref().filter(|l| fd == l.as_raw_fd()) {
+                    self.accept(l);
                 } else if let Some(c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
                     self.turn(c, fd);
+                } else if fd == self.bell {
+                    self.poll.leave(fd);
+                    quit = true;
                 } else if let Some(c) = self.crew {
                     c.event(fd, self.poll.what(i));
                 }
@@ -756,6 +783,19 @@ impl Srv<'_> {
             if let Some(c) = self.crew {
                 self.go_on(c);
             }
+            if let Some(l) = l.take_if(|_| quit) {
+                self.stop(l);
+            }
+            if self.stopping {
+                self.close_idle();
+                if self.open == 0 && !matches!(self.job, Job::Parked(_)) {
+                    return;
+                }
+                if quit {
+                    out_write(tr("Sowa: finishing what has started; the next Ctrl+C stops at once\n", "Sowa: kończę to, co zaczęte; następne Ctrl+C kończy od razu\n"));
+                }
+            }
+            self.background();
             // Połączenia, które nie miały nic do odczytania, liczą czas do chwili przed `wait`: później mogły
             // przyjść dane, gdy program zajmował się innym żądaniem.
             if n < EVENTS && before.duration_since(self.swept).as_secs() >= 1 {
@@ -776,6 +816,109 @@ impl Srv<'_> {
                 }
             }
         }
+    }
+
+    // Sygnał końca: serwer nie przyjmuje nowych połączeń i żądań ani nie zaczyna pracy w tle, a to, co zaczęte, kończy.
+    fn stop(&mut self, l: std::net::TcpListener) {
+        self.stopping = true;
+        if !matches!(self.job, Job::Parked(_)) {
+            self.job = Job::Off;
+        }
+        // Żądania, które już przyszły, dostaną jeszcze odpowiedź.
+        self.accept(&l);
+        drop(l);
+        self.left = 0;
+        for fd in 0..self.conns.len() {
+            if let Some(c) = self.conns[fd].take() {
+                self.turn(c, fd as c_int);
+            }
+        }
+        self.settle();
+    }
+    // Połączenia bez zaczętego żądania i te, których klient sekundę po ostatniej odpowiedzi sam nie zamknął.
+    fn close_idle(&mut self) {
+        for x in self.conns.iter_mut() {
+            let done = |c: &Conn| c.out.is_empty() && if c.bye { self.now.saturating_duration_since(c.seen) >= PAUSE } else { c.inp.is_empty() };
+            if x.as_ref().is_some_and(|c| done(c)) {
+                *x = None;
+                self.open -= 1;
+            }
+        }
+    }
+
+    // Jedno wywołanie pracy w tle, gdy przyszła na nie pora. Jest jak jedno żądanie: ma ten sam limit czasu, czekając na
+    // sieć oddaje wątek, a błąd kończy tylko je. Następne rusza po przerwie, więc dwa nigdy nie trwają naraz.
+    fn background(&mut self) {
+        let began = match &self.job {
+            Job::Rest(at) if *at <= self.now => self.now,
+            Job::Blocked(want, began) if !self.crew.is_some_and(|c| c.held(want)) || request_end(*began).is_some_and(|t| t <= self.now) => *began,
+            _ => return,
+        };
+        // Tak jak w `answer`: dopóki jakieś żądanie czeka na sieć, zapisy czekają w transakcji, więc gdy praca w tle
+        // trafi na dane, które tamto trzyma, można ją cofnąć. Po innym kłopocie też idzie od nowa, ale osobno.
+        let busy = self.crew.is_some_and(|c| c.busy());
+        for group in [Group::May, Group::No].into_iter().skip(!busy as usize) {
+            GROUP.set(group);
+            self.log = out_waiting();
+            let got = match self.work(began) {
+                crew::Ran::Parked(t) => return self.job = Job::Parked(t),
+                crew::Ran::Done(got) => got,
+            };
+            let open = GROUP.get() == Group::Open;
+            if let Ok(Ok(_)) = got {
+                if !open || group_end(true) {
+                    return self.rest(got);
+                }
+            } else if let Some(want) = self.crew.and_then(|c| c.want()) {
+                if open {
+                    self.undo();
+                }
+                return self.job = Job::Blocked(want, began);
+            } else if !open && !self.crew.is_some_and(|c| c.broken()) {
+                return self.rest(got);
+            }
+            self.undo();
+        }
+    }
+    fn work(&mut self, began: std::time::Instant) -> crew::Ran {
+        let limit = request_end(began);
+        if limit.is_some() {
+            UNTIL.set(limit);
+            if let Err(e) = request_in_time() {
+                return crew::Ran::Done(Ok(Err(e)));
+            }
+            limits::busy(true);
+        }
+        let ran = match self.crew {
+            Some(c) => c.run(self.work, V::Unit),
+            None => {
+                tcp::over(crew::me());
+                crew::Ran::Done(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| apply(self.work, V::Unit))))
+            }
+        };
+        if limit.is_some() {
+            limits::busy(false);
+        }
+        self.tick();
+        ran
+    }
+    // Koniec jednego wywołania. Błąd widać tylko w logu, bo nikt na tę pracę nie czeka.
+    fn rest(&mut self, got: std::thread::Result<R>) {
+        TOO_LONG.set(false);
+        if let Ok(Err(e)) = got {
+            say_error(&e, &Hidden::default());
+        }
+        self.job = if self.stopping { Job::Off } else { Job::Rest(self.now + PAUSE) };
+    }
+    // Ile ms pętla może czekać na zdarzenia, gdy poza pracą w tle mogłaby czekać `ms`.
+    fn job_ms(&self, ms: i64, now: std::time::Instant) -> i64 {
+        let at = match &self.job {
+            Job::Rest(at) => *at,
+            Job::Blocked(_, began) => request_end(*began).map_or(now + PAUSE, |t| t.min(now + PAUSE)),
+            Job::Off | Job::Parked(_) => return ms,
+        };
+        let left = at.saturating_duration_since(now).as_micros().div_ceil(1000) as i64;
+        if ms < 0 { left } else { ms.min(left) }
     }
 
     // Czas i nagłówek Date.
@@ -929,6 +1072,10 @@ impl Srv<'_> {
             limits::busy(false);
         }
         let crew::Ran::Done(got) = ran else { return };
+        if matches!(self.job, Job::Parked(j) if j == t) {
+            self.tick();
+            return self.rest(got);
+        }
         let Some(Parked { mut c, fd, req, rest, start }) = self.parked.remove(&t) else { return };
         let Got::Whole(r, _) = http_parse(&req) else { return };
         self.out.clear();
@@ -945,7 +1092,7 @@ impl Srv<'_> {
         let code = self.code(got, &r, 0);
         log(&r, code, start.elapsed());
         c.out.append(&mut self.out);
-        (c.seen, c.bye) = (self.now, !r.keep);
+        (c.seen, c.bye) = (self.now, !r.keep || self.stopping);
         c.full = !c.bye && !rest.is_empty();
         c.inp = rest;
         if self.poll.watch(fd, false, true) {
@@ -1007,8 +1154,7 @@ impl Srv<'_> {
                         c.began = (at == 0).then_some(start);
                         if GROUP.get() == Group::Open {
                             if self.crew.is_some_and(|c| c.wrote()) && self.held.is_empty() && at == 0 {
-                                group_end(false);
-                                OUT.with(|o| o.borrow_mut().truncate(self.log));
+                                self.undo();
                             } else if self.crew.is_some_and(|c| c.wrote()) || !group_end(true) {
                                 self.held.push(Held { c, fd, b: b.to_vec(), asked });
                                 return self.redo();
@@ -1035,7 +1181,7 @@ impl Srv<'_> {
                     }
                     at += n;
                     c.asked = false;
-                    c.bye = !r.keep;
+                    c.bye = !r.keep || self.stopping;
                     enough = self.out.len() > HTTP_BATCH || self.late();
                 }
             }
@@ -1102,10 +1248,15 @@ impl Srv<'_> {
         }
     }
 
-    // Kłopot we wspólnym zapisie: te same żądania od nowa, każde osobno, i przez sekundę bez wspólnego zapisu.
-    fn redo(&mut self) {
+    // Cofa wspólny zapis razem z tym, co od jego początku doszło do logu.
+    fn undo(&mut self) {
         group_end(false);
         OUT.with(|o| o.borrow_mut().truncate(self.log));
+    }
+
+    // Kłopot we wspólnym zapisie: te same żądania od nowa, każde osobno, i przez sekundę bez wspólnego zapisu.
+    fn redo(&mut self) {
+        self.undo();
         self.alone = self.now + std::time::Duration::from_secs(1);
         self.single = true;
         for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
@@ -1178,8 +1329,7 @@ impl Srv<'_> {
             Err(_) => None,
         };
         if let Some(e) = e {
-            out_flush();
-            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e, &self.hidden(r)));
+            say_error(&e, &self.hidden(r));
         }
         self.out.truncate(had);
         if TOO_LONG.take() {
@@ -1344,8 +1494,8 @@ impl Srv<'_> {
             let _ = write!(o, "Content-Length: {}\r\n", body.len());
         }
         o.extend_from_slice(match r {
-            Some(r) if r.keep && r.v11 => b"\r\n",
-            Some(r) if r.keep => b"Connection: keep-alive\r\n\r\n",
+            Some(r) if r.keep && r.v11 && !self.stopping => b"\r\n",
+            Some(r) if r.keep && !self.stopping => b"Connection: keep-alive\r\n\r\n",
             _ => b"Connection: close\r\n\r\n",
         });
         if code != 204 && r.is_none_or(|r| r.method != "HEAD") {
@@ -1370,6 +1520,13 @@ fn record_of(t: &T) -> Option<(&'static str, &Fields)> {
 fn found(t: &T, find: impl Fn(&str) -> Option<String>) -> R {
     let Some((n, fs)) = record_of(t) else { return terr(t!("{} is not a record", "{} nie jest rekordem", tname(t))) };
     Ok(V::Rec(Rc::new(Obj { n, f: fs.iter().map(|(k, _)| (*k, find(k).map_or_else(|| vsing(NO_FIELD), |x| s(&x)))).collect() })))
+}
+
+// Błąd programu, który kończy tylko jedno żądanie albo jedno wywołanie pracy w tle.
+#[cfg(not(sowa_mini))]
+fn say_error(e: &Ctl, hidden: &Hidden) {
+    out_flush();
+    eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(e, hidden));
 }
 
 // Wiersz w logu serwera.
@@ -1421,8 +1578,70 @@ fn more_files() {
     }
 }
 
+// SIGINT i SIGTERM zatrzymują serwer dopiero wtedy, gdy skończy to, co zaczął. Sygnał może trafić do dowolnego wątku i
+// w dowolnej chwili, więc jego obsługa tylko budzi pętlę serwera przez potok. Drugi sygnał działa już jak zwykle, czyli
+// kończy program od razu. Sygnał, który ktoś kazał pominąć (np. `nohup`), dalej jest pomijany.
 #[cfg(not(sowa_mini))]
-pub(super) fn serve(site: Site, handler: &V) -> R {
+mod quiet {
+    use super::*;
+    use core::sync::atomic::{AtomicI32, Ordering::SeqCst};
+    use std::os::fd::IntoRawFd;
+    unsafe extern "C" {
+        fn signal(sig: c_int, on: usize) -> usize;
+        fn raise(sig: c_int) -> c_int;
+        fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
+    }
+    const ENDS: [c_int; 2] = [2, 15];
+    const USUAL: usize = 0;
+    const IGNORED: usize = 1;
+    static PIPE: AtomicI32 = AtomicI32::new(-1);
+    static WHICH: AtomicI32 = AtomicI32::new(0);
+
+    extern "C" fn on_end(sig: c_int) {
+        WHICH.store(sig, SeqCst);
+        // SAFETY: w obsłudze sygnału wolno wołać signal i write.
+        unsafe {
+            for s in ENDS {
+                if signal(s, USUAL) == IGNORED {
+                    signal(s, IGNORED);
+                }
+            }
+            write(PIPE.load(SeqCst), b"!".as_ptr().cast(), 1);
+        }
+    }
+    // Deskryptor, na którym będzie co czytać po sygnale. None: sygnał kończy program od razu, jak dotąd.
+    pub fn start(poll: &Poll) -> Option<c_int> {
+        let (read, write) = std::os::unix::net::UnixStream::pair().ok()?;
+        // Oba końce są otwarte do końca programu.
+        let read = read.into_raw_fd();
+        if !poll.watch(read, false, true) {
+            return None;
+        }
+        PIPE.store(write.into_raw_fd(), SeqCst);
+        for s in ENDS {
+            // SAFETY: on_end woła tylko to, co wolno w obsłudze sygnału.
+            unsafe {
+                if signal(s, on_end as extern "C" fn(c_int) as usize) == IGNORED {
+                    signal(s, IGNORED);
+                }
+            }
+        }
+        Some(read)
+    }
+    // Kończy program tak, jak zrobiłby to sam sygnał, więc kod wyjścia jest ten sam co bez obsługi.
+    pub fn end() -> ! {
+        out_flush();
+        let sig = WHICH.load(SeqCst);
+        // SAFETY: bez wskaźników.
+        unsafe { raise(sig) };
+        // Pierwszy proces w kontenerze takiego sygnału nie dostaje.
+        std::process::exit(128 + sig)
+    }
+}
+
+// `work`: praca w tle albo V::Unit.
+#[cfg(not(sowa_mini))]
+pub(super) fn serve(site: Site, handler: &V, work: &V) -> R {
     use std::os::fd::AsRawFd;
     let listen = site.listen;
     let bad = |e: std::io::Error| terr(t!("Server: cannot listen on {}: {}", "Server: nie da się słuchać na {}: {}", listen, e));
@@ -1458,9 +1677,14 @@ pub(super) fn serve(site: Site, handler: &V) -> R {
     #[cfg(sowa_back)]
     par::back::serving();
     let now = std::time::Instant::now();
+    let bell = quiet::start(&poll).unwrap_or(-1);
     let mut srv = Srv {
         site,
         handler,
+        work,
+        job: if matches!(work, V::Unit) { Job::Off } else { Job::Rest(now) },
+        bell,
+        stopping: false,
         req,
         poll,
         conns: vec![],
@@ -1484,5 +1708,6 @@ pub(super) fn serve(site: Site, handler: &V) -> R {
         parked: Default::default(),
         blocked: vec![],
     };
-    srv.run(l)
+    srv.run(l);
+    quiet::end()
 }

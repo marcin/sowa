@@ -184,9 +184,12 @@ fn expr_text(expr: Expr) -> String
     WithFields w =>
       return part(w.value, 8) + " with " + args_text(w.fields.map(f => Arg(name: Named(name: f.name), value: f.value)))
     Lambda l =>
+      var param = shown(l.param)
+      if param == ""
+        param = "()"
       match l.body
-        ExprBody b => return shown(l.param) + " => " + expr_text(b.value)
-        BlockBody => return shown(l.param) + " => ..."
+        ExprBody b => return param + " => " + expr_text(b.value)
+        BlockBody => return param + " => ..."
     TryOp t => return "try " + part(t.value, 8)
 
 fn html_text(piece: HtmlPart) -> String

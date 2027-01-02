@@ -213,7 +213,7 @@ fn inline(w: Walk, param: String, body: LambdaBody, db: Bool, s: Bool) -> Step
     after = after with db: drop_key(after.db, param)
   return Step(w: after, sent: r.sent)
 
-// Lambda podana do serve to jedno zapytanie: zaczyna się przed wysłaniem i wykonuje raz.
+// Lambda podana do serve to jedno zapytanie albo jedna praca w tle: zaczyna się przed wysłaniem i wykonuje raz.
 fn serve(w: Walk, param: String, body: LambdaBody) -> Walk
   outer = w.sum
   had = has_key(w.db, param)
@@ -294,12 +294,14 @@ fn call(w: Walk, name: String, args: List<Arg>, s: Bool) -> Step
 fn method(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
   var r = expr(w, object, s)
   if name == "serve"
-    if len(args) == 1
-      match at(args, 0).value.kind
-        Lambda f => return Step(w: serve(r.w, f.param, f.body), sent: r.sent)
-        _ => r = Step(w: (r.w with open: true), sent: r.sent)
-    else
-      r = Step(w: (r.w with open: true), sent: r.sent)
+    // Obsługa zapytania i praca w tle: jedno jej wywołanie jest jak jedno zapytanie.
+    if len(args) > 0 && len(args.filter(a => a.value.kind is not Lambda)) == 0
+      for a in args
+        match a.value.kind
+          Lambda f => r = Step(w: serve(r.w, f.param, f.body), sent: r.sent)
+          _ => _ = a
+      return r
+    r = Step(w: (r.w with open: true), sent: r.sent)
   if len(args) > 1 && len(args.filter(a => is_named(a))) > 0
     r = again(r.w, PartArgs(args: args), r.sent)
   else

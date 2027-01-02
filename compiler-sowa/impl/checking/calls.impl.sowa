@@ -596,10 +596,38 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
 
 // ---------- serwer ----------
 
+fn check_serve_args(s: State, args: List<Arg>, line: Int) -> State
+  handlers = args.filter(a => a.name == NoName || a.name == Named(name: "handler"))
+  var out = s
+  if len(handlers) == 1
+    out = only_lambda(out, "Server.serve", at(handlers, 0).value, line)
+  else
+    var hint = names.no_text()
+    if len(handlers) > 1
+      hint = Text(
+        en: "; background work goes by name: background: () => …",
+        pl: "; pracę w tle podaje się z nazwą: background: () => …",
+      )
+    out = err(out, line, Text(
+      en: "Server.serve takes " + arguments(1).en + ", but it gets " + to_string(len(handlers)) + hint.en,
+      pl: "Server.serve bierze " + arguments(1).pl + ", a dostaje " + to_string(len(handlers)) + hint.pl,
+    ))
+  if len(args.filter(a => a.name == Named(name: "background"))) > 1
+    out = err(out, line, Text(
+      en: "Server.serve gets twice background; parameters: handler, background",
+      pl: "Server.serve dostaje dwa razy background; parametry: handler, background",
+    ))
+  for a in args
+    name = name_text(a.name)
+    if a.name != NoName && not contains(["handler", "background"], name)
+      out = err(out, line, Text(
+        en: "Server.serve has no parameter " + name + "; parameters: handler, background",
+        pl: "Server.serve nie ma parametru " + name + "; parametry: handler, background",
+      ))
+  return out
+
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   var out = s
-  if len(args) == 1
-    out = only_lambda(out, "Server.serve", at(args, 0).value, line)
   var jars = []
   match names.find_type(s.env, "Request")
     names.TypeEntry t =>
@@ -620,9 +648,10 @@ fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   return out
 
 fn answer_leaves(s: State, request: TypeExpr, args: List<Arg>) -> List<String>
-  if len(args) == 0
+  handlers = args.filter(a => a.name != Named(name: "background"))
+  if len(handlers) == 0
     return []
-  answer = lambda_type(s, at(args, 0).value, request) as TypeExpr or return []
+  answer = lambda_type(s, at(handlers, 0).value, request) as TypeExpr or return []
   return names.leaves(s.env, answer)
 
 // Pole `cookies` odpowiedzi, którą serwer zna: jedno albo żadne.

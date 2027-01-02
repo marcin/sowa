@@ -67,8 +67,10 @@ impl Server {
     // Zatrzymuje program i oddaje cały jego log i stderr. Każdy strumień czyta osobny wątek, więc przed końcem programu
     // wiersz z jednego może już być, a wcześniejszego z drugiego jeszcze nie.
     pub fn stop(mut self) -> (String, String) {
-        kill("-TERM", &self.p);
-        self.p.wait().unwrap();
+        if self.p.try_wait().unwrap().is_none() {
+            kill("-TERM", &self.p);
+            self.p.wait().unwrap();
+        }
         for r in self.readers.drain(..) {
             r.join().unwrap();
         }
