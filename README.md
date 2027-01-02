@@ -173,11 +173,11 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 
 ## Sowa and Blood
 
-[Blood](https://github.com/anomalyco/blood) is built for speed. Sowa is built so that a human knows what they approve, and it isn’t slow either. The same programs in both languages, Apple M3 Ultra (28 cores), measured at the end of December 2026 with Blood 0.0.26 (the first row with 0.0.23):
+[Blood](https://github.com/anomalyco/blood) is built for speed. Sowa is built so that a human knows what they approve, and it isn’t slow either. The same programs in both languages, Apple M3 Ultra (28 cores), measured at the end of December 2026 with Blood 0.0.26 (the first row on January 2, 2027, with Blood 0.0.30):
 
 | | Sowa | Blood |
 |---|---|---|
-| tests after a small change | **0.03 s** | 0.76 s |
+| tests after a small change | **0.02 s** | 0.55 s |
 | server with SQLite, a list of 3 tasks, requests per second | **160,400** | 86,100 |
 | filtering a CSV file by a number, 560 MB | **145 ms** | 328 ms |
 | counting rows in a CSV file with quotes, 532 MB | 108 ms | **72 ms** |
