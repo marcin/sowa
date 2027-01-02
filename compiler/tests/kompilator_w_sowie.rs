@@ -355,7 +355,7 @@ mod bootstrap {
             &[
                 ("sowa.toml", "[project]\nname = \"app\"\n"),
                 ("src/main.sowa", "fn main(terminal: Terminal, clock: Clock)\n"),
-                ("impl/main.impl.sowa", "fn main(terminal: Terminal, clock: Clock)\n  terminal.write(to_string(clock.utc()) + to_string(clock.utc().year))\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal, clock: Clock)\n  terminal.write(to_string(clock.utc()) + to_string(clock.utc().year))\n  start = clock.elapsed_ms()\n  terminal.write(to_string(round(clock.elapsed_ms() - start, 3)))\n"),
             ],
         ),
         (
@@ -783,7 +783,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("src/main.sowa", "fn main(terminal: Terminal, clock: Clock)\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(terminal: Terminal, clock: Clock)\n  n = clock.utc() + 1\n  terminal.write(clock.utc(2) + clock.utcnow() + to_string(n))\n",
+                    "fn main(terminal: Terminal, clock: Clock)\n  n = clock.utc() + 1\n  terminal.write(clock.utc(2) + clock.utcnow() + to_string(n))\n  took: Int = clock.elapsed_ms(1)\n  terminal.write(clock.elapsed_ms() + to_string(took))\n",
                 ),
             ],
         ),

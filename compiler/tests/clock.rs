@@ -1,5 +1,6 @@
 // `clock.utc()`: w programie ta sama chwila co `clock.now()`, ale w UTC, także gdy komputer jest w innej strefie.
 // W testach oba dają czas z `[resources.test]`. Zegar przestawiany przez `clock.sleep` sprawdza natywny/sen.
+// `clock.elapsed_ms()`: milisekundy od startu programu, a w testach tylko to, co przespał `clock.sleep`.
 mod wspolne;
 use std::process::Command;
 use wspolne::*;
@@ -52,6 +53,51 @@ fn program_reads_utc_in_another_zone() {
 #[test]
 fn tests_get_the_same_time_from_both() {
     let dir = files("clock-tests", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", IMPL)]);
+    for how in [&["test"][..], &["test", "--release"]] {
+        let o = sowa(&dir, how, b"");
+        assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+const TIMER_SPEC: &str = "fn nap(clock: Clock, ms: Int) -> Float\n  example nap(clock, ms: 250) == 250.0\n  example nap(clock, ms: 0) == 0.0\n\n\
+                          fn main(terminal: Terminal, clock: Clock)\n";
+const TIMER_IMPL: &str = "fn nap(clock: Clock, ms: Int) -> Float\n  start = clock.elapsed_ms()\n  clock.sleep(ms)\n  return clock.elapsed_ms() - start\n\n\
+                          fn main(terminal: Terminal, clock: Clock)\n  terminal.write(to_string(clock.elapsed_ms()) + \" \" + to_string(nap(clock, ms: 120)) + \" \" + to_string(nap(clock, ms: 0)))\n";
+
+#[test]
+fn program_measures_its_own_time() {
+    let dir = files("clock-timer", &[("sowa.toml", TOML), ("src/main.sowa", TIMER_SPEC), ("impl/main.impl.sowa", TIMER_IMPL)]);
+    let mut programs: Vec<(String, Command)> = build(&dir).iter().map(|exe| (exe.display().to_string(), Command::new(exe))).collect();
+    for args in RUNS {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
+        c.args(*args).arg(&dir);
+        programs.push((args.join(" "), c));
+    }
+    if has_wasm() {
+        let o = sowa(&dir, &["build", "--target", "wasm"], b"");
+        assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+        programs.push(("wasm".into(), wasm(&dir, &[])));
+    }
+    for (name, c) in programs {
+        let from = std::time::Instant::now();
+        let o = run(c, b"");
+        let whole = from.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(o.code, Some(0), "{name}: {}", o.stderr);
+        let text = o.text();
+        let t: Vec<f64> = text.split(' ').map(|x| x.parse().unwrap()).collect();
+        // Od startu programu, więc od zera, a nie od 1970 roku.
+        assert!(t[0] >= 0.0 && t[0] <= whole, "{name}: {text}, całość {whole}");
+        assert!(t[1] >= 119.0 && t[1] <= whole, "{name}: {text}, całość {whole}");
+        // Ułamek milisekundy: dwa odczyty obok siebie dzieli mniej niż pauza.
+        assert!(t[2] >= 0.0 && t[2] < t[1], "{name}: {text}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn in_tests_time_moves_only_with_sleep() {
+    let dir = files("clock-timer-tests", &[("sowa.toml", TOML), ("src/main.sowa", TIMER_SPEC), ("impl/main.impl.sowa", TIMER_IMPL)]);
     for how in [&["test"][..], &["test", "--release"]] {
         let o = sowa(&dir, how, b"");
         assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);

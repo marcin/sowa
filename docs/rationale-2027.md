@@ -1082,6 +1082,30 @@ Zalecenie dla haseł się nie zmienia: służy do nich `password_hash`, bo zwyk�
 | `sha256` także w `crypto` | dwie nazwy na to samo |
 | liczenie w osobnym wątku serwera, jak `password_hash` | 1 MB trwa poniżej 1 ms, a przekazanie pracy też kosztuje |
 
+## Ile coś trwało: `clock.elapsed_ms()` (2027-01-02)
+
+**Stan: propozycja, zrobiona w obu kompilatorach.** Opis dla piszącego program: [Czas](design.md#czas).
+
+### Problem
+
+Program nie mógł zmierzyć, ile trwało jego własne działanie. `DateTime` ma dokładność jednej sekundy, a zegar komputera można w trakcie przestawić. Publiczne porównania szybkości języków, np. [related_post_gen](https://github.com/zupat/related_post_gen), wymagają, żeby program sam wypisał czas liczenia bez wczytywania danych, a to bywa kilka milisekund.
+
+### Decyzja
+
+- **`clock.elapsed_ms()` zwraca milisekundy od startu programu**, a różnica dwóch odczytów to czas tego, co było między nimi. Jednostka jest w nazwie, więc nie trzeba jej szukać w dokumentacji.
+- **Wynik to `Float`**, bo przy kilku milisekundach liczba całkowita myli się o kilkanaście procent.
+- **W testach liczy tylko `clock.sleep`.** Zaczyna od zera, więc funkcja, która mierzy czas, daje w `example` zawsze to samo.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| milisekundy w `DateTime` | każdy zapis czasu w bazie i w JSON-ie wyglądałby inaczej, a przestawienie zegara dalej psułoby pomiar |
+| milisekundy od 1970 roku | na liczbie nie widać, jaka to chwila, tak jak przy `clock.unix()`, a zegar można przestawić |
+| `Int` | pomiar 2,4 ms pokazałby 2 ms |
+| osobny typ na czas trwania | jeszcze jedno pojęcie do poznania, a `clock.sleep` bierze już zwykłą liczbę milisekund |
+| `clock.measure(() => …)` | wynik liczenia trzeba by wyjmować razem z czasem, a dwa odczyty i odejmowanie czyta się od razu |
+
 ## Biblioteka `crypto` (2027-01-01)
 
 **Stan: wydana wersja 0.3.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, szyfrowanie AES-256-GCM, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.

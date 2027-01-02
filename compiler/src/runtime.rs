@@ -7116,7 +7116,7 @@ pub struct DbShared {
 pub enum Cap {
     Db(Dc<dyn DbCalls>, u32),
     // `now` z sowa.toml to zegar, który stoi, a przesuwa go tylko sleep: o `slept` ms.
-    Clock { now: Option<V>, slept: Cell<i64>, sleep: fn(i64) -> Result<(), Ctl> },
+    Clock { now: Option<V>, slept: Cell<i64>, from: std::time::Instant, sleep: fn(i64) -> Result<(), Ctl> },
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     Server(Site, fn(Site, &V, &V) -> R),
@@ -11172,7 +11172,7 @@ pub fn mk_server(sp: &Spec) -> R {
 }
 pub fn mk_clock(sp: &Spec) -> R {
     let now = sp.now.map(parse_dt).transpose()?;
-    Ok(V::Cap(Rc::new(Cap::Clock { now, slept: Cell::new(0), sleep })))
+    Ok(V::Cap(Rc::new(Cap::Clock { now, slept: Cell::new(0), from: std::time::Instant::now(), sleep })))
 }
 pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
@@ -14167,7 +14167,12 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 V::DT(y, m, d, ..) if name == "today" => Ok(V::Date(y, m, d)),
                 t => Ok(t),
             },
-            (Cap::Clock { now, slept, sleep }, "sleep") => {
+            // Zegar, który stoi, liczy tylko to, co przespał, więc testy dają zawsze to samo.
+            (Cap::Clock { now, slept, from, .. }, "elapsed_ms") => Ok(V::Float(match now {
+                Some(_) => slept.get() as f64,
+                None => from.elapsed().as_nanos() as f64 / 1e6,
+            })),
+            (Cap::Clock { now, slept, sleep, .. }, "sleep") => {
                 let V::Int(ms) = arg(0, "ms") else { return terr(tr("clock.sleep: expected Int", "clock.sleep: oczekiwano Int")) };
                 if ms > 0 {
                     #[cfg(not(sowa_mini))]

@@ -294,6 +294,18 @@ pub mod time {
             self.0.checked_sub(t.0).ok_or(())
         }
     }
+    // Jak w std: CLOCK_UPTIME_RAW, którego zmiana godziny w systemie nie przestawia.
+    pub struct Instant(Duration);
+    impl Instant {
+        pub fn now() -> Instant {
+            let mut t = [0i64; 2];
+            unsafe { super::clock_gettime(8, &mut t) };
+            Instant(Duration::new(t[0] as u64, t[1] as u32))
+        }
+        pub fn elapsed(&self) -> Duration {
+            Instant::now().0.saturating_sub(self.0)
+        }
+    }
 }
 pub mod io {
     use super::prelude::v1::*;
