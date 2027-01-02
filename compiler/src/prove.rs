@@ -1003,6 +1003,14 @@ impl<'e, 'a> Run<'e, 'a> {
                 let int = |b: &Alt| b.head == "Int" && ["Money", "Float"].contains(&h);
                 let mine: Vec<&Alt> = alts.iter().filter(|b| b.head == h || int(b)).collect();
                 if !mine.iter().all(|b| int(b) || self.same_args(b, a)) {
+                    // Lista, której elementy mają inne warunki (Int(value >= 0 && value < n) zamiast Int(value >= 0)),
+                    // pasuje, gdy pasuje do nich każdy jej element.
+                    if let ([_], [_], "List", Some(t)) = (&mine[..], &alts[..], h, a.args.first()) {
+                        let each = self.alts_of(t);
+                        if self.all(v, &|r, x| r.fits(x, &each)) {
+                            return F::True;
+                        }
+                    }
                     return F::Opaque(format!("{} is {}", key, a.text()), true);
                 }
                 if mine.len() == alts.len() {
