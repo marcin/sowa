@@ -28,3 +28,13 @@ points(4, 3) == 2400
 ```
 
 Co 10 wierszy zaczyna się nowy poziom i klocki spadają szybciej.
+
+## Dźwięki
+
+| Kiedy ({tones}) | Co słychać |
+|---|---|
+| klocek ląduje | krótki, niski stuk |
+| znikają wiersze | tyle coraz wyższych tonów, ile wierszy |
+| koniec gry | cztery opadające tony |
+
+Przesuwanie, obracanie i opadanie klocka są ciche.
