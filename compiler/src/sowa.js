@@ -369,14 +369,18 @@ function openWindow(canvas, signal) {
     pixels = new Uint32Array(image.data.buffer);
     fit();
   };
-  // Obraz ma największą całkowitą wielokrotność, która mieści się w karcie, i ostre piksele, a większy od karty
-  // jest zmniejszony. Gdy strona sama wpisała rozmiar w style elementu, on zostaje.
+  // Ile pikseli ekranu ma jeden piksel CSS: na telefonie zwykle 3, a na Macu 2.
+  const density = () => globalThis.devicePixelRatio || 1;
+  // Obraz jest powiększony jak w aplikacji: na komputerze o największą całkowitą liczbę pikseli ekranu, która mieści
+  // się w karcie, a na telefonie aż wypełni całą szerokość albo wysokość. Większy od karty jest zmniejszony. Gdy
+  // strona sama wpisała rozmiar w style elementu, on zostaje.
   const fit = () => {
     if (!image || ownSize) return;
-    const times = Math.min(innerWidth / image.width, innerHeight / image.height);
+    const most = Math.min(innerWidth / image.width, innerHeight / image.height) * density();
+    const phone = globalThis.matchMedia?.("(pointer: coarse)").matches;
     fitted.add(canvas);
-    canvas.style.width = `${image.width * (times < 1 ? times : Math.floor(times))}px`;
-    canvas.style.imageRendering = times < 1 ? "auto" : "pixelated";
+    canvas.style.width = `${image.width * (most < 1 || phone ? most : Math.floor(most)) / density()}px`;
+    canvas.style.imageRendering = most < 1 ? "auto" : "pixelated";
   };
   addEventListener("resize", fit, { signal: listeners.signal });
   return {
@@ -385,7 +389,7 @@ function openWindow(canvas, signal) {
     pressed: () => pressed.splice(0),
     fingers: () => [...fingers.values()],
     touched: () => touched.splice(0),
-    size: () => ownSize ? [canvas.clientWidth, canvas.clientHeight] : [innerWidth, innerHeight],
+    size: () => (ownSize ? [canvas.clientWidth, canvas.clientHeight] : [innerWidth, innerHeight]).map((n) => Math.floor(n * density())),
     title: (text) => { document.title = text; },
     end: () => listeners.abort(),
     show: async (colors, width) => {

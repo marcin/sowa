@@ -214,18 +214,18 @@ fn saved(result: FileSaved | FileError) -> String
                 a+ż|left+a+ż\n\
                 |a+ż\n\
                 space|a+ż\n\
-                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 100x50 pl\n\
+                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 200x102 pl\n\
                 kod 0\n\
                 dźwięk 46305 0,0.5,-1\n\
                 dźwięk 46308 0.999969482421875\n\
-                obraz 3x2 75px 255,0,0,255,0,255,0,255,0,0,255,255,18,52,86,255,0,0,0,255,255,255,255,255\n\
+                obraz 3x2 76.5px 255,0,0,255,0,255,0,255,0,0,255,255,18,52,86,255,0,0,0,255,255,255,255,255\n\
                 fokus\n\
                 fokus\n\
                 fokus\n\
                 dźwięk zamknięty\n\
                 obrazy 8, klatki 12, tytuł Próba, zatrzymane klawisze 5\n";
     let files = r#"[["inne/plik","x"],["dane/a/zapis","\u0000ÿÅ"],["dane/b","Å¼Ã³"]]"#;
-    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("75px", "99px").replace("100x50", "100x100")));
+    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("76.5px", "100px").replace("200x102", "300x300")));
     // Program dostaje tylko to, co da mu strona.
     for (given, want) in [
         (&["sound", "files"][..], "Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)"),

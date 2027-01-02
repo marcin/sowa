@@ -1610,6 +1610,8 @@ Rozmiar jest w tych samych punktach, w których okno powiększa obraz: obraz tej
 
 Na telefonie obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe, np. 4,9 raza. Przy całkowitym gra o szerokości 246 punktów zajmowałaby na iPhonie 82% szerokości. Jedne piksele są przez to o punkt szersze od innych, ale na gęstym ekranie telefonu tego nie widać. Na komputerze okno ma od razu rozmiar obrazu, więc powiększenie zostaje całkowite.
 
+Strona w przeglądarce robi to samo co aplikacja: na telefonie wypełnia całą szerokość albo wysokość, a na komputerze powiększa całkowitą liczbę razy. Liczy przy tym prawdziwe piksele ekranu, nie piksele CSS, bo na telefonie jeden piksel CSS to zwykle 3 na 3 piksele ekranu i całkowite powiększenie zostawiało szerokie czarne pasy.
+
 ### Język człowieka
 
 Gra w dwóch językach ma od razu pokazać ten, w którym człowiek używa telefonu. `window.language()` podaje jego kod, np. `pl`.

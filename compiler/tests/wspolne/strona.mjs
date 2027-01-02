@@ -33,11 +33,14 @@ globalThis.addEventListener = () => {};
 globalThis.innerWidth = 100;
 Object.defineProperty(globalThis, "navigator", { value: { language: "pl-PL" } });
 
-// Element jest jeden, tak jak na stronie z przyciskiem „Uruchom jeszcze raz”, a za drugim razem karta jest wyższa.
+// Element jest jeden, tak jak na stronie z przyciskiem „Uruchom jeszcze raz”, a za drugim razem karta jest na telefonie.
 const canvas = new EventTarget();
 canvas.style = { width: "" };
 for (let i = 0; i < 2; i++) {
-  globalThis.innerHeight = 50 * (i + 1);
+  const phone = i === 1;
+  globalThis.innerHeight = phone ? 100 : 51;
+  globalThis.devicePixelRatio = phone ? 3 : 2;
+  globalThis.matchMedia = (query) => ({ matches: phone && query === "(pointer: coarse)" });
   const seen = [];
   globalThis.AudioContext = class {
     constructor({ sampleRate }) { Object.assign(this, { sampleRate, state: "running", currentTime: 1 }); }
