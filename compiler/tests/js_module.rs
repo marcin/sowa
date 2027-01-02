@@ -24,7 +24,7 @@ fn funkcje_daja_to_samo_co_w_wasm() {
     }
     assert!(!dir.join(".sowa/app.js").exists());
 
-    let all = "above,countdown,deep,discount,div,inner,later,longest,maker,minus,page,rich,sales.label,sales.status,sales.total,sorted,sum";
+    let all = "above,countdown,deep,discount,div,inner,later,longest,maker,minus,page,rich,sales.label,sales.old.paid.total,sales.status,sales.total,sorted,sum";
     let o = build_js(&dir, all);
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
     assert!(o.text().contains(&format!("funkcje dla JavaScriptu: {}\n", all.replace(',', ", "))), "{}", o.text());

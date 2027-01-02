@@ -167,6 +167,9 @@ pub fn functions_project(name: &str) -> PathBuf {
                  fn status(order: Order) -> Status\n  if order.total > 0\n    return Paid(total: order.total)\n  return Open\n\n\
                  fn label(status: Status) -> String\n  return to_string(status)\n",
             ),
+            // W sales/old nie ma plików, jest tylko katalog niżej.
+            ("src/sales/old/paid/all.sowa", "fn total(orders: List<sales.Order>) -> Money\n"),
+            ("impl/sales/old/paid/all.impl.sowa", "fn total(orders: List<sales.Order>) -> Money\n  return sales.total(orders) * 2\n"),
         ],
     )
 }
@@ -190,6 +193,7 @@ pub const PL: &[(&str, &str)] = &[
     ("app.later('2027-01-01', '2026-12-31')", "\"2027-01-01\""),
     ("app.page('<i>')", "\"<b>&lt;i&gt;</b>\""),
     ("app.sales.total([{ total: 1.1 }, { total: 2.2 }])", "3.3"),
+    ("[app.sales.old.paid.total([{ total: 1.1 }]), Object.keys(app.sales).join(), Object.keys(app.sales.old).join()]", r#"[2.2,"label,old,status,total","paid"]"#),
     ("app.rich()", "Error: błąd programu: kwota 90071992547409.92 jest za duża dla JavaScriptu"),
     // Po przerwanym programie następne wywołanie działa.
     ("app.deep(0)", "Error: błąd programu: zbyt głęboka rekurencja"),

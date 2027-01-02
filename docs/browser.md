@@ -76,7 +76,7 @@ Strona może też zawołać pojedynczą funkcję z `src/`, bez uruchamiania cał
 
 Dla 12 sztuk strona pokazuje `Rabat: 5%`. Dla 0 sztuk `discount` rzuca wyjątek, bo `Quantity` to liczba od 1 do 1000: warunki z typów działają też tutaj. Strona pokazuje wtedy `Podaj liczbę sztuk od 1 do 1000`.
 
-- **Które funkcje:** wszystkie z `src/`, które nie mają uprawnień. Ich listę wypisuje `sowa build`. Funkcja z `src/sales/` to `app.sales.discount`, a wprost z `src/` to `app.sell`. W bibliotece są to funkcje z `src/<nazwa>.sowa`, a `main` nie jest potrzebny.
+- **Które funkcje:** wszystkie z `src/`, które nie mają uprawnień. Ich listę wypisuje `sowa build`. Funkcja z `src/sales/` to `app.sales.discount`, z `src/sales/reports/` to `app.sales.reports.total`, a wprost z `src/` to `app.sell`. W bibliotece są to funkcje z `src/<nazwa>.sowa`, a `main` nie jest potrzebny.
 - **Dane mają taki kształt jak w JSON-ie:** rekord to obiekt, lista to tablica, `Money` to liczba, data to tekst, `NoValue` to `null`, wariant bez danych to tekst `"Issued"`, a z danymi obiekt `{ $v: "Circle", r: 2 }`.
 - **Błąd z typu wyniku to zwykły wynik,** np. `"Unknown"`. Wyjątek oznacza zły argument albo błąd programu.
 - **Przy złym argumencie `e.param` to nazwa parametru,** np. `"quantity"`, więc formularz wie, przy którym polu pokazać własny tekst. `e.message` ma dokładny opis dla programisty. Błąd programu nie ma `e.param`.

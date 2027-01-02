@@ -145,7 +145,8 @@ impl Names {
 
     // Błąd, gdy aplikacja nie może użyć nazwy `n` z biblioteki `lib`.
     fn denied(&self, lib: &str, n: &str) -> Option<String> {
-        let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && n.starts_with(char::is_uppercase));
+        let last = n.rsplit('.').next().unwrap();
+        let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && last.starts_with(char::is_uppercase));
         let found = if is_type { self.ty(n) } else { self.fns.get(n).copied() };
         let (what, internal, only) = if is_type { (tr("type", "typu"), tr("internal", "wewnętrzny"), tr("types", "typy")) } else { (tr("function", "funkcji"), tr("internal", "wewnętrzna"), tr("functions", "funkcje")) };
         match found {
@@ -725,7 +726,7 @@ pub fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &
         let Item::Type(TypeDecl { body: TypeBody::Rhs(terms), .. }) = it else { continue };
         for t in terms {
             let TypeExpr::Name { name, line, .. } = t else { continue };
-            let Some((lib, n)) = split(name) else { continue };
+            let Some((lib, n)) = name.rsplit_once('.') else { continue };
             if let Some((true, ty)) = libs.get(lib).and_then(|l| l.variants.get(n)) {
                 let m = t!("{} is a variant from elsewhere; for your own type write the whole type {}.{}", "{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
                 diags.push(Diag::new(&f.path, *line, m));
@@ -734,26 +735,44 @@ pub fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &
     }
 }
 
-// Nazwa z biblioteki w kodzie aplikacji: zamienia `lib.nazwa` w wyrażeniu na jedną nazwę i sprawdza, czy
-// biblioteka ją udostępnia.
+// Nazwa z kropkami w wyrażeniu, np. `orders.old`; None, gdy to coś innego.
+fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Ident(n) => Some(n.clone()),
+        ExprKind::Field { obj, name } => Some(format!("{}.{}", dotted(obj)?, name)),
+        _ => None,
+    }
+}
+
+// Nazwa z biblioteki albo katalogu w kodzie aplikacji: zamienia `lib.nazwa` w wyrażeniu na jedną nazwę i sprawdza,
+// czy biblioteka ją udostępnia.
 pub fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut Vec<Diag>) {
     let (name, line) = match &n {
         Node::Type(TypeExpr::Name { name, line, .. }) => (name.clone(), *line),
         Node::Pat(Pat::Name { name, .. }, line) => (name.clone(), *line),
         Node::Expr(x) => match &x.kind {
-            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match &obj.kind {
-                ExprKind::Ident(lib) => (format!("{}.{}", lib, name), x.line),
-                ExprKind::Field { obj, name: lib } if matches!(&obj.kind, ExprKind::Ident(r) if r == RUST) => (format!("{}.{}.{}", RUST, lib, name), x.line),
-                _ => return,
+            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match dotted(obj) {
+                Some(lib) => (format!("{}.{}", lib, name), x.line),
+                None => return,
             },
             _ => return,
         },
         _ => return,
     };
-    let Some((lib, own)) = split(&name) else { return };
+    let Some((mut lib, _)) = name.rsplit_once('.') else { return };
+    // W wyrażeniu zły środek nazwy jest osobnym węzłem, a typ i wzorzec to od razu cała nazwa.
+    while !matches!(n, Node::Expr(_)) && !libs.contains_key(lib) {
+        let Some((start, _)) = lib.rsplit_once('.') else { return };
+        lib = start;
+    }
     let Some(names) = libs.get(lib) else { return };
+    let own = &name[lib.len() + 1..];
     let is_fn = names.ty(own).is_none();
-    let msg = names.denied(lib, own).or_else(|| match &n {
+    // Początek dłuższej nazwy, np. `orders.old` z `orders.old.total(x)`. W `orders.old(x)` to już funkcja.
+    let start = matches!(&n, Node::Expr(Expr { kind: ExprKind::Field { .. }, .. })) && libs.contains_key(&name);
+    let msg = if start { None } else { names.denied(lib, own) };
+    let msg = msg.or_else(|| match &n {
+        _ if start => None,
         Node::Expr(x) => match &x.kind {
             ExprKind::Method { targs, .. } => (!targs.is_empty()).then(|| t!("{} does not take a type in < >", "{} nie bierze typu w < >", name)),
             _ => is_fn.then(|| t!("{} is a function{}: call it with arguments in parentheses", "{} to funkcja{}: wywołaj ją z argumentami w nawiasach", name, if names.dir.is_none() { tr(" from the library", " z biblioteki") } else { "" })),

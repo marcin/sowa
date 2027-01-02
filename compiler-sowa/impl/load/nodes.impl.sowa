@@ -317,7 +317,7 @@ fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
 
 // Nazwa z innej biblioteki, tak jak ta biblioteka nazywa się w projekcie, który dostaje kopię.
 fn linked_name(pass: Rename, name: String) -> String
-  prefix = names.prefix_of(name)
+  prefix = names.library_of(name)
   place = get(pass.links, prefix) as String or return name
   return place + "." + drop_prefix(name, prefix + ".")
 

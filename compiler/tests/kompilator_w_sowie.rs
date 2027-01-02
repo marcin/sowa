@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/directories.rs"]
+mod directories;
 #[path = "wspolne/dropped.rs"]
 mod dropped;
 #[path = "wspolne/fields.rs"]
@@ -152,6 +154,9 @@ mod bootstrap {
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
+        for (name, files, _) in super::directories::right() {
+            write_all(&dir, &format!("examples/{name}"), &files);
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -249,6 +254,13 @@ mod bootstrap {
             for (project, lang) in inside.flat_map(|p| LANGUAGES.map(|l| (p, l))) {
                 let failed = same_check(&sowa, &format!("{name}/{project}"), lang, &dir);
                 assert!(failed || project != "app", "{name}: aplikacja ma mieć błąd");
+            }
+        }
+        for (name, files, _) in super::directories::wrong() {
+            write_all(&dir, &format!("dirs/{name}"), &files);
+            for lang in LANGUAGES {
+                let failed = same_check(&sowa, &format!("dirs/{name}"), lang, &dir);
+                assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }
         fs::remove_dir_all(&dir).unwrap();
@@ -793,13 +805,13 @@ fn poprawna(k: Kolor, n: Int) -> Int
             ],
         ),
         (
-            "funkcje-do-testow-za-gleboko",
+            "funkcje-do-testow-zly-katalog",
             &[
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
-                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/a/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
             ],
         ),
         (

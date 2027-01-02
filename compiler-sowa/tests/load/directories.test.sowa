@@ -1,0 +1,128 @@
+fn write_app(call: String, files: Files) -> FileSaved | FileError
+  desc Program app z katalogami orders, orders/reports i shop/pages. W src/shop nie ma plików. main wypisuje wynik call.
+  try files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n")
+  try files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n")
+  try files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(" + call + "))\n")
+  try files.write("app/src/orders/all.sowa", "type Status = Open | Closed\n\nfn count(n: Int) -> Int\n")
+  try files.write("app/impl/orders/all.impl.sowa", "fn count(n: Int) -> Int\n  return n\n")
+  try files.write("app/src/orders/reports/all.sowa", join([
+    "type Report = Empty | Sum(n: Int)",
+    "",
+    "fn total(n: Int) -> Int",
+    "",
+    "fn report(s: orders.Status) -> Report",
+  ], "\n") + "\n")
+  try files.write("app/impl/orders/reports/all.impl.sowa", join([
+    "fn total(n: Int) -> Int",
+    "  return orders.count(n) + 1",
+    "",
+    "fn report(s: orders.Status) -> Report",
+    "  match s",
+    "    orders.Open => return Empty",
+    "    orders.Closed => return Sum(n: total(1))",
+  ], "\n") + "\n")
+  try files.write("app/src/shop/pages/all.sowa", "fn shown(r: orders.reports.Report) -> String\n")
+  return files.write("app/impl/shop/pages/all.impl.sowa", join([
+    "fn shown(r: orders.reports.Report) -> String",
+    "  match r",
+    "    orders.reports.Empty => return \"nic\"",
+    "    orders.reports.Sum s => return to_string(s.n)",
+  ], "\n") + "\n")
+
+test Katalog w katalogu liczy się w nazwie, także gdy katalog nad nim nie ma plików
+  write_app("shop.pages.shown(orders.reports.report(orders.Open))", files) is FileSaved
+  r = run_main(args: ["check", "app"])
+  r.errors == ""
+  r.code == 0
+
+test Zła nazwa z katalogu w katalogu
+  hint = "; zmienna nie może nazywać się jak katalog\n"
+  write_app("orders.reports.sum(4)", files) is FileSaved
+  sum = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  sum == "błąd: impl/main.impl.sowa:2: w src/orders/reports nie ma funkcji sum (są: report, total)" + hint
+  write_app("orders.raports.total(4)", files) is FileSaved
+  middle = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  middle == "błąd: impl/main.impl.sowa:2: w src/orders nie ma funkcji raports (są: count)" + hint
+  write_app("orders.reports.total", files) is FileSaved
+  value = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  value == "błąd: impl/main.impl.sowa:2: orders.reports.total to funkcja: wywołaj ją z argumentami w nawiasach\n"
+  write_app("orders.reports", files) is FileSaved
+  directory = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  directory == "błąd: impl/main.impl.sowa:2: nieznana nazwa orders.reports\napp: 1 błąd\n"
+
+test Zła nazwa typu z katalogu w katalogu
+  hint = "; zmienna nie może nazywać się jak katalog\n"
+  write_app("1", files) is FileSaved
+  files.write("app/src/shop/pages/all.sowa", "fn shown(r: orders.reports.Raport) -> String\n") is FileSaved
+  end = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  end == "błąd: src/shop/pages/all.sowa:1: w src/orders/reports nie ma typu Raport (są: Report)" + hint
+  files.write("app/src/shop/pages/all.sowa", "fn shown(r: orders.raports.Report) -> String\n") is FileSaved
+  middle = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  middle == "błąd: src/shop/pages/all.sowa:1: w src/orders nie ma typu raports.Report (są: Status)" + hint
+
+test Nazwa z małej litery bez kropki to zwykły typ, a nie katalog
+  write_app("1", files) is FileSaved
+  files.write("app/src/shop/pages/all.sowa", "fn shown(r: report) -> String\n") is FileSaved
+  files.write("app/impl/shop/pages/all.impl.sowa", "fn shown(r: report) -> String\n  return \"\"\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  contains(r.errors, "\nbłąd: src/shop/pages/all.sowa:1: nieznany typ report\napp: 2 błędy\n")
+
+test Nazwa pliku może być dowolna, bo nie wchodzi do kodu
+  write_app("orders.half(4)", files) is FileSaved
+  files.write("app/src/orders/New-half.sowa", "fn half(n: Int) -> Int\n") is FileSaved
+  files.write("app/impl/orders/New-half.impl.sowa", "fn half(n: Int) -> Int\n  return n / 2\n") is FileSaved
+  run_main(args: ["check", "app"]).errors == ""
+
+test Każdy katalog na ścieżce musi mieć dobrą nazwę, a błąd jest jeden na katalog
+  write_app("1", files) is FileSaved
+  files.write("app/src/orders/Old/new/all.sowa", "type Age = Int\n") is FileSaved
+  files.write("app/src/orders/Old/new/more.sowa", "type Size = Int\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  rule = " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką\n"
+  r.errors == "błąd: src/orders/Old/new/all.sowa: nazwa katalogu \"Old\"" + rule
+
+test Nazwę biblioteki zajmuje tylko katalog wprost w src/
+  write_app("1", files) is FileSaved
+  toml = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\n"
+  files.write("app/sowa.toml", toml + "shop = { path = \"lib\" }\nshop = { path = \"lib\" }\n") is FileSaved
+  taken = run_main(args: ["check", "app", "--lang", "pl"]).errors
+  taken == "błąd: sowa.toml:8: shop to także katalog src/shop; nazwij bibliotekę inaczej: shop_lib = { path = \"lib\", name = \"shop\" }\n"
+  files.write("app/sowa.toml", toml + "pages = { path = \"lib\" }\n") is FileSaved
+  files.write("app/lib/sowa.toml", "[project]\nname = \"pages\"\n") is FileSaved
+  files.write("app/lib/src/pages.sowa", "fn one() -> Int\n") is FileSaved
+  files.write("app/lib/impl/pages.impl.sowa", "fn one() -> Int\n  return 1\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Katalog src/rust przeszkadza tylko bibliotekom w Ruście
+  write_app("rust.one()", files) is FileSaved
+  files.write("app/src/rust/all.sowa", "fn one() -> Int\n") is FileSaved
+  files.write("app/impl/rust/all.impl.sowa", "fn one() -> Int\n  return 1\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+  toml = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nshop = { rust = \"lib\" }\n"
+  files.write("app/sowa.toml", toml) is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  r.errors == "błąd: src/rust/all.sowa: katalog src/rust musi nazywać się inaczej, bo w kodzie rust. stoi przed bibliotekami w Ruście\n"
+
+test Biblioteka może mieć katalogi w katalogach i inne biblioteki
+  write_app("lib.length(lib.Line(n: 4)) ", files) is FileSaved
+  toml = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"lib\" }\nother = { path = \"other\" }\n"
+  files.write("app/sowa.toml", toml) is FileSaved
+  // Funkcja aplikacji może nazywać się tak, jak prywatna funkcja biblioteki.
+  files.write("app/src/own.sowa", "fn helper(n: Int) -> Int\n") is FileSaved
+  files.write("app/impl/own.impl.sowa", "fn helper(n: Int) -> Int\n  return n\n") is FileSaved
+  files.write("app/lib/sowa.toml", "[project]\nname = \"lib\"\n\n[libraries]\nother = { path = \"../other\" }\n") is FileSaved
+  files.write("app/lib/src/lib.sowa", "type Shape = Line(n: Int) | other.Dot\n\nfn length(s: Shape) -> Int\n") is FileSaved
+  files.write("app/lib/impl/lib.impl.sowa", join([
+    "fn length(s: Shape) -> Int",
+    "  match s",
+    "    Line l => return helper(l.n)",
+    "    other.Dot => return 0",
+    "",
+    "fn helper(n: Int) -> Int",
+    "  return parts.old.same(n)",
+  ], "\n") + "\n") is FileSaved
+  files.write("app/lib/src/parts/old/all.sowa", "fn same(n: Int) -> Int\n") is FileSaved
+  files.write("app/lib/impl/parts/old/all.impl.sowa", "fn same(n: Int) -> Int\n  return n\n") is FileSaved
+  files.write("app/other/sowa.toml", "[project]\nname = \"other\"\n") is FileSaved
+  files.write("app/other/src/other.sowa", "type Dot\n  size: Int\n") is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""

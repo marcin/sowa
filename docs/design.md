@@ -1191,8 +1191,9 @@ fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.To
 - **Bez przedrostka** są nazwy z własnego katalogu i z plików, które leżą wprost w `src/`. Tam trzyma się typy wspólne, np. `Quantity` w `src/types.sowa`.
 - **Nazwa pliku nie wchodzi do nazwy.** `total` z `src/sales/orders.sowa` to `sales.total`.
 - Dwa katalogi mogą mieć te same nazwy (`catalog.describe` i `sales.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
-- Jest jeden poziom katalogów. Gdy to za mało, robi się nowy katalog obok albo bibliotekę.
-- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Nie może się tak nazywać zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
+- **Katalog w katalogu też się liczy.** `total` z `src/sales/reports/yearly.sowa` to `sales.reports.total`. Poziomów może być dowolnie dużo, ale nazwa rośnie z każdym, więc zwykle wystarcza jeden albo dwa.
+- Nazwę pisze się zawsze od `src/`: w `src/sales/` też jest `sales.reports.total`, a nie `reports.total`. W `src/sales/reports/` nazwa z `src/sales/` ma przedrostek `sales.`, tak jak wszędzie indziej.
+- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Tak jak katalog wprost w `src/` nie może nazywać się zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
 - Do własnego typu wpisuje się cały typ z innego katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę katalogu.
 - Tak samo pisze się w `docs/`: `{sales.discount}` i `sales.discount(49) == 5` w bloku `sowa`.
 

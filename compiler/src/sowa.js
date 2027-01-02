@@ -61,8 +61,10 @@ function functions(app, env) {
   };
   for (const { name } of WebAssembly.Module.exports(app)) {
     if (!name.startsWith("sowa:")) continue;
-    const [own, dir] = name.slice(5).split(".").reverse();
-    const place = dir ? all[dir] ??= Object.create(null) : all;
+    // `sales.old.total` to all.sales.old.total.
+    const dirs = name.slice(5).split(".");
+    const own = dirs.pop();
+    const place = dirs.reduce((at, dir) => at[dir] ??= Object.create(null), all);
     place[own] = (...args) => call(name, args);
   }
   return all;

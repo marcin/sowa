@@ -446,7 +446,7 @@ fn sorted_sections(toml: Map<String, List<TomlEntry>>) -> Map<String, List<TomlE
 // z katalogu dostają nazwę z kropką, a następne etapy widzą zwykłe funkcje i typy.
 
 fn attach_dirs(project: Project) -> Project | LoadError
-  dirs = distinct(project.files.map(f => names.dir_of(f)).filter(d => d != ""))
+  dirs = all_dirs(project.files)
   // `{orders.total}` to odnośnik tylko wtedy, gdy jest katalog orders.
   docs = project.docs.map(d => d with refs: d.refs.filter(r => is_reference(dirs, r.name)))
   diags = dir_problems(project)
@@ -471,48 +471,72 @@ fn attach_dirs(project: Project) -> Project | LoadError
 fn is_reference(dirs: List<String>, name: String) -> Bool
   return not contains(name, ".") || contains(dirs, at(split(name, "."), 0))
 
+fn all_dirs(files: List<SourceFile>) -> List<String>
+  var out = []
+  for f in files
+    for d in places_of(f)
+      if not contains(out, in_code(d.path))
+        out = out + [in_code(d.path)]
+  return out
+
+// `orders/old` tak, jak stoi w kodzie, i z powrotem.
+fn in_code(path: String) -> String
+  return join(split(path, "/"), ".")
+
+fn on_disk(dir: String) -> String
+  return join(split(dir, "."), "/")
+
+// Katalog pliku razem z katalogami wyżej, `orders` i `orders/old` z `orders/old/total`: ten plik zajmuje nazwę orders,
+// choćby nic innego tam nie było.
+fn places_of(file: SourceFile) -> List<Place>
+  parts = split(file.module, "/")
+  var out = []
+  var path = ""
+  for name in parts
+    path = path + name
+    if len(out) + 1 < len(parts)
+      out = out + [Place(path: path, name: name)]
+    path = path + "/"
+  return out
+
+type Place
+  path: String
+  name: String
+
 fn dir_problems(project: Project) -> List<Diag>
   var out = []
   var dirs = []
   for f in project.files
-    d = names.dir_of(f)
-    root = root_dir(project, f)
-    if len(split(f.module, "/")) > 2
-      // Ten sam plik jest też wśród testów, niżej.
-      if not f.is_test
-        out = out + [Diag(file: f.path, line: 0, message: Text(
-          en: root + "/ has only one level of directories; move the file to " + root + "/" + d + "/",
-          pl: "w " + root + "/ jest tylko jeden poziom katalogów; przenieś plik do " + root + "/" + d + "/",
-        ))]
-    else if d != "" && not contains(dirs, d)
-      if not good_name(d)
-        message = Text(
-          en: "directory name " + names.quote(d) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
-          pl: "nazwa katalogu " + names.quote(d) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
-        )
-        out = out + [Diag(file: f.path, line: 0, message: message)]
-      if d == "rust" && any_rust(project)
-        message = Text(
-          en: "directory " + root + "/rust needs another name, because rust. in the code stands before Rust libraries",
-          pl: "katalog " + root + "/rust musi nazywać się inaczej, bo w kodzie rust. stoi przed bibliotekami w Ruście",
-        )
-        out = out + [Diag(file: f.path, line: 0, message: message)]
-      // Przy powtórzonym wpisie wystarczy pierwszy.
-      var reported = false
-      for e in section(project.toml, "libraries")
-        if e.key == d && not is_rust(e) && not reported
-          out = out + [toml_diag(e.line, Text(
-            en: d + " is also the directory " + root + "/" + d + "; give the library another name: " + free_entry(project, e),
-            pl: d + " to także katalog " + root + "/" + d + "; nazwij bibliotekę inaczej: " + free_entry(project, e),
-          ))]
-          reported = true
-      dirs = dirs + [d]
-  for f in project.tests
-    if len(split(f.module, "/")) > 2
-      out = out + [Diag(file: f.path, line: 0, message: Text(
-        en: project.tests_dir + "/ has only one level of directories, like " + project.src_dir + "/",
-        pl: "w " + project.tests_dir + "/ jest tylko jeden poziom katalogów, tak jak w " + project.src_dir + "/",
+    for d in places_of(f)
+      if not contains(dirs, d.path)
+        out = out + place_problems(project, f, d)
+        dirs = dirs + [d.path]
+  return out
+
+fn place_problems(project: Project, file: SourceFile, dir: Place) -> List<Diag>
+  root = root_dir(project, file)
+  var out = []
+  if not good_name(dir.name)
+    message = Text(
+      en: "directory name " + names.quote(dir.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa katalogu " + names.quote(dir.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+    )
+    out = out + [Diag(file: file.path, line: 0, message: message)]
+  if dir.path == "rust" && any_rust(project)
+    message = Text(
+      en: "directory " + root + "/rust needs another name, because rust. in the code stands before Rust libraries",
+      pl: "katalog " + root + "/rust musi nazywać się inaczej, bo w kodzie rust. stoi przed bibliotekami w Ruście",
+    )
+    out = out + [Diag(file: file.path, line: 0, message: message)]
+  // Przy powtórzonym wpisie wystarczy pierwszy.
+  var reported = false
+  for e in section(project.toml, "libraries")
+    if e.key == dir.path && not is_rust(e) && not reported
+      out = out + [toml_diag(e.line, Text(
+        en: e.key + " is also the directory " + root + "/" + e.key + "; give the library another name: " + free_entry(project, e),
+        pl: e.key + " to także katalog " + root + "/" + e.key + "; nazwij bibliotekę inaczej: " + free_entry(project, e),
       ))]
+      reported = true
   return out
 
 fn root_dir(project: Project, file: SourceFile) -> String
@@ -532,7 +556,7 @@ fn dir_names(project: Project, dir: String, root: Names, root_files: List<Source
     // Nazwa z kropką w unii to typ z innego katalogu albo biblioteki.
     if has_key(defined.variants, v) && not has_key(root.types, v) && not contains(v, ".")
       variants = put(variants, v, try_variant(all, v))
-  return defined with variants: variants, dir: Named(name: project.src_dir + "/" + dir)
+  return defined with variants: variants, dir: Named(name: project.src_dir + "/" + on_disk(dir))
 
 fn try_variant(all: Names, name: String) -> OwnVariant
   return get(all.variants, name) as OwnVariant or OwnVariant(public: true, owner: "")
@@ -544,8 +568,8 @@ fn repeated_names(project: Project, root: Names, known: Known) -> List<Diag>
     if d != ""
       own = find_names(known, d) as Names or no_names()
       end = Text(
-        en: " is already directly in " + project.src_dir + "/, so in directory " + d + " it needs another name",
-        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + d + " musi nazywać się inaczej",
+        en: " is already directly in " + project.src_dir + "/, so in directory " + on_disk(d) + " it needs another name",
+        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + on_disk(d) + " musi nazywać się inaczej",
       )
       for p in item_places(f)
         if is_public(root, p.name)
@@ -1043,7 +1067,7 @@ fn other_calls(file: SourceFile, own: Names, links: Map<String, String>) -> List
       ExprNode e =>
         match e.expr.kind
           Call c =>
-            in_library = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || has_key(links, names.prefix_of(c.name))
+            in_library = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || has_key(links, names.library_of(c.name))
             if not in_library && not starts_with(c.name, rust_call())
               out = out + [c.name]
           _ => _ = n
@@ -1075,7 +1099,7 @@ fn library_names(project: Project) -> Names
   others = project.libs.map(l => code_name(l.name, l.proj))
   var variants = empty_map()
   for v in keys(own.variants)
-    if not contains(others, names.prefix_of(v))
+    if not contains(others, names.library_of(v))
       variants = put(variants, v, try_variant(own, v))
   return own with variants: variants
 

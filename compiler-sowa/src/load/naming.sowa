@@ -15,8 +15,8 @@ fn find_names(known: Known, place: String) -> Names | NoKey
 
 fn place_name(known: Known, object: Expr) -> String
   desc
-    Katalog albo biblioteka z `known`, która stoi w kodzie przed kropką: `orders` albo `rust.gzip`. Pusty
-    tekst, gdy to coś innego.
+    Katalog albo biblioteka z `known`, która stoi w kodzie przed kropką: `orders`, `orders.old` albo `rust.gzip`.
+    Pusty tekst, gdy to coś innego.
 
 fn is_public(own: Names, name: String) -> Bool
 

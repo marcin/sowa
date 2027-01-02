@@ -86,35 +86,37 @@ fn place_name(known: Known, object: Expr) -> String
     return name
   return ""
 
+// Nazwa z kropkami, np. `orders.old`; pusta, gdy to coś innego.
 fn written_name(object: Expr) -> String
   match object.kind
     Ident i => return i.name
     FieldOf f =>
-      match f.object.kind
-        Ident i =>
-          if i.name == "rust"
-            return "rust." + f.name
-          return ""
-        _ => return ""
+      start = written_name(f.object)
+      if start == ""
+        return ""
+      return start + "." + f.name
     _ => return ""
 
 // `orders` i `total` z `orders.total` jako jedna nazwa; pusta, gdy przed kropką nie stoi nic z `known`.
 fn qualified_name(known: Known, object: Expr, name: String) -> String
   place = place_name(known, object)
-  if place != ""
-    return place + "." + name
-  match object.kind
-    FieldOf f =>
-      // Sam obiekt też może być już nazwą, np. wariantem `orders.Open`.
-      inner = qualified_name(known, f.object, f.name)
-      if inner == "" || refusal(known, inner, AsValue).en != ""
-        return ""
-      return inner + "." + name
-    _ => return ""
+  if place == ""
+    return ""
+  return place + "." + name
+
+// Typ i wzorzec to od razu cała nazwa, więc początek z `known` może być krótszy: `orders` w `orders.zly.Status`.
+fn known_start(known: Known, name: String) -> String
+  place = names.prefix_of(name)
+  if place == "" || has_key(known.places, place)
+    return place
+  return known_start(known, place)
 
 // Dlaczego nie wolno tak użyć nazwy; pusty tekst, gdy wolno.
 fn refusal(known: Known, name: String, use: Use) -> Text
-  place = names.prefix_of(name)
+  // Początek dłuższej nazwy, np. `orders.old` z `orders.old.total(x)`. W `orders.old(x)` to już funkcja.
+  if use is AsValue && has_key(known.places, name)
+    return names.no_text()
+  place = known_start(known, name)
   own = drop_prefix(name, place + ".")
   match find_names(known, place)
     NoKey => return names.no_text()
@@ -145,7 +147,7 @@ fn refusal(known: Known, name: String, use: Use) -> Text
 
 fn denied(there: Names, place: String, name: String) -> Text
   shown = type_public(there, name)
-  if shown is Bool || (not has_key(there.fns, name) && is_upper_start(name))
+  if shown is Bool || (not has_key(there.fns, name) && is_upper_start(drop_prefix(name, names.prefix_of(name) + ".")))
     return denied_as(there, place, name, shown, there.types, type_words())
   return denied_as(there, place, name, get(there.fns, name), there.fns, function_words())
 

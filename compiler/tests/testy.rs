@@ -308,8 +308,8 @@ fn directories() {
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     assert!(fast.text().contains("przykłady: 2") && fast.text().contains("testy: 2"), "{}", fast.text());
     same("katalogi", &fast, &sowa(&dir, &["test", "--release"], b""));
-    let out = sowa(&with("glebiej", &[("tests/a/b/c.test.sowa", "test A\n  1 == 1\n")]), &["check"], b"");
-    assert!(out.stderr.contains("w tests/ jest tylko jeden poziom katalogów"), "{}", out.stderr);
+    let out = sowa(&with("glebiej", &[("tests/a/b/c.test.sowa", "test A\n  1 == 1\n")]), &["test"], b"");
+    assert!(out.code == Some(0) && out.text().contains("testy: 1"), "{}{}", out.text(), out.stderr);
 }
 
 fn git(dir: &Path, args: &[&str]) {

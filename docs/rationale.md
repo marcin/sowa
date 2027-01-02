@@ -862,7 +862,6 @@ Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `
 - **Jedna przestrzeń nazw mimo katalogów (tak było dotąd):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
 - **`import` na początku pliku:** żeby wiedzieć, skąd jest `total(x)`, trzeba wrócić na górę pliku, a w diffie tej góry często nie widać. Agent musiałby też pilnować listy importów.
 - **Nazwa pliku w przedrostku (`sales.orders.total`):** dłużej, a podział pliku na dwa psułby wywołania w całym programie.
-- **Kilka poziomów (`shop.sales.orders.total`):** długie nazwy zachęcają do skrótów, a skróty to znowu `import`. Jeden poziom i biblioteki powinny wystarczyć. Do sprawdzenia na dużym programie.
 - **Nazwy ze `src/` do przesłonięcia w katalogu:** `Quantity` w jednym pliku znaczyłoby co innego niż w drugim, a z samego kodu nie byłoby tego widać.
 - **Przedrostek także we własnym katalogu:** w `src/sales/` każda linia powtarzałaby `sales.`. Wolno tak napisać, ale nie trzeba.
 
@@ -871,6 +870,20 @@ Koszty:
 - Nazwa katalogu zajmuje nazwę zmiennej, tak jak nazwa biblioteki. Przy katalogu `orders` nie ma zmiennej `orders`.
 - Przeniesienie funkcji do innego katalogu zmienia jej nazwę w całym programie, a `sowa review` pokazuje je jako usuniętą i nową funkcję.
 - Każdy katalog widzi każdy inny. Nie da się zapisać, że `catalog` nie może używać `sales`.
+
+### Katalogi w katalogach (2027-01-02)
+
+Na początku był jeden poziom, z uwagą „do sprawdzenia na dużym programie”. W aplikacji webowej ten jeden poziom zajmują od razu działy (`billing/`, `crm/`), a raporty w dużym dziale też chcą własnego katalogu. Dlatego liczy się każdy katalog: `src/billing/reports/sales.sowa` daje `billing.reports.total(x)`. Reguła jest ta sama, co dla jednego poziomu, a ścieżkę do pliku widać w nazwie. Odrzucone:
+
+- **Jeden poziom i biblioteki:** biblioteka ma własne `sowa.toml`, wersję i testy. To za dużo na trzy pliki z raportami, które i tak znają typy aplikacji.
+- **Drugi poziom tylko dla porządku, bez wpływu na nazwę:** `billing.total` mogłoby leżeć w `billing/`, `billing/reports/` albo `billing/old/`, a czytający musiałby szukać.
+- **Nazwy z katalogu wyżej bez przedrostka (w `billing/reports/` samo `find_invoice`):** krócej, ale nowa funkcja `total` w `billing/` psułaby `billing/reports/`, które ma własne `total`. Trzeba by też pamiętać, które katalogi są wyżej.
+- **Nazwa od bieżącego katalogu (w `billing/` samo `reports.total`):** ta sama funkcja miałaby dwie nazwy, a `reports` w dwóch działach znaczyłoby co innego.
+- **Nazwa pliku w przedrostku i `::` (`billing::invoice::find`):** jak w Ruście. Podział pliku na dwa psułby wywołania, a drugi znak obok kropki to jeszcze jedna rzecz do wiedzenia.
+- **Wielkie litery (`Billing::Reports`, jak w Ruby):** wielka litera w Sowie znaczy typ albo wariant, a na dysku i tak stoi `billing/reports`.
+- **Limit głębokości:** długa nazwa sama zniechęca, a limit trzeba by znać.
+
+Koszt: przy trzech poziomach wywołania są długie (`billing.reports.yearly.total(x)`), a skrótu nie ma.
 
 ## Testy w `tests/` i test całego programu (2026-12-30)
 

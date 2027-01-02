@@ -251,16 +251,15 @@ fn type_term(s: Source, start: Int) -> TypeAt | Diag
   test = try expr(s, pos)
   return TypeAt(shape: (plain with cond: test.expr), pos: try expect(s, test.pos, ")"))
 
-// Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
+// Typ albo wariant z biblioteki lub katalogu: `slownie.Currency` i `orders.old.Status` to jedna nazwa z kropkami.
 fn lib_name(s: Source, name: NameAt) -> NameAt | Diag
-  if starts_upper(name.name) || not is_mark(s, name.pos, ".")
-    return name
-  inner = try name_at(s, name.pos + 1)
-  first = inner with name: name.name + "." + inner.name
-  if name.name != "rust" || starts_upper(inner.name) || not is_mark(s, inner.pos, ".")
-    return first
-  last = try name_at(s, inner.pos + 1)
-  return last with name: first.name + "." + last.name
+  var full = name
+  var last = name.name
+  while not starts_upper(last) && is_mark(s, full.pos, ".")
+    next = try name_at(s, full.pos + 1)
+    last = next.name
+    full = next with name: full.name + "." + last
+  return full
 
 fn fn_decl(s: Source, start: Int) -> FnAt | Diag
   name = try name_at(s, start + 1)
