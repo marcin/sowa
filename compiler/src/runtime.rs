@@ -12437,6 +12437,8 @@ mod tasks {
         panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
     }
     struct Task {
+        #[cfg(not(sowa_mini))]
+        low: usize,
         stack: Cell<usize>,
         // Zapytanie, na które czeka. Pusty wskaźnik po powrocie do planisty: zadanie się skończyło.
         easy: Cell<*mut u8>,
@@ -12525,7 +12527,13 @@ mod tasks {
                     // Tak wygląda stos po `switch` z początku funkcji enter.
                     let sp = (area.add((t + 1) * STACK) as *mut usize).sub(FRAME.0);
                     sp.add(FRAME.1).write(enter as extern "C" fn() -> ! as usize);
-                    Task { stack: Cell::new(sp as usize), easy: Cell::new(std::ptr::null_mut()), code: Cell::new(0) }
+                    Task {
+                        #[cfg(not(sowa_mini))]
+                        low: area.add(t * STACK) as usize,
+                        stack: Cell::new(sp as usize),
+                        easy: Cell::new(std::ptr::null_mut()),
+                        code: Cell::new(0),
+                    }
                 })
                 .collect();
             let hub = Hub {
@@ -12612,7 +12620,11 @@ mod tasks {
             };
             let task = &hub.tasks[t];
             hub.now.set(t);
+            #[cfg(not(sowa_mini))]
+            let stack = overflow::stack(task.low);
             unsafe { switch(hub.home.as_ptr(), task.stack.get()) };
+            #[cfg(not(sowa_mini))]
+            overflow::stack(stack);
             let easy = task.easy.get();
             if !easy.is_null() {
                 #[cfg(not(sowa_mini))]
@@ -12939,74 +12951,6 @@ mod crew {
         Some((c, c.task(c.now.get())))
     }
 
-    // Przepełniony stos żądania. Zwykły stos programu obsługuje `std`, a o tych nie wie i program kończyłby się bez słowa.
-    mod overflow {
-        use super::*;
-        use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-        #[cfg(target_os = "macos")]
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct Action {
-            run: usize,
-            mask: u32,
-            flags: c_int,
-        }
-        #[cfg(not(target_os = "macos"))]
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct Action {
-            run: usize,
-            mask: [u64; 16],
-            flags: c_int,
-            restorer: usize,
-        }
-        // SA_ONSTACK | SA_SIGINFO, sygnały SIGBUS i SIGSEGV i miejsce si_addr w siginfo_t, w słowach.
-        #[cfg(target_os = "macos")]
-        const HOW: (c_int, [c_int; 2], usize) = (0x41, [10, 11], 3);
-        #[cfg(not(target_os = "macos"))]
-        const HOW: (c_int, [c_int; 2], usize) = (0x0800_0004, [7, 11], 2);
-        unsafe extern "C" {
-            fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
-            fn _exit(code: c_int) -> !;
-            fn sigaction(sig: c_int, new: *const Action, old: *mut Action) -> c_int;
-        }
-        // Początek stosu żądania, które teraz pracuje.
-        pub static LOW: AtomicUsize = AtomicUsize::new(0);
-        static mut BEFORE: [Option<Action>; 2] = [None; 2];
-
-        extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const u8) {
-            // SAFETY: w obsłudze sygnału wolno wołać write, _exit i sigaction, a bufor wyjścia jest cały w pamięci.
-            unsafe {
-                let (at, low) = (*info.add(HOW.2), LOW.load(Relaxed));
-                if low > 0 && at >= low && at < low + GAP {
-                    out_dump(|b| _ = write(1, b.as_ptr().cast(), b.len()));
-                    let text = tr("program error: recursion is too deep\n", "błąd programu: zbyt głęboka rekurencja\n");
-                    write(2, text.as_ptr().cast(), text.len());
-                    _exit(1);
-                }
-                // Inny błąd: ta sama instrukcja trafi jeszcze raz na poprzednią obsługę.
-                if let Some(a) = &(*(&raw const BEFORE))[(sig == HOW.1[1]) as usize] {
-                    sigaction(sig, a, std::ptr::null_mut());
-                }
-            }
-        }
-        pub fn catch() {
-            // Obsługa sygnału nie może szukać zmiennej SOWA_LANG, więc język musi być znany wcześniej.
-            pl();
-            // SAFETY: wywoływane raz, zanim serwer przyjmie pierwsze żądanie. Zera to poprawne Action.
-            unsafe {
-                for (i, sig) in HOW.1.into_iter().enumerate() {
-                    let mut a: Action = core::mem::zeroed();
-                    (a.run, a.flags) = (on_fault as *const () as usize, HOW.0);
-                    let mut old: Action = core::mem::zeroed();
-                    if sigaction(sig, &a, &mut old) == 0 {
-                        (*(&raw mut BEFORE))[i] = Some(old);
-                    }
-                }
-            }
-        }
-    }
-
     // None: program niczego nie wysyła ani nie śpi albo żądania mają iść po kolei.
     pub fn start(late: Option<&'static [&'static str]>, poll: c_int) -> Option<&'static Crew> {
         let late = late.filter(|_| std::env::var("SOWA_THREADS").as_deref() != Ok("1"))?;
@@ -13039,10 +12983,6 @@ mod crew {
         // Serwer działa do końca programu.
         let c: &'static Crew = Box::leak(c);
         CREW.set(Some(c));
-        // Gdy granicę stosu pilnuje sam silnik (`sowa run`, --native), komunikat też jest jego.
-        if LOW.get().is_none() {
-            overflow::catch();
-        }
         Some(c)
     }
 
@@ -13414,11 +13354,12 @@ mod crew {
             self.now.set(t);
             ON.set(true);
             UNTIL.set(task.until.get());
-            overflow::LOW.store(task.low, std::sync::atomic::Ordering::Relaxed);
+            let stack = overflow::stack(task.low);
             let line = (HTTP_WAIT.replace(task.line.get().0), tasks::HUB.replace(task.line.get().1));
             let low = LOW.get().map(|f| (f, f(task.low)));
             // SAFETY: `sp` zapisał poprzedni switch z tego zadania albo hire.
             unsafe { switch(self.home.as_ptr(), task.sp.get()) };
+            overflow::stack(stack);
             if let Some((f, low)) = low {
                 f(low);
             }
@@ -14839,6 +14780,116 @@ impl<X> Konst<X> {
     }
 }
 
+// Przepełniony stos w programie po rustc: wypisuje to, co czeka w buforze, i ten sam komunikat co `sowa run`. Obsługa
+// z `std` tego nie robi, a o stosach zadań i żądań nie wie. W mini robi to samo ministd.rs.
+#[cfg(all(not(sowa_mini), unix))]
+mod overflow {
+    use super::*;
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::ffi::c_void;
+    #[cfg(target_os = "macos")]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Action {
+        run: usize,
+        mask: u32,
+        flags: c_int,
+    }
+    #[cfg(not(target_os = "macos"))]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Action {
+        run: usize,
+        mask: [u64; 16],
+        flags: c_int,
+        restorer: usize,
+    }
+    // SA_ONSTACK | SA_SIGINFO, sygnały SIGBUS i SIGSEGV i miejsce si_addr w siginfo_t, w słowach.
+    #[cfg(target_os = "macos")]
+    const HOW: (c_int, [c_int; 2], usize) = (0x41, [10, 11], 3);
+    #[cfg(not(target_os = "macos"))]
+    const HOW: (c_int, [c_int; 2], usize) = (0x0800_0004, [7, 11], 2);
+    unsafe extern "C" {
+        fn write(fd: c_int, from: *const c_void, n: usize) -> isize;
+        fn _exit(code: c_int) -> !;
+        fn sigaction(sig: c_int, new: *const Action, old: *mut Action) -> c_int;
+        fn pthread_self() -> *mut c_void;
+    }
+    // Początek stosu, na którym program teraz pracuje. Strefa ochronna leży tuż pod nim albo tuż nad nim.
+    static LOW: AtomicUsize = AtomicUsize::new(0);
+    const NEAR: usize = 64 << 10;
+    static mut BEFORE: [Option<Action>; 2] = [None; 2];
+
+    // Zmienia stos na czas pracy zadania i oddaje poprzedni.
+    pub fn stack(low: usize) -> usize {
+        LOW.swap(low, Relaxed)
+    }
+
+    extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const u8) {
+        // SAFETY: w obsłudze sygnału wolno wołać write, _exit i sigaction, a bufor wyjścia jest cały w pamięci.
+        unsafe {
+            let (at, low) = (*info.add(HOW.2), LOW.load(Relaxed));
+            if low > 0 && at >= low - NEAR && at < low + NEAR {
+                out_dump(|b| _ = write(1, b.as_ptr().cast(), b.len()));
+                let text = tr("program error: recursion is too deep\n", "błąd programu: zbyt głęboka rekurencja\n");
+                write(2, text.as_ptr().cast(), text.len());
+                _exit(1);
+            }
+            // Inny błąd: ta sama instrukcja trafi jeszcze raz na poprzednią obsługę.
+            if let Some(a) = &(*(&raw const BEFORE))[(sig == HOW.1[1]) as usize] {
+                sigaction(sig, a, std::ptr::null_mut());
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn lowest() -> usize {
+        unsafe extern "C" {
+            fn pthread_get_stackaddr_np(t: *mut c_void) -> usize;
+            fn pthread_get_stacksize_np(t: *mut c_void) -> usize;
+        }
+        // SAFETY: funkcje systemu, które pytają o ten wątek.
+        unsafe { pthread_get_stackaddr_np(pthread_self()) - pthread_get_stacksize_np(pthread_self()) }
+    }
+    // 0: system nie powiedział, gdzie jest stos, więc zostaje obsługa z `std`.
+    #[cfg(not(target_os = "macos"))]
+    fn lowest() -> usize {
+        unsafe extern "C" {
+            fn pthread_getattr_np(t: *mut c_void, a: *mut c_void) -> c_int;
+            fn pthread_attr_getstack(a: *const c_void, low: *mut usize, size: *mut usize) -> c_int;
+            fn pthread_attr_destroy(a: *mut c_void) -> c_int;
+        }
+        let (mut a, mut low, mut size) = ([0u64; 16], 0, 0);
+        let attr = a.as_mut_ptr() as *mut c_void;
+        // SAFETY: pthread_attr_t ma najwyżej 64 bajty, a destroy zwalnia to, co wypełniło getattr.
+        unsafe {
+            if pthread_getattr_np(pthread_self(), attr) == 0 {
+                pthread_attr_getstack(attr, &mut low, &mut size);
+                pthread_attr_destroy(attr);
+            }
+        }
+        low
+    }
+
+    // Woła to wątek programu, raz, zanim program ruszy. Własny stos na obsługę sygnału dał mu już `std`.
+    pub fn catch() {
+        stack(lowest());
+        // Obsługa sygnału nie może szukać zmiennej SOWA_LANG, więc język musi być znany wcześniej.
+        pl();
+        // SAFETY: zera to poprawne Action, a BEFORE czyta dopiero obsługa sygnału.
+        unsafe {
+            for (i, sig) in HOW.1.into_iter().enumerate() {
+                let mut a: Action = core::mem::zeroed();
+                (a.run, a.flags) = (on_fault as *const () as usize, HOW.0);
+                let mut old: Action = core::mem::zeroed();
+                if sigaction(sig, &a, &mut old) == 0 {
+                    (*(&raw mut BEFORE))[i] = Some(old);
+                }
+            }
+        }
+    }
+}
+
 // Stos taki jak w `sowa run`: rekurencja, która tam działa, działa też tutaj. System przydziela
 // pamięć stosu dopiero przy użyciu. `abort`: program skompilowany bez rozwijania stosu kończyłby się
 // przy panice sygnałem, a nie kodem 101. WebAssembly nie ma wątków, a rozmiar stosu podaje linker (rust.rs).
@@ -14871,6 +14922,11 @@ pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
 #[cfg(not(any(sowa_mini, target_family = "wasm")))]
 fn on_thread(go: impl FnOnce() + Send + 'static) -> bool {
     let stack = std::thread::Builder::new().stack_size(512 << 20);
+    let go = || {
+        #[cfg(unix)]
+        overflow::catch();
+        go()
+    };
     // Okno potrzebuje głównego wątku, więc czeka on w main_thread::serve, a nie od razu w join.
     #[cfg(target_os = "macos")]
     if let Some(work) = main_thread::work() {

@@ -1123,7 +1123,6 @@ Ograniczenia:
 - **Obliczenia w lambdzie z `Http` idą po kolei.** Gdy trwają kilka sekund, zapytania innych elementów mogą w tym czasie przekroczyć swój limit 10 s. Lepiej najpierw pobrać, a potem liczyć w drugim `threads.map` bez `Http`.
 - **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `sowa build` ostrzega o tym i mówi, dlaczego. To uwaga, a nie błąd, bo wynik jest ten sam.
 - **Kilka elementów z pętlami w środku.** W wątku pętla idzie po kolei, więc dwa elementy zajęłyby tylko dwa rdzenie. Gdy elementów jest najwyżej połowa tego, co wątków, a w lambdzie są pętle do podzielenia, pierwszy element liczy wątek programu razem z jego pętlami. Potem program wybiera szybszy sposób dla reszty. Gdy pętle okażą się krótkie, ta próba kosztuje najwyżej czas jednego elementu.
-- **Za głęboka rekurencja w lambdzie z `Http`** kończy program zawsze, ale na Linuksie i w programie z `Server`, `Files` albo `ExecutableFiles` bez komunikatu.
 
 Dalszy plan, każdy krok osobno i z pomiarem:
 

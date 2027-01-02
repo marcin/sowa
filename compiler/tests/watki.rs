@@ -367,11 +367,42 @@ fn down(n: Int) -> Int
         let err = out.stderr.clone();
         (out, err)
     });
-    assert_eq!((out.code == Some(0), out.text()), (false, String::new()), "{}", out.stderr);
-    if cfg!(target_os = "macos") {
-        assert_eq!(out.stderr, "błąd programu: zbyt głęboka rekurencja\n");
-    }
+    assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(1), String::new(), "błąd programu: zbyt głęboka rekurencja\n"));
     fs::remove_dir_all(dir).unwrap();
+}
+
+// Na stosie programu, z `Files` (pełne `std`) i bez, a tekst wypisany wcześniej nie przepada. Potem to samo po
+// threads.map, w którym każde zadanie miało własny stos.
+#[test]
+fn za_gleboka_rekurencja_w_programie() {
+    let down = "\nfn down(n: Int) -> Int\n  if n == 0\n    return 0\n  return down(n - 1) % 1000 * 3 + n % 7\n";
+    let deep = "  terminal.write(\"przed\\n\")\n  n = down(100000000)\n  terminal.write(to_string(n))\n";
+    let (port, _) = server(3);
+    let api = format!("[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{port}\" }}\n");
+    let asks = "  got = threads.map([1, 2, 3], n => load(n, api))\n  terminal.write(to_string(len(got)) + \"\\n\")\n";
+    let load = "\nfn load(n: Int, api: Http) -> Int\n  match api.get(\"/\" + to_string(n))\n    HttpResponse r => return len(r.body)\n    HttpError => return 0\n";
+    let cases = [
+        ("terminal: Terminal", "", "", "", "przed\n"),
+        ("terminal: Terminal, own: Files", "[resources]\nown = { type = \"Files\", dir = \"dane\" }\n", "  terminal.write(to_string(len(own.list(\"\") as List<String> or [])) + \"\\n\")\n", "", "0\nprzed\n"),
+        ("terminal: Terminal, api: Http, threads: Threads", &api, asks, load, "3\nprzed\n"),
+    ];
+    for (i, (params, resources, first, more, want)) in cases.into_iter().enumerate() {
+        let main = format!("fn main({params})\n");
+        let toml = format!("[project]\nname = \"gleboko\"\n\n{resources}");
+        let code = format!("{main}{first}{deep}{down}{more}");
+        let dir = files(&format!("watki-program-gleboko-{i}"), &[("sowa.toml", &toml), ("src/main.sowa", &main), ("impl/main.impl.sowa", &code)]);
+        fs::create_dir_all(dir.join("dane")).unwrap();
+        build(&dir);
+        let out = with_ports(|| {
+            let mut c = Command::new(dir.join(".sowa/app_rs"));
+            c.current_dir(&dir);
+            let out = run(c, b"");
+            let err = out.stderr.clone();
+            (out, err)
+        });
+        assert_eq!((out.code, out.text().as_str(), out.stderr.as_str()), (Some(1), want, "błąd programu: zbyt głęboka rekurencja\n"), "{params}");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 // Serwer w Sowie, który przy każdym zapytaniu pyta inny serwer. Taki program ma inny runtime: błąd w lambdzie
