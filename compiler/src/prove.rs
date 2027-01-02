@@ -215,6 +215,8 @@ fn misfits_in<'e, 'a>(env: &'e Env<'a>, takes: &Takes, name: &str, info: &'e FnI
 enum Kind {
     Param,
     Field,
+    // Pole w with. O typie decyduje tam dopiero wartość, więc na każdej ścieżce może być inny.
+    Changed,
     Result,
 }
 
@@ -704,7 +706,13 @@ impl<'e, 'a> Run<'e, 'a> {
     // Zapisuje dla misfits, czy zachodzi warunek w miejscu, w którym jest Run. W ciałach wołanych funkcji
     // nie patrzy, bo one mają własne sprawdzenie.
     fn look(&mut self, at: &Place, f: &F) {
-        if self.watch.is_none() || self.stack.len() != 1 || !self.has_conds(at.ty) {
+        if self.watch.is_none() || self.stack.len() != 1 {
+            return;
+        }
+        if !self.has_conds(at.ty) {
+            if matches!(at.kind, Kind::Changed) && *f != F::False {
+                self.maybe(at.name);
+            }
             return;
         }
         let ok = self.proves(f);
@@ -713,11 +721,22 @@ impl<'e, 'a> Run<'e, 'a> {
         if !(ok && bad) && let Some(w) = &mut self.watch {
             let what = || match at.kind {
                 Kind::Param => t!("{} has parameter {}: {}", "{} ma parametr {}: {}", at.who, at.name, at.ty),
-                Kind::Field => t!("{} has field {}: {}", "{} ma pole {}: {}", at.who, at.name, at.ty),
+                Kind::Field | Kind::Changed => t!("{} has field {}: {}", "{} ma pole {}: {}", at.who, at.name, at.ty),
                 Kind::Result => t!("{} has result {}", "{} ma wynik {}", at.who, at.ty),
             };
-            let l = w.entry((self.site, at.name.into())).or_insert_with(|| Look { ok: true, bad: true, what: what() });
+            let l = w.entry((self.site, at.name.into())).or_insert_with(|| Look { ok: true, bad: true, what: String::new() });
+            // To samo pole w with może być w kilku wariantach, a mowa jest o tym, do którego wartość nie pasuje.
+            if l.ok && !ok {
+                l.what = what();
+            }
             (l.ok, l.bad) = (l.ok && ok, l.bad && bad);
+        }
+    }
+
+    // Na tej ścieżce nic nie mówi, że wartość nie pasuje do pola, więc nie jest to pewne także na innych.
+    fn maybe(&mut self, field: &str) {
+        if self.stack.len() == 1 && let Some(w) = &mut self.watch {
+            w.entry((self.site, field.into())).or_insert(Look { ok: true, bad: true, what: String::new() }).bad = false;
         }
     }
 
@@ -749,7 +768,7 @@ impl<'e, 'a> Run<'e, 'a> {
         for (name, i) in &env.fns {
             if i.decl().params.iter().any(|p| self.has_conds(&p.ty)) { calls.insert(name) } else { calls.remove(&name[..]) };
         }
-        Takes { calls, fields: env.types.keys().flat_map(|r| conds(r)).collect() }
+        Takes { calls, fields: env.types.keys().chain(env.variants.keys()).flat_map(|n| conds(n)).collect() }
     }
 
     fn fail(&mut self, what: String) {
@@ -1198,7 +1217,8 @@ impl<'e, 'a> Run<'e, 'a> {
                 (v, _) => {
                     let v = v.unwrap_or_else(|| Val::Unknown(self.fresh()));
                     let alts = self.alts_of(&t);
-                    let at = Place { who: name, kind: Kind::Field, name: &f, ty: &t };
+                    let kind = if old.is_some() { Kind::Changed } else { Kind::Field };
+                    let at = Place { who: name, kind, name: &f, ty: &t };
                     self.conform(v, &alts, Some(at), || t!("field {} in {} fits {}", "pole {} w {} pasuje do {}", f, name, t))
                 }
             };
@@ -1833,6 +1853,19 @@ impl<'e, 'a> Run<'e, 'a> {
                     Val::Term { alts, .. } if alts.len() == 1 && self.fields(&alts[0].head).is_some() => alts[0].head.clone(),
                     _ => {
                         self.oblige_run(e);
+                        self.site = site(e);
+                        // Przy kilku wariantach liczy się każdy, który ma te pola. Na innym with przerywa program.
+                        if let Val::Term { alts, .. } = &v {
+                            for a in alts.iter() {
+                                let known = self.fields(&a.head).unwrap_or_default();
+                                if new.keys().all(|f| known.iter().any(|(k, _)| k == f)) {
+                                    let is = self.kind(&v, a);
+                                    self.under(&is, |r| r.build(&a.head, new.clone(), Some(&v)));
+                                }
+                            }
+                        } else {
+                            new.keys().for_each(|f| self.maybe(f));
+                        }
                         return Ok(Val::Unknown(format!("({} with {:?})", v.key(), new.iter().map(|(f, v)| format!("{}: {}", f, v.key())).collect::<BTreeSet<_>>())));
                     }
                 };

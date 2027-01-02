@@ -236,6 +236,92 @@ fn never(n: Int(value > 0)) -> Money
     );
 }
 
+// Wariant ma te same reguły co rekord. Przy kilku wariantach liczy się każdy, który ma to pole.
+#[test]
+fn with_na_wariancie() {
+    check(
+        "warunki-warianty",
+        "
+type Payment = Free | Card(amount: Int(value > 0), note: String) | Refund(amount: Int(value < 0))
+type Mixed = First(v: Int(value > 0)) | Second(v: String) | Third(v: Int)
+
+fn one(x: Card) -> Card
+  return x with amount: -1  // błąd: Card ma pole amount: Int(value > 0), a -1 nigdy nie pasuje
+
+fn made() -> Card
+  return Card(amount: 5, note: \"a\") with amount: 0  // błąd: Card ma pole amount: Int(value > 0), a 0 nigdy nie pasuje
+
+fn matched(x: Payment) -> Payment
+  match x
+    Card c => return c with amount: -1  // błąd: Card ma pole amount: Int(value > 0), a -1 nigdy nie pasuje
+    _ => return x
+
+fn after_as(x: Payment) -> Payment
+  c = x as Card or return x
+  return c with amount: 0  // błąd: Card ma pole amount: Int(value > 0), a 0 nigdy nie pasuje
+
+fn after_is(x: Payment) -> Payment
+  if x is Refund
+    return x with amount: 1  // błąd: Refund ma pole amount: Int(value < 0), a 1 nigdy nie pasuje
+  return x
+
+fn none_fits(x: Payment) -> Payment
+  return x with amount: 0  // błąd: Card ma pole amount: Int(value > 0), a 0 nigdy nie pasuje
+
+fn in_lambda(xs: List<Payment>) -> List<Payment>
+  return xs.map(x => x with amount: 0)  // błąd: Card ma pole amount: Int(value > 0), a 0 nigdy nie pasuje
+
+// Oba pola ma tylko Card.
+fn both_fields(x: Payment) -> Payment
+  return x with amount: -1, note: \"a\"  // błąd: Card ma pole amount: Int(value > 0), a -1 nigdy nie pasuje
+
+fn other_type(x: First | Second) -> Mixed
+  return x with v: -1  // błąd: First ma pole v: Int(value > 0), a -1 nigdy nie pasuje
+
+fn record(x: Line | NoValue) -> Line | NoValue
+  return x with quantity: 0  // błąd: Line ma pole quantity: Int(value > 0), a 0 nigdy nie pasuje
+
+fn some_fit(x: Payment, n: Int) -> Payment
+  a = x with amount: 5  // uwaga: Refund ma pole amount: Int(value < 0), a nie wiadomo, czy 5 pasuje
+  return x with amount: n  // uwaga: Card ma pole amount: Int(value > 0), a nie wiadomo, czy n pasuje
+
+// Second i Third nie mają warunku, więc ta sama wartość może być dobra.
+fn free_text(x: Mixed) -> Mixed
+  return x with v: \"a\"  // uwaga: First ma pole v: Int(value > 0), a nie wiadomo, czy \"a\" pasuje
+
+fn free_number(x: Mixed) -> Mixed
+  return x with v: -1  // uwaga: First ma pole v: Int(value > 0), a nie wiadomo, czy -1 pasuje
+
+fn only_first(x: Mixed) -> Mixed
+  if x is Second || x is Third
+    return x
+  return x with v: -1  // błąd: First ma pole v: Int(value > 0), a -1 nigdy nie pasuje
+
+fn paths(c: Bool) -> Mixed
+  var x = First(v: 1) as Mixed
+  if c
+    x = Third(v: 1)
+  return x with v: -1  // uwaga: First ma pole v: Int(value > 0), a nie wiadomo, czy -1 pasuje
+
+// O wartości po with na kilku wariantach nie wiadomo, którym jest wariantem.
+fn unknown_path(x: Payment, c: Bool) -> Payment
+  var y = Refund(amount: -1) as Payment
+  if c
+    y = x with note: \"a\"
+  return y with amount: 5  // uwaga: Refund ma pole amount: Int(value < 0), a nie wiadomo, czy 5 pasuje
+
+fn fine(x: Payment, n: Int) -> Payment
+  a = x with note: \"b\"
+  b = x with amount: 5, note: \"a\"
+  if x is Card
+    return x with amount: 7
+  if x is Free || n >= 0
+    return x
+  return x with amount: n
+",
+    );
+}
+
 // Gdy ścieżek jest za dużo, uwaga jest jedna na funkcję, a warunku pilnuje program.
 #[test]
 fn za_duzo_sciezek() {
