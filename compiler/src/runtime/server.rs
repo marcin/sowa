@@ -1611,7 +1611,7 @@ mod quiet {
     }
     // Deskryptor, na którym będzie co czytać po sygnale. None: sygnał kończy program od razu, jak dotąd.
     pub fn start(poll: &Poll) -> Option<c_int> {
-        let (read, write) = std::os::unix::net::UnixStream::pair().ok()?;
+        let (read, write) = std::io::pipe().ok()?;
         // Oba końce są otwarte do końca programu.
         let read = read.into_raw_fd();
         if !poll.watch(read, false, true) {
