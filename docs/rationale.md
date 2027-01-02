@@ -1167,7 +1167,7 @@ Odrzucone:
 
 - **Źródła w repozytorium aplikacji, w `libs/`:** tak było do 2027-01-01. Budowanie nigdy nie potrzebowało sieci, ale PR aplikacji pokazywał cudze pliki: w pierwszym programie na [soweb](https://github.com/sowalang/soweb) 35 z 59 plików i 1912 z 2931 linii. Człowiek ma czytać swój kod, a zmianę biblioteki w `sowa review` i pod linkiem do GitHuba.
 - **Wspólny katalog na źródła w katalogu domowym:** oszczędza jedno pobranie na projekt, ale dokłada miejsce, o którym trzeba wiedzieć. `.sowa/` już jest i można je zawsze usunąć.
-- **Dwa sposoby naraz, z `libs/` i bez:** czytający musiałby wiedzieć, który obowiązuje. Stary wpis daje błąd z gotowym poleceniem.
+- **Dwa sposoby naraz, z `libs/` i bez:** czytający musiałby wiedzieć, który obowiązuje.
 - **Sam commit, bez własnego hasha:** git liczy go domyślnie przez SHA-1, a dla SHA-1 umiano już zrobić dwa różne pliki z tym samym skrótem. Nasz hash da się też policzyć bez gita.
 - **SHA-256:** nadal bezpieczny i dopuszczony przez [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines). SHA-384 jest na zapas: spełnia też ostrzejsze wymagania CNSA 2.0, a kosztuje dłuższą linię w `sowa.toml`.
 - **Podpis zamiast hasha:** podpis mówi, kto wydał wersję, a hash, że to dokładnie te pliki, które ktoś przejrzał. Kto przejmie klucz autora, podpisze też zły kod. Do tego P-256, na którym [stoi dziś Sigstore](https://github.com/sigstore/cosign/issues/5269), i Ed25519 NIST wycofuje [po 2027 roku](https://csrc.nist.gov/projects/crypto-transitions/timelines). Hash nie ma klucza, więc ta zmiana go nie dotyczy.
@@ -1175,7 +1175,7 @@ Odrzucone:
 - **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](libraries.md#gdzie-jest-skompilowana-biblioteka).
 - **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
 - **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
-- **Gałąź albo commit zamiast wersji w zbudowanym programie:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod. Gałąź wolno wpisać [na czas pracy](#gałąź-na-czas-pracy).
+- **Gałąź albo commit zamiast wersji w zbudowanym programie:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit [obok wersji](#wpis-bez-commita-2027-01-02) też nie jest potrzebny. Gałąź wolno wpisać [na czas pracy](#gałąź-na-czas-pracy).
 - **Nowe pobranie zamiast błędu, gdy pliki nie zgadzają się z hashem:** zniknęłyby zmiany, które ktoś zrobił tam ręcznie.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
@@ -1183,8 +1183,25 @@ Odrzucone:
 
 Koszty:
 
-- Świeży klon aplikacji przy pierwszym poleceniu potrzebuje sieci i gita. Gdy repozytorium biblioteki zniknie, nie zbuduje się wcale. Kto ma już źródła w `.sowa/libs/`, pracuje dalej, ale `sowa check --ci` nie przejdzie.
+- Świeży klon aplikacji przy pierwszym poleceniu potrzebuje sieci i gita. Gdy zniknie repozytorium biblioteki albo tag wersji, nie zbuduje się wcale. Kto ma już źródła w `.sowa/libs/`, pracuje dalej, ale `sowa check --ci` nie przejdzie.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
+### Wpis bez commita (2027-01-02)
+
+Do tego dnia wpis miał też pole `commit`, a źródła pobierały się z niego. Zostały `version` i `hash`, bo commit niczego nie dodawał:
+
+- **Treści pilnuje hash.** Z innego commita z tymi samymi plikami powstaje ten sam program, a inne pliki zatrzyma hash.
+- **Miejsce wskazuje tag.** `v0.1.0` mówi człowiekowi więcej niż 40 znaków, także w linku do różnicy: `compare/v0.1.0...v0.2.0`.
+- **Podstawić dało się więcej.** GitHub pod adresem repozytorium oddaje też commity z jego forków, więc `sowa check --ci` musiał porównywać commit z tagiem. Po tagu cudzy fork się nie pobierze.
+
+Tak samo robią Go (wersja i suma) i Zig (adres i hash). Linia jest krótsza o 53 znaki, a przy zmianie wersji człowiek porównuje o jeden długi ciąg mniej.
+
+Koszt: gdy ktoś przesunie albo usunie tag, świeży klon się nie zbuduje. Z commitem zbudowałby się na starej treści, a błąd pokazałby dopiero `sowa check --ci`. Na GitHubie zapobiegają temu [niezmienne wydania](libraries.md#jak-wydać).
+
+Odrzucone:
+
+- **Błąd przy starym wpisie z `commit`:** każda aplikacja i biblioteka musiałaby zmienić `sowa.toml`, a hash i tak mówi wszystko. Pole jest pomijane i znika przy następnej zmianie wpisu.
+- **Wersja i commit, bez hasha:** commit to SHA-1, a git nie sprawdza plików, które leżą już w `.sowa/libs/`.
 
 ### Gałąź na czas pracy
 
@@ -1193,7 +1210,7 @@ Poprawka w bibliotece przydaje się aplikacji, zanim ktoś ją wyda. Bez tego zo
 Odrzucone:
 
 - **Commit i hash obok gałęzi:** program dałoby się zbudować, ale każdy nowy commit w bibliotece zmieniałby `sowa.toml` aplikacji. Kto chce dokładnie tego kodu, wydaje wersję.
-- **Wersja bez commita i hasha:** program dałoby się zbudować, a przesuniętego tagu nikt by nie zauważył.
+- **Wersja bez hasha:** program dałoby się zbudować, a przesuniętego tagu nikt by nie zauważył.
 - **Pytanie o nowy commit przy każdym poleceniu:** pytanie GitHuba trwa około 0,5 s, a całe `sowa check` programu [tasks](../examples/tasks/) 0,02 s. Do tego kod zmieniałby się sam w środku pracy.
 - **`sowa add ADRES main`, bez `--branch`:** drugie słowo, które nie jest wersją, to już katalog projektu. Literówka w nazwie katalogu pobierałaby gałąź.
 - **Ostrzeżenie zamiast błędu w `sowa build`:** ostrzeżenie łatwo przeoczyć, a nikt by potem nie wiedział, z czego powstał program na serwerze.
