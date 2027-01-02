@@ -219,6 +219,10 @@ sowa add https://github.com/sowalang/postgres
 
 Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time`, `pdf` i `sojob` wymagają Sowy 0.3.1 albo nowszej, a `mailer` 0.3.2. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
+## Adresy w przykładach
+
+W przykładach, dokumentacji i testach używaj adresów z domeny `webid.pl`, we wszystkich repozytoriach [sowalang](https://github.com/sowalang): `db.webid.pl`, `https://api.webid.pl`, `biuro@webid.pl`. Wymyślona domena, np. `firma.pl`, może należeć do kogoś obcego.
+
 ## Dokumentacja
 
 - [Specyfikacja i kod](docs/specification.md): podział na `src/` i `impl/`, uprawnienia, co blokuje które zagrożenie.

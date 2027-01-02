@@ -219,6 +219,10 @@ sowa add https://github.com/sowalang/postgres
 
 The libraries are all at version 0.x, so their functions and types may still change. `time`, `pdf` and `sojob` need Sowa 0.3.1 or newer, and `mailer` needs 0.3.2. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
 
+## Addresses in examples
+
+In examples, docs and tests, use addresses from the `webid.pl` domain, in every [sowalang](https://github.com/sowalang) repository: `db.webid.pl`, `https://api.webid.pl`, `biuro@webid.pl`. A made-up domain such as `firma.pl` may belong to someone else.
+
 ## Documentation
 
 The docs are in Polish for now. Compiler messages are in English. To get them in Polish, add `--lang pl` or set `SOWA_LANG=pl`.
