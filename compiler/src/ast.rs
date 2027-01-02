@@ -473,6 +473,11 @@ pub fn quote(s: &str) -> String {
 // Sprawdzana wartość w warunku typu, np. `Int(value >= 0)`.
 pub const VALUE: &str = "value";
 
+// Nazwa do komunikatu. Parser numeruje `_` (parser::dropped), a w programie stoi samo `_`.
+pub fn shown(name: &str) -> &str {
+    if name.starts_with("_$") { "_" } else { name }
+}
+
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match &self.kind {
@@ -528,8 +533,8 @@ impl fmt::Display for Expr {
                 write!(f, "{} with {}", Part(e, 8), values_str(&a))
             }
             ExprKind::Lambda { param, body } => match body {
-                LambdaBody::Expr(e) => write!(f, "{} => {}", param, e),
-                LambdaBody::Block(_) => write!(f, "{} => ...", param),
+                LambdaBody::Expr(e) => write!(f, "{} => {}", shown(param), e),
+                LambdaBody::Block(_) => write!(f, "{} => ...", shown(param)),
             },
             ExprKind::Try(e) => write!(f, "try {}", Part(e, 8)),
         }

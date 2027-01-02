@@ -1,6 +1,8 @@
 // Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files, ExecutableFiles, Window i Speaker, i że poprawne programy
 // nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
+#[path = "wspolne/dropped.rs"]
+mod dropped;
 #[path = "wspolne/fields.rs"]
 mod fields;
 #[path = "wspolne/stored.rs"]
@@ -1380,6 +1382,14 @@ fn w_petli(ts: List<String>) -> List<Int> | NotANumber
     );
 }
 
+// Takie `_` jest w każdym miejscu, w którym coś wiąże nazwę, więc żadne nie przepuści odczytu.
+#[test]
+fn pominietej_wartosci_nie_da_sie_odczytac() {
+    for (name, program) in dropped::WRONG {
+        check(name, program);
+    }
+}
+
 #[test]
 fn warianty_trzeba_obsluzyc() {
     check(
@@ -2097,10 +2107,9 @@ fn przypisanie(t: Terminal)
   a = t // błąd: t to uprawnienie (Terminal)
   a.write("")
 
-// `_` da się potem odczytać jak każdą nazwę.
+// `_` nie da się odczytać (dropped.rs), ale wyjątku dla niego nie ma.
 fn podkreslenie(t: Terminal)
   _ = t // błąd: t to uprawnienie (Terminal)
-  _.write("")
 
 fn zmienna(t: Terminal)
   var a = t // błąd: t to uprawnienie (Terminal)

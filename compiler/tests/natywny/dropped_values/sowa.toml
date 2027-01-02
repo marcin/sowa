@@ -1,0 +1,5 @@
+[project]
+name = "dropped_values"
+
+[resources]
+terminal = { type = "Terminal" }

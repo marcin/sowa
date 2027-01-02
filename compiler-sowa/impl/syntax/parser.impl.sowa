@@ -367,13 +367,24 @@ fn stmt(s: Source, pos: Int) -> StmtAt | Diag
         body = try block(s, cond.pos)
         return StmtAt(step: WhileStmt(cond: cond.expr, body: body.steps, line: line), pos: body.pos)
       "var" =>
+        if is_word(s, pos + 1, "_")
+          return fail(s, pos, Text(en: "`_` drops a value, so it has no `var`", pl: "`_` pomija wartość, więc nie ma przy nim `var`"))
         name = try name_at(s, pos + 1)
         return set_stmt(s, name.name, true, try expect(s, name.pos, "="), line)
       _ =>
         if is_mark(s, pos + 1, "=") && not is_keyword(token.text)
-          return set_stmt(s, token.text, false, pos + 2, line)
+          return set_stmt(s, dropped(token.text, line, 0), false, pos + 2, line)
   value = try expr(s, pos)
   return StmtAt(step: ExprStmt(value: value.expr, line: line), pos: try stmt_end(s, value.pos))
+
+// Każde `_` dostaje własną nazwę, np. `_$12` z linii 12, więc kilka w jednej funkcji się nie zderza. `$` nie może
+// stać w programie. W jednej linii jest najwyżej jedno przypisanie albo `for`, a lambdy różni zagnieżdżenie.
+fn dropped(name: String, line: Int, lambdas: Int) -> String
+  if name != "_"
+    return name
+  if lambdas == 0
+    return "_$" + to_string(line)
+  return "_$" + to_string(line) + "_" + to_string(lambdas)
 
 fn set_stmt(s: Source, name: String, is_var: Bool, pos: Int, line: Int) -> StmtAt | Diag
   value = try expr(s, pos)
@@ -413,7 +424,7 @@ fn for_stmt(s: Source, start: Int, line: Int) -> StmtAt | Diag
     return fail(s, name.pos, Text(en: "expected `in`", pl: "oczekiwano `in`"))
   list = try expr(s, name.pos + 1)
   body = try block(s, list.pos)
-  return StmtAt(step: ForStmt(name: name.name, list: list.expr, body: body.steps, line: line), pos: body.pos)
+  return StmtAt(step: ForStmt(name: dropped(name.name, line, 0), list: list.expr, body: body.steps, line: line), pos: body.pos)
 
 fn match_stmt(s: Source, start: Int, line: Int) -> StmtAt | Diag
   first = try expr(s, start)
@@ -474,6 +485,8 @@ fn pattern(s: Source, start: Int) -> PatternAt | Diag
     return PatternAt(pattern: BindPattern(name: name.name), pos: name.pos)
   bind = peek(s, name.pos)
   if bind.kind is Word
+    if bind.text == "_"
+      return PatternAt(pattern: NamePattern(name: name.name, bind: NoName), pos: name.pos + 1)
     return PatternAt(pattern: NamePattern(name: name.name, bind: Named(name: bind.text)), pos: name.pos + 1)
   return PatternAt(pattern: NamePattern(name: name.name, bind: NoName), pos: name.pos)
 
@@ -486,12 +499,14 @@ fn expr(s: Source, pos: Int) -> ExprAt | Diag
   if name.kind is not Word || not is_mark(s, pos + 1, "=>") || is_keyword(name.text)
     return or_expr(s, pos)
   id = peek(s, pos + 1).id
+  inside = s with lambdas: s.lambdas + 1
+  param = dropped(name.text, name.line, inside.lambdas)
   if opens_block(s, pos + 2) || kind(s, pos + 2) is Indent
-    steps = try block(s, pos + 2)
-    lambda = Lambda(param: name.text, body: BlockBody(steps: steps.steps))
+    steps = try block(inside, pos + 2)
+    lambda = Lambda(param: param, body: BlockBody(steps: steps.steps))
     return ExprAt(expr: Expr(kind: lambda, line: name.line, id: id), pos: steps.pos)
-  value = try expr(s, pos + 2)
-  lambda = Lambda(param: name.text, body: ExprBody(value: value.expr))
+  value = try expr(inside, pos + 2)
+  lambda = Lambda(param: param, body: ExprBody(value: value.expr))
   return ExprAt(expr: Expr(kind: lambda, line: name.line, id: id), pos: value.pos)
 
 // Wyrażenie, którego operator stoi w miejscu pos.
@@ -706,6 +721,11 @@ fn primary(s: Source, start: Int) -> ExprAt | Diag
     Word =>
       if token.text == "true" || token.text == "false"
         return made(s, start, BoolLit(value: token.text == "true"), token.line, start + 1)
+      if token.text == "_"
+        return fail(s, start, Text(
+          en: "`_` drops a value, so it cannot be read; give the value a name",
+          pl: "`_` pomija wartość, więc nie da się go odczytać; nadaj wartości nazwę",
+        ))
       if not is_keyword(token.text)
         return made(s, start, Ident(name: token.text), token.line, start + 1)
     Mark =>
@@ -752,13 +772,13 @@ fn markup_parts(s: Source, pieces: List<Piece>) -> List<HtmlPart> | Diag
     match piece
       Plain p => parts = parts + [HtmlText(text: p.text)]
       Code c =>
-        value = try parse_code(c, s.file)
+        value = try parse_code(c, s)
         parts = parts + [HtmlValue(value: value)]
   return parts
 
-fn parse_code(code: Code, file: String) -> Expr | Diag
-  s = try lex(code.text, file, code.line, code.id, false)
-  value = try expr(s, 0)
+fn parse_code(code: Code, outer: Source) -> Expr | Diag
+  s = try lex(code.text, outer.file, code.line, code.id, false)
+  value = try expr(s with lambdas: outer.lambdas, 0)
   end = skip_lines(s, value.pos)
   if kind(s, end) is not End
     return fail(s, end, Text(en: "extra text in the expression", pl: "nadmiarowy tekst w wyrażeniu"))

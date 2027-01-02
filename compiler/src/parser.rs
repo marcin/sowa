@@ -9,6 +9,8 @@ pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
     file: String,
+    // W ilu lambdach stoi czytany kod.
+    lambdas: usize,
 }
 
 type R<T> = Result<T, Diag>;
@@ -17,12 +19,23 @@ pub const KEYWORDS: [&str; 18] = [
     "fn", "type", "return", "match", "if", "else", "for", "while", "in", "var", "try", "as", "or", "is", "not", "with", "true", "false",
 ];
 
+// Każde `_` dostaje własną nazwę, np. `_$12` z linii 12, więc kilka w jednej funkcji się nie zderza. `$` nie może
+// stać w programie. W jednej linii jest najwyżej jedno przypisanie albo `for`, a lambdy różni zagnieżdżenie.
+fn dropped(name: String, line: usize, lambdas: usize) -> String {
+    match (name.as_str(), lambdas) {
+        ("_", 0) => format!("_${}", line),
+        ("_", n) => format!("_${}_{}", line, n),
+        _ => name,
+    }
+}
+
 pub fn parse_file(src: &str, path: &str, module: &str, is_impl: bool) -> R<SourceFile> {
     let toks = lex(src, path, 1)?;
     let mut p = Parser {
         toks,
         pos: 0,
         file: path.to_string(),
+        lambdas: 0,
     };
     p.file_items(path, module, is_impl)
 }
@@ -34,6 +47,7 @@ pub fn parse_tests(src: &str, path: &str, module: &str) -> R<SourceFile> {
         toks,
         pos: 0,
         file: path.to_string(),
+        lambdas: 0,
     };
     p.test_items(path, module)
 }
@@ -45,6 +59,7 @@ pub fn parse_block_src(src: &str, path: &str, first_line: usize) -> R<Vec<Stmt>>
         toks,
         pos: 0,
         file: path.to_string(),
+        lambdas: 0,
     };
     let mut out = vec![];
     p.skip_nl();
@@ -56,11 +71,16 @@ pub fn parse_block_src(src: &str, path: &str, first_line: usize) -> R<Vec<Stmt>>
 }
 
 pub fn parse_expr_src(src: &str, path: &str, line: usize) -> R<Expr> {
+    parse_expr_in(src, path, line, 0)
+}
+
+fn parse_expr_in(src: &str, path: &str, line: usize, lambdas: usize) -> R<Expr> {
     let toks = lex(src, path, line)?;
     let mut p = Parser {
         toks,
         pos: 0,
         file: path.to_string(),
+        lambdas,
     };
     let e = p.expr()?;
     p.skip_nl();
@@ -511,6 +531,9 @@ impl Parser {
             return Ok(Stmt::Return { expr: Some(e), line });
         }
         if self.eat_kw("var") {
+            if matches!(self.peek(), Tok::Ident(n) if n == "_") {
+                return Err(self.err(tr("`_` drops a value, so it has no `var`", "`_` pomija wartość, więc nie ma przy nim `var`")));
+            }
             let name = self.ident()?;
             self.expect_sym("=")?;
             let e = self.expr()?;
@@ -541,7 +564,7 @@ impl Parser {
                 return Err(self.err(tr("for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
                     "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)")));
             }
-            let var = self.ident()?;
+            let var = dropped(self.ident()?, line, 0);
             if !self.eat_kw("in") {
                 if self.is_sym(",") {
                     return Err(self.err(tr("for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
@@ -584,7 +607,7 @@ impl Parser {
         }
         if let (Tok::Ident(n), Tok::Sym("=")) = (self.peek(), self.peek_at(1)) {
             if !KEYWORDS.contains(&n.as_str()) {
-                let n = n.clone();
+                let n = dropped(n.clone(), line, 0);
                 self.pos += 2;
                 let e = self.expr()?;
                 self.end_stmt()?;
@@ -652,7 +675,7 @@ impl Parser {
                 if n.starts_with(char::is_uppercase) || n.contains('.') {
                     let bind = if let Tok::Ident(b) = self.peek().clone() {
                         self.pos += 1;
-                        Some(b)
+                        Some(b).filter(|b| b != "_")
                     } else {
                         None
                     };
@@ -671,12 +694,15 @@ impl Parser {
             if !KEYWORDS.contains(&n.as_str()) {
                 let n = n.clone();
                 let line = self.line();
+                self.lambdas += 1;
+                let n = dropped(n, line, self.lambdas);
                 self.pos += 2;
                 let body = if matches!(self.peek(), Tok::Indent) || (matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {
                     LambdaBody::Block(self.block()?)
                 } else {
                     LambdaBody::Expr(Box::new(self.expr()?))
                 };
+                self.lambdas -= 1;
                 return Ok(Expr {
                     kind: ExprKind::Lambda { param: n, body },
                     line,
@@ -1025,13 +1051,17 @@ impl Parser {
                 for p in parts {
                     match p {
                         HtmlPart::Lit(s) => segs.push(HtmlSeg::Lit(s)),
-                        HtmlPart::Expr(src, l) => segs.push(HtmlSeg::Expr(parse_expr_src(&src, &self.file, l)?)),
+                        HtmlPart::Expr(src, l) => segs.push(HtmlSeg::Expr(parse_expr_in(&src, &self.file, l, self.lambdas)?)),
                     }
                 }
                 ExprKind::Html(segs)
             }
             Tok::Ident(s) if s == "true" => ExprKind::Bool(true),
             Tok::Ident(s) if s == "false" => ExprKind::Bool(false),
+            Tok::Ident(s) if s == "_" => {
+                self.pos -= 1;
+                return Err(self.err(tr("`_` drops a value, so it cannot be read; give the value a name", "`_` pomija wartość, więc nie da się go odczytać; nadaj wartości nazwę")));
+            }
             Tok::Ident(s) if !KEYWORDS.contains(&s.as_str()) => ExprKind::Ident(s),
             Tok::Sym("[") => {
                 let mut v = vec![];

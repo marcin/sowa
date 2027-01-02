@@ -227,7 +227,7 @@ Komunikat o pominiętym błędzie tego zapisu nie podpowiada. Agent wybierałby 
 Odrzucone:
 
 - **Osobne słowo, np. `ignore mailer.send(…)`:** człowiek musiałby poznać kolejne słowo, a nazwa od `_` mówi to samo.
-- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto. Kompilator to przyjmuje, ale tylko raz w funkcji, bo drugie przypisanie do `_` zmieniałoby zmienną.
+- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto, choć kompilator to przyjmuje.
 
 Koszt: `_sent = …` stoi zwykle w `impl/`, którego `sowa review` nie pokazuje. Gdy błąd ma znaczenie, powinien mówić o tym typ wyniku funkcji albo test z atrapą, która zwraca błąd.
 
@@ -270,6 +270,29 @@ Czego to nie obejmuje:
 - **`<script src="{url}">`** przyjmuje każdy adres `http` i `https`. Nie wolno tam dać adresu od obcego klienta.
 - **Atrybuty bibliotek JavaScriptu**, które same są kodem, np. `@click`, `x-on:click` i `v-on:click`. Kompilator zna tylko `on…` i `hx-on…`.
 - **Szablony, które przeglądarka czyta inaczej niż zwykłą stronę:** `<!--` i drugi `<script>` w środku `<script>` albo niedomknięty tag w `<textarea>` i `<title>`.
+
+## `_` to nie nazwa (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#błędy).
+
+### Problem
+
+`_` był zwykłą nazwą, której nie dało się zmienić. Drugie `_ =` w tej samej funkcji dawało więc błąd „`_` jest niezmienne, użyj var”, a ta rada prowadziła donikąd. Tak samo `for _ in` w `for _ in` i `_ => …` w `_ => …`. Jednocześnie `_` dało się odczytać, więc `_ = x` nie mówiło na pewno, że wartość nie jest potrzebna.
+
+### Decyzja
+
+`_` znaczy „tej wartości nie używam” i nie jest nazwą. Może stać dowolnie wiele razy w `_ = …`, `for _ in`, `_ => …` i we wzorcu `match`, a każde jest osobne. Odczytanie `_` i `var _` to błędy kompilacji.
+
+Błąd, który celowo się pomija, nadal dostaje nazwę, np. `_sent = mailer.send(…)`: [Błąd, który nie ma znaczenia](#błąd-który-nie-ma-znaczenia).
+
+Uprawnienie nadal nie może stać po `_ =`. [Odrzuciliśmy to](rationale.md#uprawnienie-bez-drugiej-nazwy-2026-12-30), bo `_` dało się odczytać. Ten powód zniknął, ale reguła „uprawnienie ma tylko nazwę z parametru” jest prostsza bez wyjątków.
+
+### Odrzucone
+
+- **Zakaz `_ =`.** `_` działa już w `for`, lambdzie i `match`, więc zakaz tylko tutaj byłby kolejnym wyjątkiem do zapamiętania.
+- **Tylko jaśniejszy komunikat przy drugim `_ =`.** Autor musiałby wymyślić drugą nazwę dla wartości, której nie chce.
+- **Odczyt ostatniego `_`.** To byłaby zwykła zmienna bez `var`, którą zmienia każda kolejna linia.
+- **Ta sama reguła dla nazw od `_`, np. `_sent`.** To zwykłe nazwy: można je odczytać i nie mogą się powtórzyć. Dzięki temu wyjątek jest jeden.
 
 ## Czy zmiana w kompilatorze nie spowalnia programów (2027-01-01)
 

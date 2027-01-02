@@ -18,8 +18,10 @@ type Token
   id: Int
 
 type Source
+  desc lambdas: w ilu lambdach stoi czytany kod.
   tokens: List<Token>
   file: String
+  lambdas: Int
 
 fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> Source | Diag
   desc tests: plik z tests/, w którym linia `test opis` zaczyna blok testu.

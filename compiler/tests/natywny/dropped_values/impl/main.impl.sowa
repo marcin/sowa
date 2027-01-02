@@ -1,0 +1,60 @@
+type Cat
+  age: Int
+
+type Dog
+  name: String
+
+type Gone = TooMany | Broken
+
+fn main(terminal: Terminal)
+  _ = 1
+  _ = "a"
+  _ = take(2)
+  _ = [1.5]
+  for _ in [1, 2]
+    _ = take(1)
+    for _ in ["x", "y"]
+      _ = [[1]]
+      terminal.write("*")
+  terminal.write("\n")
+  lengths = [1, 2].map(_ => len(["q"].map(_ => 1)) + len([true].map(_ => "z")))
+  terminal.write(join(lengths.map(n => to_string(n)), ",") + "\n")
+  terminal.write(pair(Cat(age: 3), Dog(name: "b")) + " " + pair(Dog(name: "c"), Cat(age: 1)) + "\n")
+  terminal.write(to_string(nested([1, 2])) + "\n")
+  terminal.write(to_string(total([1, 2, 3].filter(_ => true).map(_ => 7))) + "\n")
+  terminal.write(to_string(not_pairs([[1, 2], [3], []])) + "\n")
+  terminal.write(to_string(second(1, 2)) + "\n")
+
+fn take(n: Int) -> Int | Gone
+  if n > 1
+    return TooMany
+  return n
+
+fn total(numbers: List<Int>) -> Int
+  var sum = 0
+  for n in numbers
+    _ = n
+    sum = sum + n
+    _ = "n" + to_string(n)
+  return sum
+
+fn pair(a: Cat | Dog, b: Cat | Dog) -> String
+  match a, b
+    Cat _, Dog _ => return "cat-dog"
+    Dog _, Cat _ => return "dog-cat"
+    _, _         => return "same"
+
+// Lambda w lambdzie także wtedy, gdy między nimi stoi html"...".
+fn nested(xs: List<Int>) -> Int
+  return len(xs.map(_ => html"<b>{len(xs.map(_ => html"<i>{len(xs.map(_ => 1))}</i>"))}</b>"))
+
+fn not_pairs(rows: List<List<Int>>) -> Int
+  var n = 0
+  for row in rows
+    match row
+      [_, _] => _ = n
+      _      => n = n + 1
+  return n
+
+fn second(_: Int, b: Int) -> Int
+  return b

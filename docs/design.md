@@ -1339,6 +1339,8 @@ match charge(user.card, amount)
   Timeout      => return retry_later()
 ```
 
+`_` to nie nazwa, tylko znak, że wartość nie jest potrzebna. Może stać w `_ = …`, `for _ in xs`, `_ => …` i we wzorcu `match`, dowolnie wiele razy w jednej funkcji. Nie da się go odczytać ani zapisać z nim `var`: `return _ + 1` i `var _ = 1` to błędy kompilacji.
+
 Lambda czyta zmienne z zewnątrz, ale nie może ich zmieniać: `sum = sum + x` w `xs.map(x => …)` to błąd kompilacji, bo lambda ma tylko kopię i przypisanie by zginęło. Sumuje się w pętli `for`, a z `db.transaction` wartość oddaje `return`.
 
 `try` w lambdzie działa tylko wtedy, gdy stoi ona wprost w `db.transaction(tx => …)`, bo tam kończy transakcję. W każdej innej to błąd kompilacji: w `map`, `filter`, `sort_by`, `group_by` i `web.serve`, a także w lambdzie zapisanej w zmiennej, na liście albo w polu. Lambda nie może zakończyć funkcji, więc pisze się pętlę:

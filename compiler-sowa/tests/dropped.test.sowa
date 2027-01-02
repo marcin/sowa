@@ -1,0 +1,110 @@
+test Pominiętej wartości nie da się odczytać ani zmienić
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  reads = [
+    "fn f(n: Int) -> Int\n  _ = n\n  return _ + 1\n",
+    "fn f(xs: List<Int>) -> List<Int>\n  _ = 1\n  return xs.map(_ => _ + 1)\n",
+    "fn f(xs: List<Int>)\n  for _ in xs\n    _ = _\n",
+    "fn f(name: String) -> Html\n  _ = name\n  return html\"<b>{_}</b>\"\n",
+    "fn f(_: Int) -> Int\n  n = 1\n  return _ + n\n",
+    "fn f(terminal: Terminal)\n  _ = terminal\n  _.write(\"a\")\n",
+    "fn f(n: Int) -> Int\n  _ = x => x\n  return _(n)\n",
+  ]
+  for code in reads
+    files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\n" + code) is FileSaved
+    polish = run_main(args: ["check", "app", "--lang", "pl"])
+    polish.errors == "błąd: impl/main.impl.sowa:6: `_` pomija wartość, więc nie da się go odczytać; nadaj wartości nazwę\n"
+    polish.code == 1
+    english = run_main(args: ["check", "app"])
+    english.errors == "error: impl/main.impl.sowa:6: `_` drops a value, so it cannot be read; give the value a name\n"
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n  var _ = 1\n") is FileSaved
+  changed = run_main(args: ["check", "app", "--lang", "pl"])
+  changed.errors == "błąd: impl/main.impl.sowa:3: `_` pomija wartość, więc nie ma przy nim `var`\n"
+  english = run_main(args: ["check", "app"])
+  english.errors == "error: impl/main.impl.sowa:3: `_` drops a value, so it has no `var`\n"
+
+test Komunikat pokazuje `_` tak, jak stoi w kodzie
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  _ = terminal.write(\"a\")\n  _ = terminal\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  r.errors == join([
+    "błąd: impl/main.impl.sowa:2: Terminal.write nie ma wyniku, więc nie ma czego przypisać do _",
+    "błąd: impl/main.impl.sowa:3: terminal to uprawnienie (Terminal): można tylko wywołać jego metodę albo przekazać je funkcji w parametrze",
+    "app: 2 błędy",
+  ], "\n") + "\n"
+
+test Każde `_` jest osobne, także w zagnieżdżonej pętli i lambdzie
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "type Cat",
+    "  age: Int",
+    "",
+    "type Dog",
+    "  name: String",
+    "",
+    "type Gone = TooMany | Broken",
+    "",
+    "fn main(terminal: Terminal)",
+    "  _ = 1",
+    "  _ = \"a\"",
+    "  _ = take(2)",
+    "  _ = [1.5]",
+    "  for _ in [1, 2]",
+    "    _ = take(1)",
+    "    for _ in [\"x\", \"y\"]",
+    "      _ = [[1]]",
+    "      terminal.write(\"*\")",
+    "  terminal.write(\"\\n\")",
+    "  lengths = [1, 2].map(_ => len([\"q\"].map(_ => 1)) + len([true].map(_ => \"z\")))",
+    "  terminal.write(join(lengths.map(n => to_string(n)), \",\") + \"\\n\")",
+    "  terminal.write(pair(Cat(age: 3), Dog(name: \"b\")) + \" \" + pair(Dog(name: \"c\"), Cat(age: 1)) + \"\\n\")",
+    "  terminal.write(to_string(nested([1, 2])) + \"\\n\")",
+    "  terminal.write(to_string(total([1, 2, 3].filter(_ => true).map(_ => 7))) + \"\\n\")",
+    "  terminal.write(to_string(not_pairs([[1, 2], [3], []])) + \"\\n\")",
+    "  terminal.write(to_string(second(1, 2)) + \"\\n\")",
+    "",
+    "fn take(n: Int) -> Int | Gone",
+    "  if n > 1",
+    "    return TooMany",
+    "  return n",
+    "",
+    "fn total(numbers: List<Int>) -> Int",
+    "  var sum = 0",
+    "  for n in numbers",
+    "    _ = n",
+    "    sum = sum + n",
+    "    _ = \"n\" + to_string(n)",
+    "  return sum",
+    "",
+    "fn pair(a: Cat | Dog, b: Cat | Dog) -> String",
+    "  match a, b",
+    "    Cat _, Dog _ => return \"cat-dog\"",
+    "    Dog _, Cat _ => return \"dog-cat\"",
+    "    _, _         => return \"same\"",
+    "",
+    "// Lambda w lambdzie także wtedy, gdy między nimi stoi html\"...\".",
+    "fn nested(xs: List<Int>) -> Int",
+    "  return len(xs.map(_ => html\"<b>{len(xs.map(_ => html\"<i>{len(xs.map(_ => 1))}</i>\"))}</b>\"))",
+    "",
+    "fn not_pairs(rows: List<List<Int>>) -> Int",
+    "  var n = 0",
+    "  for row in rows",
+    "    match row",
+    "      [_, _] => _ = n",
+    "      _      => n = n + 1",
+    "  return n",
+    "",
+    "fn second(_: Int, b: Int) -> Int",
+    "  return b",
+    "",
+    "fn in_one_line(test: Int) -> Html",
+    "  _ = [1].map(_ => test)",
+    "  for _ in [1].map(_ => \"a\")",
+    "    _ = [1].map(_ => test)",
+    "  return html\"<b>{test + 1}</b>\"",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app"])
+  r.errors == ""
+  r.code == 0

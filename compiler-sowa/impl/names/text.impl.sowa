@@ -29,6 +29,11 @@ fn in_language(text: Text, polish: Bool) -> String
     return text.pl
   return text.en
 
+fn shown(name: String) -> String
+  if starts_with(name, "_$")
+    return "_"
+  return name
+
 fn no_text() -> Text
   return both("")
 
@@ -180,8 +185,8 @@ fn expr_text(expr: Expr) -> String
       return part(w.value, 8) + " with " + args_text(w.fields.map(f => Arg(name: Named(name: f.name), value: f.value)))
     Lambda l =>
       match l.body
-        ExprBody b => return l.param + " => " + expr_text(b.value)
-        BlockBody => return l.param + " => ..."
+        ExprBody b => return shown(l.param) + " => " + expr_text(b.value)
+        BlockBody => return shown(l.param) + " => ..."
     TryOp t => return "try " + part(t.value, 8)
 
 fn html_text(piece: HtmlPart) -> String

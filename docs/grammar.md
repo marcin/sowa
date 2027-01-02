@@ -82,6 +82,7 @@ wzorzec     = "_" | tekst | nazwa | [ biblioteka "." ] Nazwa [ nazwa ] | "[" [ w
 ```
 
 - `nazwa = wyr` tworzy nową nazwę albo, gdy nazwę utworzono przez `var`, nadpisuje ją.
+- `_` w miejscu nazwy w `_ = wyr`, `for _ in wyr`, `_ => wyr` i `Nazwa _` pomija wartość i nie tworzy nazwy. `var _` i `_` jako wyrażenie to błędy.
 - W `else if` drugie `if` jest zwykłą instrukcją, więc łańcuch może mieć dowolną długość.
 - Wzorzec zaczynający się wielką literą to typ albo wariant, z opcjonalną nazwą całej wartości (`ShowInvoice r`). Mała litera wiąże dowolną wartość, a `_` pasuje do wszystkiego bez nazwy. Nie ma wzorców liczbowych ani rozkładania na pola.
 - Instrukcja, której wyrażenie kończy się blokiem (lambda z blokiem, `or` z blokiem), nie ma już osobnego końca linii.

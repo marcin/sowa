@@ -1,0 +1,2 @@
+fn main(terminal: Terminal)
+  desc Każde `_` jest osobne: ma swój typ i nie zderza się z innym, także z tym na zewnątrz.
