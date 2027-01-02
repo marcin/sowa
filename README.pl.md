@@ -173,11 +173,11 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) stawia na szybkość, a Sowa na to, żeby człowiek wiedział, co zatwierdza. Przy okazji nie jest wolna. Te same programy w obu językach, Apple M3 Ultra (28 rdzeni), pomiary z końca grudnia 2026 i z Blooda 0.0.26 (pierwszy wiersz z 0.0.23):
+[Blood](https://github.com/anomalyco/blood) stawia na szybkość, a Sowa na to, żeby człowiek wiedział, co zatwierdza. Przy okazji nie jest wolna. Te same programy w obu językach, Apple M3 Ultra (28 rdzeni), pomiary z końca grudnia 2026 i z Blooda 0.0.26 (pierwszy wiersz z 2 stycznia 2027 i z Blooda 0.0.30):
 
 | | Sowa | Blood |
 |---|---|---|
-| testy po małej zmianie | **0,03 s** | 0,76 s |
+| testy po małej zmianie | **0,02 s** | 0,55 s |
 | serwer z SQLite, lista 3 zadań, zapytania na sekundę | **160 400** | 86 100 |
 | filtr po liczbie w CSV, 560 MB | **145 ms** | 328 ms |
 | liczba wierszy CSV z cudzysłowami, 532 MB | 108 ms | **72 ms** |
