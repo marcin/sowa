@@ -1202,12 +1202,16 @@ Odrzucone:
 
 Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-wersji). W Cargo i npm wybiera go autor, więc zależy od tego, czy pamiętał o wszystkim. Elm liczy go z typów, a Sowa ma w sygnaturze także warunki i przykłady, więc widzi np. ostrzejszy warunek parametru.
 
+W 0.x środkowa liczba mówi tylko, że wersje do siebie nie pasują. Do 2027-01-02 zwiększała ją też nowa funkcja. Po dodaniu `bcrypt_matches` do `crypto` (0.1 → 0.2) trzeba było wydać od nowa `soweb` i `postgres`, a po dodaniu szyfrowania (0.2 → 0.3) jeszcze raz, choć stare funkcje `crypto` się nie zmieniły. Teraz nowa funkcja zwiększa ostatnią liczbę, tak jak w [Cargo](https://doc.rust-lang.org/cargo/reference/semver.html#change-categories), więc podnosi ją `sowa update`. Ceną jest to, że z samego numeru 0.1.2 nie widać, czy doszła funkcja, czy poprawka. Mówi to `sowa review`.
+
 Odrzucone:
 
+- **W 0.x nowsza środkowa liczba też pasuje, gdy biblioteka tylko coś dodała:** z numeru nie byłoby tego widać, więc `sowa check` musiałby mieć kod obu wersji i je porównywać.
+- **W 0.x ostatnia liczba także po zmianie, która psuje aplikacje:** `sowa update` podnosiłby wtedy do wersji, z którą program się nie kompiluje, a `sowa check` nie zauważyłby, że dwie biblioteki potrzebują niezgodnych wersji trzeciej.
 - **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
 - **Numer względem gałęzi z `--base`:** gdy na `main` czeka niewydana zmiana, która psuje aplikacje, następny PR z samą poprawką dostałby 1.0.2.
 - **Blokada złego numeru w `sowa add`:** `sowa add` pobiera jedną wersję i nie zna poprzednich. Aplikacja ma dokładną wersję i hash, a zmianę pokazuje jej `sowa review`, więc zły numer niczego po cichu nie zmieni.
-- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-010-do-100). W 0.x taka zmiana zwiększa drugą liczbę, tak samo jak nowa funkcja. Że psuje aplikacje, mówi kategoria w raporcie i powód przy numerze.
+- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-010-do-100). W 0.x taka zmiana zwiększa więc środkową liczbę.
 - **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
 - **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
@@ -1227,7 +1231,7 @@ Odrzucone:
 Koszty:
 
 - Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
-- W 0.x zdarza się to częściej, bo niezgodna jest już zmiana środkowej liczby.
+- W 0.x zdarza się to częściej, bo zmiana, która psuje aplikacje, nie czeka tam na decyzję człowieka.
 - `sowa.toml` jest dłuższy, a po usunięciu biblioteki linie tych, których używała, zostają.
 
 ### Świeża wersja i przykłady ze starej

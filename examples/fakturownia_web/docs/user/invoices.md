@@ -16,7 +16,7 @@ Po kliknięciu „Wystaw fakturę” faktura dostaje numer, np. `FV/2026/0001` (
 Jeśli dane są błędne, faktura nie zostanie wystawiona, a numer nie zostanie zużyty. Komunikat wskaże, co poprawić, np. „Pozycja 2: nieprawidłowa ilość.”
 
 ```sowa
-form = "buyer_name=Firma&buyer_nip=123-456-32-18&buyer_email=biuro@firma.pl&lines[0].name=Usługa&lines[0].quantity=0&lines[0].unit_net=100&lines[0].vat=23"
+form = "buyer_name=Firma&buyer_nip=123-456-32-18&buyer_email=biuro@webid.pl&lines[0].name=Usługa&lines[0].quantity=0&lines[0].unit_net=100&lines[0].vat=23"
 response = handle(Request(method: Post, path: "/invoices", body: form), db, clock, ksef)
 response is BadRequest
 list_invoices(db) == []
@@ -40,7 +40,7 @@ Wystawioną fakturę wysyłasz do KSeF przyciskiem „Wyślij do KSeF” na jej 
 Cały przepływ, od formularza do numeru z KSeF:
 
 ```sowa
-form = "buyer_name=Firma&buyer_nip=123-456-32-18&buyer_email=biuro@firma.pl&lines[0].name=Usługa&lines[0].quantity=1&lines[0].unit_net=100&lines[0].vat=23"
+form = "buyer_name=Firma&buyer_nip=123-456-32-18&buyer_email=biuro@webid.pl&lines[0].name=Usługa&lines[0].quantity=1&lines[0].unit_net=100&lines[0].vat=23"
 created = handle(Request(method: Post, path: "/invoices", body: form), db, clock, ksef)
 created == Redirect(to: "/invoices/2026/0001")
 sent = handle(Request(method: Post, path: "/invoices/2026/0001/ksef", body: ""), db, clock, ksef)

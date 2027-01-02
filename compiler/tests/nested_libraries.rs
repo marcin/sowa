@@ -478,6 +478,25 @@ fn update_takes_the_newest_compatible_versions() {
     assert_eq!(read(&dir, "app"), before);
 }
 
+// Nowa funkcja w money nie wymaga nowego wydania shop, który money używa.
+#[test]
+fn new_function_does_not_need_new_releases() {
+    let dir = remote("update-new-function");
+    add(&dir, "app", "shop", "0.1.0");
+    for (file, body) in [("money/src/money.sowa", ""), ("money/impl/money.impl.sowa", "  return Price(amount: 0, currency: Pln)\n")] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        std::fs::write(dir.join(file), format!("{}\nfn free() -> Price\n{}", text, body)).unwrap();
+    }
+    let said = passes(&dir.join("money"), &["review", "--base", "HEAD"]);
+    assert!(said.ends_with("\nWersja: 0.1.2 (ostatnia to 0.1.1), bo daje aplikacjom więcej: free\n"), "{}", said);
+    release(&dir, "money", "0.1.2");
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.starts_with("money 0.1.0 → 0.1.2 ") && !said.contains("zostaje"), "{}", said);
+    change(&dir, "app/impl/main.impl.sowa", "return \"pusta cena\"", "return \"pusta cena\" + money.show(money.free())");
+    change(&dir, "app/src/main.sowa", "\"pusta cena\"", "\"pusta cena0 Pln\"");
+    passes(&dir.join("app"), &["test"]);
+}
+
 // Nowa wersja, która nie pasuje, zostaje na boku i nie zatrzymuje pozostałych.
 #[test]
 fn update_keeps_what_does_not_fit() {
