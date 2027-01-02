@@ -2268,7 +2268,7 @@ impl<'a> Vm<'a> {
         let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
         let mname = self.intern(name);
         let t = match (name, args.len()) {
-            ("read" | "read_line" | "url" | "token" | "language", 0) => Kt::Str,
+            ("read" | "read_line" | "url" | "token" | "language" | "opened_link", 0) => Kt::Str,
             ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
             ("touched" | "fingers", 0) => Kt::list(Kt::Int),

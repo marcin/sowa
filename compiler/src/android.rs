@@ -110,7 +110,7 @@ fn manifest(name: &str, icon: bool) -> String {
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.sowa.{id}" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
   <application android:label="{name}"{icon} android:hasCode="false" android:extractNativeLibs="false" android:allowNativeHeapPointerTagging="false" android:isGame="true">
-    <activity android:name="android.app.NativeActivity" android:exported="true" android:launchMode="singleTask"
+    <activity android:name="android.app.NativeActivity" android:exported="true"
       android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode|locale|layoutDirection|fontScale|fontWeightAdjustment|colorMode|grammaticalGender|mcc|mnc|assetsPaths">
       <meta-data android:name="android.app.lib_name" android:value="{name}"/>
@@ -118,11 +118,18 @@ fn manifest(name: &str, icon: bool) -> String {
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="{scheme}"/>
+      </intent-filter>
     </activity>
   </application>
 </manifest>
 "#,
         id = name.replace('-', "_"),
+        scheme = crate::ios::scheme(name),
         icon = if icon { " android:icon=\"@mipmap/icon\"" } else { "" },
     )
 }

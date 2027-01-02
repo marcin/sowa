@@ -21,6 +21,8 @@ const KEYS = {
   // Obraz 3x2 zajmuje na stronie 30x20 od punktu (10, 10). Drugi palec dotyka i puszcza, a mysz bez przycisku się nie liczy.
   6: [["pointerdown", { pointerId: 1, clientX: 35, clientY: 15 }], ["pointerdown", { pointerId: 2, clientX: 10, clientY: 29 }], ["pointerup", { pointerId: 2 }]],
   7: [["pointermove", { pointerId: 1, buttons: 1, clientX: 25, clientY: 25 }], ["pointermove", { pointerId: 3, buttons: 0, clientX: 15, clientY: 15 }]],
+  // Tekst do udostępnienia czeka na podniesienie palca.
+  8: [["pointerup", { pointerId: 1 }]],
 };
 
 const files = new Files([["inne/plik", "x"]]);
@@ -29,11 +31,17 @@ const files = new Files([["inne/plik", "x"]]);
 let clock, ticks;
 globalThis.requestAnimationFrame = (f) => setImmediate(() => { ticks++; f(clock += 1000 / 120); });
 globalThis.document = {};
-globalThis.addEventListener = () => {};
+const listeners = {};
+globalThis.addEventListener = (type, f) => { listeners[type] = f; };
 globalThis.innerWidth = 100;
-Object.defineProperty(globalThis, "navigator", { value: { language: "pl-PL" } });
+// Schowek odmawia, tak jak przeglądarka bez zgody człowieka, a program działa dalej.
+const given_to = (where) => (x) => { seen.push(`${where} ${x}`); return Promise.reject(new Error("odmowa")); };
+Object.defineProperty(globalThis, "navigator", { value: {
+  language: "pl-PL", clipboard: { writeText: given_to("schowek") }, share: ({ text }) => given_to("udostępnione")(text),
+} });
 
 // Element jest jeden, tak jak na stronie z przyciskiem „Uruchom jeszcze raz”, a za drugim razem karta jest na telefonie.
+let seen;
 const canvas = new EventTarget();
 canvas.style = { width: "" };
 for (let i = 0; i < 2; i++) {
@@ -41,7 +49,8 @@ for (let i = 0; i < 2; i++) {
   globalThis.innerHeight = phone ? 100 : 51;
   globalThis.devicePixelRatio = phone ? 3 : 2;
   globalThis.matchMedia = (query) => ({ matches: phone && query === "(pointer: coarse)" });
-  const seen = [];
+  seen = [];
+  globalThis.location = { hash: "#abc", href: "https://webid.pl/graj#abc" };
   globalThis.AudioContext = class {
     constructor({ sampleRate }) { Object.assign(this, { sampleRate, state: "running", currentTime: 1 }); }
     createBuffer(_, length) { const data = new Float32Array(length); return { length, getChannelData: () => data }; }
@@ -64,6 +73,11 @@ for (let i = 0; i < 2; i++) {
           const e = Object.assign(new Event(type, { cancelable: true }), fields);
           canvas.dispatchEvent(e);
           if (e.defaultPrevented) prevented++;
+        }
+        // Kliknięty link do tej samej strony zmienia tylko część po #.
+        if (shown === 5) {
+          globalThis.location = { hash: "#def", href: "https://webid.pl/graj#def" };
+          listeners.hashchange();
         }
         if (shown === 8) window.abort();
       },

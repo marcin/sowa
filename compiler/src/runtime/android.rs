@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn pthread_attr_init(attr: *mut Words) -> c_int;
     fn pthread_attr_setstack(attr: *mut Words, at: Ptr, size: usize) -> c_int;
     fn pthread_create(thread: *mut c_long, attr: *const Words, run: Start, with: Ptr) -> c_int;
+    fn pthread_join(thread: c_long, out: *mut Ptr) -> c_int;
     fn pthread_mutex_lock(m: *mut Words) -> c_int;
     fn pthread_mutex_unlock(m: *mut Words) -> c_int;
     fn pthread_cond_wait(c: *mut Words, m: *mut Words) -> c_int;
@@ -120,10 +121,12 @@ struct Shared {
     cut: [i32; 4],
     touches: [(Touch, usize, f32, f32); 256],
     count: usize,
+    // Link, którym ktoś otworzył aplikację, albo null. Pamięć dała Java i nikt jej nie zwalnia.
+    link: *const c_char,
 }
 static mut LOCK: Words = [0; 8];
 static mut READY: Words = [0; 8];
-static mut SHARED: Shared = Shared { window: null_mut(), cut: [0; 4], touches: [(Touch::Cancel, 0, 0.0, 0.0); 256], count: 0 };
+static mut SHARED: Shared = Shared { window: null_mut(), cut: [0; 4], touches: [(Touch::Cancel, 0, 0.0, 0.0); 256], count: 0, link: null_mut() };
 
 fn shared<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
     // SAFETY: SHARED czyta i zmienia tylko ta funkcja, pod blokadą.
@@ -163,8 +166,15 @@ pub extern "C" fn ANativeActivity_onCreate(a: *mut Activity, _: Ptr, _: usize) {
         (&raw mut (*calls).window_gone).write(window_gone);
         (&raw mut (*calls).input_new).write(input_new);
         (&raw mut (*calls).input_gone).write(input_gone);
-        if !ACTIVITY.swap(a, Relaxed).is_null() {
-            return;
+        let link = opened_with(a);
+        if !link.is_null() {
+            shared(|s| s.link = link);
+        }
+        // Link otwarty, gdy aplikacja już działa, daje jej drugie okno. Program jest jeden i przechodzi do niego,
+        // a stare okno znika.
+        let old = ACTIVITY.swap(a, Relaxed);
+        if !old.is_null() {
+            return ANativeActivity_finish(old);
         }
         // Stos taki jak na macOS: rekurencja działa tak samo głęboko. Pamięć zajmuje dopiero to, czego program użyje.
         const STACK: usize = 512 << 20;
@@ -192,9 +202,11 @@ fn leave() {
     // SAFETY: tę funkcję wolno wołać z każdego wątku.
     unsafe { ANativeActivity_finish(ACTIVITY.load(Relaxed)) }
 }
-extern "C" fn destroy(_: *mut Activity) {
-    // SAFETY: nic już nie działa dla człowieka. Bez tego wątek programu czekałby w tle na okno.
-    unsafe { _exit(0) }
+extern "C" fn destroy(a: *mut Activity) {
+    if a == ACTIVITY.load(Relaxed) {
+        // SAFETY: nic już nie działa dla człowieka. Bez tego wątek programu czekałby w tle na okno.
+        unsafe { _exit(0) }
+    }
 }
 extern "C" fn focus(a: *mut Activity, has: c_int) {
     if has != 0 {
@@ -221,8 +233,13 @@ extern "C" fn window_resized(a: *mut Activity, _: Ptr) {
         shared(|s| s.cut = cut);
     }
 }
-extern "C" fn window_gone(_: *mut Activity, _: Ptr) {
-    shared(|s| s.window = null_mut());
+extern "C" fn window_gone(_: *mut Activity, window: Ptr) {
+    shared(|s| {
+        // Nowe okno pojawia się, zanim zniknie stare.
+        if s.window == window {
+            s.window = null_mut();
+        }
+    });
 }
 extern "C" fn input_new(_: *mut Activity, queue: Ptr) {
     // SAFETY: główny wątek ma pętlę zdarzeń. -2 to ALOOPER_POLL_CALLBACK.
@@ -286,7 +303,7 @@ impl Java {
         f(self.0, name.as_ptr())
     }
     // Wołanie metody: null albo zero, gdy się nie udało. Metody statyczne mają w tablicy osobne funkcje.
-    unsafe fn call(&self, on: Ptr, fixed: bool, name: &CStr, types: &CStr, arg: i64) -> u64 {
+    unsafe fn call(&self, on: Ptr, fixed: bool, name: &CStr, types: &CStr, args: &[i64]) -> u64 {
         if on.is_null() {
             return 0;
         }
@@ -298,12 +315,13 @@ impl Java {
         if !method.is_null() {
             // Object, int albo void, każda z listą argumentów w tablicy.
             let at = match (types.to_bytes().last(), fixed) {
-                (Some(b';'), _) => 36,
+                (Some(b';'), false) => 36,
+                (Some(b';'), true) => 116,
                 (Some(b'I'), true) => 131,
                 _ => 63,
             };
             let run: unsafe extern "C" fn(Env, Ptr, Ptr, *const i64) -> u64 = core::mem::transmute((**self.0)[at]);
-            out = run(self.0, on, method, &arg);
+            out = run(self.0, on, method, args.as_ptr());
         }
         let failed: unsafe extern "C" fn(Env) -> u8 = core::mem::transmute((**self.0)[228]);
         if failed(self.0) != 0 {
@@ -313,8 +331,19 @@ impl Java {
         }
         out
     }
-    unsafe fn object(&self, on: Ptr, name: &CStr, types: &CStr, arg: i64) -> Ptr {
-        self.call(on, false, name, types, arg) as Ptr
+    unsafe fn object(&self, on: Ptr, name: &CStr, types: &CStr, args: &[i64]) -> Ptr {
+        self.call(on, false, name, types, args) as Ptr
+    }
+    // Nowy obiekt, bez argumentów.
+    unsafe fn new(&self, class: Ptr) -> Ptr {
+        let find: unsafe extern "C" fn(Env, Ptr, *const c_char, *const c_char) -> Ptr = core::mem::transmute((**self.0)[33]);
+        let make: unsafe extern "C" fn(Env, Ptr, Ptr, *const i64) -> Ptr = core::mem::transmute((**self.0)[30]);
+        make(self.0, class, find(self.0, class, c"<init>".as_ptr(), c"()V".as_ptr()), null_mut())
+    }
+    // Tekst w Javie jest w UTF-16.
+    unsafe fn text(&self, t: &[u16]) -> i64 {
+        let f: unsafe extern "C" fn(Env, *const u16, i32) -> Ptr = core::mem::transmute((**self.0)[163]);
+        f(self.0, t.as_ptr(), t.len() as i32) as i64
     }
     unsafe fn field(&self, of: Ptr, name: &CStr) -> i32 {
         let class: unsafe extern "C" fn(Env, Ptr) -> Ptr = core::mem::transmute((**self.0)[31]);
@@ -326,9 +355,9 @@ impl Java {
 // Widok całego okna i rodzaj odstępów z WindowInsets.Type.
 unsafe fn view(a: *mut Activity, kind: &CStr) -> (Java, Ptr, i64) {
     let j = Java((*a).env);
-    let window = j.object((*a).me, c"getWindow", c"()Landroid/view/Window;", 0);
-    let view = j.object(window, c"getDecorView", c"()Landroid/view/View;", 0);
-    let kind = j.call(j.class(c"android/view/WindowInsets$Type"), true, kind, c"()I", 0) as i32;
+    let window = j.object((*a).me, c"getWindow", c"()Landroid/view/Window;", &[]);
+    let view = j.object(window, c"getDecorView", c"()Landroid/view/View;", &[]);
+    let kind = j.call(j.class(c"android/view/WindowInsets$Type"), true, kind, c"()I", &[]) as i32;
     (j, view, kind as i64)
 }
 // Obraz pod wycięciem byłby zasłonięty. None: okno nie ma jeszcze odstępów.
@@ -336,8 +365,8 @@ fn cutout(a: *mut Activity) -> Option<[i32; 4]> {
     // SAFETY: główny wątek, więc `env` jest jego, a obiekty żyją do powrotu do systemu.
     unsafe {
         let (j, view, kind) = view(a, c"displayCutout");
-        let all = j.object(view, c"getRootWindowInsets", c"()Landroid/view/WindowInsets;", 0);
-        let cut = j.object(all, c"getInsets", c"(I)Landroid/graphics/Insets;", kind);
+        let all = j.object(view, c"getRootWindowInsets", c"()Landroid/view/WindowInsets;", &[]);
+        let cut = j.object(all, c"getInsets", c"(I)Landroid/graphics/Insets;", &[kind]);
         (!cut.is_null()).then(|| [c"left", c"top", c"right", c"bottom"].map(|side| j.field(cut, side)))
     }
 }
@@ -346,10 +375,65 @@ fn hide_bars(a: *mut Activity) {
     // SAFETY: jak w cutout.
     unsafe {
         let (j, view, kind) = view(a, c"systemBars");
-        let bars = j.object(view, c"getWindowInsetsController", c"()Landroid/view/WindowInsetsController;", 0);
+        let bars = j.object(view, c"getWindowInsetsController", c"()Landroid/view/WindowInsetsController;", &[]);
         // BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        j.call(bars, false, c"setSystemBarsBehavior", c"(I)V", 2);
-        j.call(bars, false, c"hide", c"(I)V", kind);
+        j.call(bars, false, c"setSystemBarsBehavior", c"(I)V", &[2]);
+        j.call(bars, false, c"hide", c"(I)V", &[kind]);
+    }
+}
+
+// Link, którym system otworzył to okno, albo null. Zwykłe uruchomienie go nie ma.
+unsafe fn opened_with(a: *mut Activity) -> *const c_char {
+    let j = Java((*a).env);
+    let intent = j.object((*a).me, c"getIntent", c"()Landroid/content/Intent;", &[]);
+    let link = j.object(intent, c"getDataString", c"()Ljava/lang/String;", &[]);
+    if link.is_null() {
+        return null_mut();
+    }
+    let f: unsafe extern "C" fn(Env, Ptr, Ptr) -> *const c_char = core::mem::transmute((**j.0)[169]);
+    f(j.0, link, null_mut())
+}
+// Otwiera „Udostępnij”. Javę może wołać tylko wątek, który się u niej zgłosił, a wątek programu ma własny stos,
+// więc robi to krótki osobny wątek.
+fn share(text: &[u16]) {
+    extern "C" fn run(text: Ptr) -> Ptr {
+        // SAFETY: tekst żyje, bo `share` czeka na koniec tego wątku, a okno żyje do destroy. Liczby to miejsca
+        // funkcji AttachCurrentThread i DetachCurrentThread w tablicy JNIInvokeInterface.
+        unsafe {
+            let a = ACTIVITY.load(Relaxed);
+            let vm = (*a).vm as *const *const [*const c_void; 8];
+            let join: unsafe extern "C" fn(Ptr, *mut Env, Ptr) -> c_int = core::mem::transmute((**vm)[4]);
+            let leave: unsafe extern "C" fn(Ptr) -> c_int = core::mem::transmute((**vm)[5]);
+            let mut env: Env = null_mut();
+            if join((*a).vm, &mut env, null_mut()) != 0 {
+                return null_mut();
+            }
+            let j = Java(env);
+            let word = |t: &str| {
+                let mut out = [0; 32];
+                let count = t.encode_utf16().zip(&mut out).map(|(from, to)| *to = from).count();
+                j.text(&out[..count])
+            };
+            let text = j.text(*(text as *const &[u16]));
+            let class = j.class(c"android/content/Intent");
+            let send = j.new(class);
+            let same = |name, types, args: &[i64]| j.call(send, false, name, types, args);
+            same(c"setAction", c"(Ljava/lang/String;)Landroid/content/Intent;", &[word("android.intent.action.SEND")]);
+            same(c"setType", c"(Ljava/lang/String;)Landroid/content/Intent;", &[word("text/plain")]);
+            same(c"putExtra", c"(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[word("android.intent.extra.TEXT"), text]);
+            // Bez createChooser system pytałby, czy zawsze wysyłać tą samą aplikacją.
+            let list = j.call(class, true, c"createChooser", c"(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;", &[send as i64, 0]);
+            j.call((*a).me, false, c"startActivity", c"(Landroid/content/Intent;)V", &[list as i64]);
+            leave((*a).vm);
+        }
+        null_mut()
+    }
+    let mut thread = 0;
+    // SAFETY: `text` żyje do pthread_join.
+    unsafe {
+        if pthread_create(&mut thread, null_mut(), run, &raw const text as Ptr) == 0 {
+            pthread_join(thread, null_mut());
+        }
     }
 }
 
@@ -507,6 +591,15 @@ impl WindowApi for Android {
             AConfiguration_delete(c);
         }
         String::from_utf8_lossy(&two).into_owned()
+    }
+    fn share(&self, text: &str) -> Result<(), Ctl> {
+        share(&text.encode_utf16().collect::<Vec<_>>());
+        Ok(())
+    }
+    fn opened_link(&self) -> String {
+        let link = shared(|s| std::mem::replace(&mut s.link, null_mut()));
+        // SAFETY: tekst z opened_with kończy się zerem i nikt go nie zwalnia.
+        if link.is_null() { String::new() } else { unsafe { CStr::from_ptr(link) }.to_string_lossy().into_owned() }
     }
 }
 

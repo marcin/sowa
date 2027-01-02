@@ -233,6 +233,8 @@ function connect(app, { input = "", args = [], env = {}, write, canvas, signal, 
     window_keys: (what) => give(text.encode([window.pressed, window.held, window.touched, window.fingers][what]().join("\0"))),
     window_size: (what) => window.size()[what],
     window_language: () => give(text.encode(navigator.language ?? "")),
+    window_link: () => give(text.encode(window.link())),
+    window_share: (p, n) => window.share(string(p, n)),
     speaker_open: () => speaker ? 1 : 0,
     speaker_play: (p, count) => speaker.play(new Int16Array(memory.buffer, p >>> 0, count)),
     files_open: () => files ? 1 : 0,
@@ -358,7 +360,25 @@ function openWindow(canvas, signal) {
     point(e);
   });
   on("pointermove", (e) => { if (e.buttons) point(e); });
-  for (const type of ["pointerup", "pointercancel"]) on(type, (e) => fingers.delete(e.pointerId));
+  // Ile pikseli ekranu ma jeden piksel CSS: na telefonie zwykle 3, a na Macu 2.
+  const density = () => globalThis.devicePixelRatio || 1;
+  const phone = () => globalThis.matchMedia?.("(pointer: coarse)").matches;
+  // Człowiek może zamknąć „Udostępnij”, a strona bez https nie ma schowka. Program działa wtedy dalej.
+  const send = (text) => (phone() && navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch(() => {});
+  // Tekst do udostępnienia, który czeka na podniesienie palca: dopiero ono jest dla przeglądarki zgodą człowieka.
+  let waiting = null;
+  for (const type of ["pointerup", "pointercancel"]) {
+    on(type, (e) => {
+      fingers.delete(e.pointerId);
+      if (type === "pointerup" && waiting !== null) send(waiting);
+      waiting = null;
+    });
+  }
+  // Adres strony jest linkiem do czegoś w programie, gdy ma część po #.
+  let link = "";
+  const visit = () => { if (globalThis.location?.hash) link = location.href; };
+  visit();
+  addEventListener("hashchange", visit, { signal: listeners.signal });
   // Inaczej palec przewijałby i powiększał stronę.
   canvas.style.touchAction = "none";
 
@@ -369,17 +389,14 @@ function openWindow(canvas, signal) {
     pixels = new Uint32Array(image.data.buffer);
     fit();
   };
-  // Ile pikseli ekranu ma jeden piksel CSS: na telefonie zwykle 3, a na Macu 2.
-  const density = () => globalThis.devicePixelRatio || 1;
   // Obraz jest powiększony jak w aplikacji: na komputerze o największą całkowitą liczbę pikseli ekranu, która mieści
   // się w karcie, a na telefonie aż wypełni całą szerokość albo wysokość. Większy od karty jest zmniejszony. Gdy
   // strona sama wpisała rozmiar w style elementu, on zostaje.
   const fit = () => {
     if (!image || ownSize) return;
     const most = Math.min(innerWidth / image.width, innerHeight / image.height) * density();
-    const phone = globalThis.matchMedia?.("(pointer: coarse)").matches;
     fitted.add(canvas);
-    canvas.style.width = `${image.width * (most < 1 || phone ? most : Math.floor(most)) / density()}px`;
+    canvas.style.width = `${image.width * (most < 1 || phone() ? most : Math.floor(most)) / density()}px`;
     canvas.style.imageRendering = most < 1 ? "auto" : "pixelated";
   };
   addEventListener("resize", fit, { signal: listeners.signal });
@@ -391,6 +408,12 @@ function openWindow(canvas, signal) {
     touched: () => touched.splice(0),
     size: () => (ownSize ? [canvas.clientWidth, canvas.clientHeight] : [innerWidth, innerHeight]).map((n) => Math.floor(n * density())),
     title: (text) => { document.title = text; },
+    share: (text) => { if (fingers.size) waiting = text; else send(text); },
+    link: () => {
+      const now = link;
+      link = "";
+      return now;
+    },
     end: () => listeners.abort(),
     show: async (colors, width) => {
       if (signal?.aborted) return;
