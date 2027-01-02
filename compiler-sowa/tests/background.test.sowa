@@ -165,7 +165,7 @@ test Wynik pracy w tle, transakcji i map: kto musi go dać, a kto nie może
   r = run_main(args: ["check", "app"])
   r.errors == join([
     "warning: impl/main.impl.sowa:30: y is not used",
-    "error: impl/main.impl.sowa:7: the server does not know the response Int; it knows Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, InternalServerError, BadGateway, Unavailable",
+    "error: impl/main.impl.sowa:7: the server does not know the response Int; it knows Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, UnsupportedMediaType, InternalServerError, BadGateway, Unavailable",
     "error: impl/main.impl.sowa:12: nobody reads the result of background: write return without a value",
     "error: impl/main.impl.sowa:25: a lambda in transaction must return a value, but it ends here without `return`",
     "error: impl/main.impl.sowa:30: a lambda in map must return a value, but it ends here without `return`",

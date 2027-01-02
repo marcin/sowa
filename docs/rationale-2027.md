@@ -1438,6 +1438,22 @@ Odczyty nie czekają w żadnym wariancie. Ostatni wiersz to [examples/outbox](..
 - **Kilka prac w jednym serwerze.** Dziś funkcja w `background` woła je po kolei, więc wolna opóźnia następne.
 - **Test zatrzymania.** W `tests/` nie da się go zapisać. Zatrzymanie sprawdzają tylko testy kompilatora.
 
+## Treść żądania w kawałkach i odpowiedź 415 (2027-01-02)
+
+**Stan: zrobione.** Reguły: [Server](../compiler/README.md) i [tabela odpowiedzi](design.md).
+
+Klient, który nie zna z góry długości treści, wysyła ją w kawałkach (`Transfer-Encoding: chunked`). Robi tak np. `fetch` w Node ze strumieniem i `curl -T -`. Serwer odpowiadał na to kodem 411, więc takie programy nie mogły rozmawiać z aplikacją w Sowie.
+
+- **Program nie widzi różnicy.** `req.body` to zawsze cała treść, więc w `src/` ani w `impl/` nic się nie zmienia. Limit 1 MB jest ten sam.
+- **Opisy kawałków też mają limit 1 MB.** Przy kawałkach po jednym bajcie opisy są pięć razy dłuższe niż treść, a dopiski po średniku mogą być jeszcze dłuższe.
+- **`Content-Length` razem z `chunked` to błąd 400.** Standard pozwala wybrać `chunked`, ale właśnie na tej różnicy między dwoma serwerami polega przemycanie żądań.
+- **`UnsupportedMediaType` to kod 415**, czyli treść innego rodzaju, niż program przyjmuje. Rodzaj treści program czyta z nagłówka `content_type` i sam decyduje.
+
+### Odrzucone
+
+- **Serwer sam odpowiada 415, gdy program czyta `req.body as Invoice`, a treść nie jest podpisana jako JSON:** ten sam zapis czyta też formularz, a wiele prostych klientów nie podaje rodzaju treści. Dziś działające programy zaczęłyby odmawiać.
+- **Nagłówki po treści w `Request`:** prawie nikt ich nie wysyła, a program nie wiedziałby, czy nagłówek przyszedł przed treścią, czy po niej.
+
 ## Sowa na iPhonie i dotyk (2027-01-02)
 
 **Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).

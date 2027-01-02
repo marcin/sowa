@@ -729,7 +729,7 @@ fn wrong_request(s: checking.State, file: String, x: Field, gives: String) -> ch
 fn responses() -> List<String>
   return [
     "Ok", "Created", "Accepted", "NoContent", "Redirect", "BadRequest", "Unauthorized", "Forbidden", "NotFound",
-    "MethodNotAllowed", "InternalServerError", "BadGateway", "Unavailable",
+    "MethodNotAllowed", "UnsupportedMediaType", "InternalServerError", "BadGateway", "Unavailable",
   ]
 
 fn check_answer(s: checking.State, leaf: String, line: Int) -> checking.State

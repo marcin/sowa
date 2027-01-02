@@ -722,6 +722,7 @@ fn handle(req: Request, db: Db) -> Response
 | `Forbidden` | 403: wiadomo, kto pyta, ale mu nie wolno |
 | `NotFound` | 404 |
 | `MethodNotAllowed` | 405, z listą dozwolonych metod w polu `allow: List<Method>` |
+| `UnsupportedMediaType` | 415: treść innego rodzaju, niż program przyjmuje, np. nie JSON |
 | `InternalServerError` | 500 |
 | `BadGateway` | 502 |
 | `Unavailable` | 503 |
