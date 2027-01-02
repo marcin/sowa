@@ -176,6 +176,10 @@ fn okno_dzwiek_i_pliki_na_stronie() {
   while window.is_open()
     window.show([16711680, 65280, 255, 1193046, 0, 16777215], 3)
     terminal.write(join(window.pressed(), "+") + "|" + join(window.held(), "+") + "\n")
+    for point in window.touched()
+      terminal.write("dotyk " + to_string(point) + "\n")
+    for point in window.fingers()
+      terminal.write("palec " + to_string(point) + "\n")
 
 fn saved(result: FileSaved | FileError) -> String
   match result
@@ -208,11 +212,13 @@ fn saved(result: FileSaved | FileError) -> String
                 a+ż|left+a+ż\n\
                 |a+ż\n\
                 space|a+ż\n\
-                |\n|\n|\n|\n\
+                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\n\
                 kod 0\n\
                 dźwięk 46305 0,0.5,-1\n\
                 dźwięk 46308 0.999969482421875\n\
                 obraz 3x2 75px 255,0,0,255,0,255,0,255,0,0,255,255,18,52,86,255,0,0,0,255,255,255,255,255\n\
+                fokus\n\
+                fokus\n\
                 fokus\n\
                 dźwięk zamknięty\n\
                 obrazy 8, klatki 12, tytuł Próba, zatrzymane klawisze 5\n";

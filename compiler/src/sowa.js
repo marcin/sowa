@@ -230,7 +230,7 @@ function connect(app, { input = "", args = [], env = {}, write, canvas, signal, 
     window_is_open: () => window.isOpen() ? 1 : 0,
     window_show: (p, count, width) => window.show(new Uint32Array(memory.buffer, p >>> 0, count), width),
     window_title: (p, n) => window.title(string(p, n)),
-    window_keys: (held) => give(text.encode((held ? window.held() : window.pressed()).join("\0"))),
+    window_keys: (what) => give(text.encode([window.pressed, window.held, window.touched, window.fingers][what]().join("\0"))),
     speaker_open: () => speaker ? 1 : 0,
     speaker_play: (p, count) => speaker.play(new Int16Array(memory.buffer, p >>> 0, count)),
     files_open: () => files ? 1 : 0,
@@ -338,7 +338,27 @@ function openWindow(canvas, signal) {
     held.delete(e.code);
   });
   on("blur", () => held.clear());
-  on("pointerdown", () => canvas.focus());
+  // Numer palca → punkt obrazu, na którym jest. Mysz z wciśniętym przyciskiem to też palec.
+  const fingers = new Map();
+  let touched = [];
+  const point = (e) => {
+    const box = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - box.left) * canvas.width / box.width);
+    const y = Math.floor((e.clientY - box.top) * canvas.height / box.height);
+    fingers.delete(e.pointerId);
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+    fingers.set(e.pointerId, y * canvas.width + x);
+    if (e.type === "pointerdown") touched.push(y * canvas.width + x);
+  };
+  on("pointerdown", (e) => {
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    point(e);
+  });
+  on("pointermove", (e) => { if (e.buttons) point(e); });
+  for (const type of ["pointerup", "pointercancel"]) on(type, (e) => fingers.delete(e.pointerId));
+  // Inaczej palec przewijałby i powiększał stronę.
+  canvas.style.touchAction = "none";
 
   const resize = (width, height) => {
     canvas.width = width;
@@ -361,6 +381,8 @@ function openWindow(canvas, signal) {
     isOpen: () => !signal?.aborted,
     held: () => [...new Set(held.values())],
     pressed: () => pressed.splice(0),
+    fingers: () => [...fingers.values()],
+    touched: () => touched.splice(0),
     title: (text) => { document.title = text; },
     end: () => listeners.abort(),
     show: async (colors, width) => {

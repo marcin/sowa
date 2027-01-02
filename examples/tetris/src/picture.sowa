@@ -10,3 +10,13 @@ fn picture(game: Game) -> List<Int>
 fn rgb(red: Int, green: Int, blue: Int) -> Int
   desc Kolor z trzech składowych od 0 do 255.
   example rgb(255, 128, 0) == 16744448
+
+fn with_buttons(pixels: List<Int>, over: Bool) -> List<Int>
+  desc Obraz gry, a pod nim przyciski dla palca albo myszy. Po końcu gry jest tam jeden przycisk, który zaczyna nową.
+  doc rules.md#przyciski
+
+fn keys_at(points: List<Int>, over: Bool) -> List<String>
+  desc Klawisze, które zastępują przyciski dotknięte w podanych punktach obrazu.
+  doc rules.md#przyciski
+  example keys_at([picture_width() * 270 + 20], false) == ["left"]
+  example keys_at([picture_width() * 270 + 20], true) == ["enter"]
