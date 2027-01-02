@@ -17,10 +17,12 @@ use crate::project::{self, Project};
 use crate::rustlib;
 use crate::sha384::{hex, sha384};
 use crate::toml::{self, Entry, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 // Katalog w projekcie na źródła bibliotek z gita. Nie trafia do repozytorium, bo .sowa/ nie może w nim być.
 pub const DIR: &str = ".sowa/libs";
@@ -249,13 +251,22 @@ fn git(args: &[&str], stdin: Option<&Path>) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
+// Jedno polecenie próbuje kilku zestawów wersji. Każdą listę i każdą wersję pobiera raz.
+static LISTS: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+static RELEASES: Mutex<BTreeMap<(String, String), Fetched>> = Mutex::new(BTreeMap::new());
+
 // Wszystkie wydane wersje, od najstarszej.
 fn versions(url: &str) -> Result<Vec<String>, String> {
+    if let Some(all) = LISTS.lock().unwrap().get(url) {
+        return Ok(all.clone());
+    }
     let out = git(&["ls-remote", "--tags", "--refs", "--", url], None).map_err(|e| t!("cannot fetch the list of versions from {}:\n  {}", "nie da się pobrać listy wersji z {}:\n  {}", url, e))?;
     let out = String::from_utf8_lossy(&out);
     let mut all: Vec<&str> = out.lines().filter_map(|l| Some(l.split_once("refs/tags/v")?.1)).filter(|v| is_version(v)).collect();
     all.sort_by_key(|v| numbers(v));
-    Ok(all.into_iter().map(str::to_string).collect())
+    let all: Vec<String> = all.into_iter().map(str::to_string).collect();
+    LISTS.lock().unwrap().insert(url.to_string(), all.clone());
+    Ok(all)
 }
 
 fn latest(url: &str) -> Result<String, String> {
@@ -287,6 +298,7 @@ impl Drop for Temp {
     }
 }
 
+#[derive(Clone)]
 struct Fetched {
     commit: String,
     // Kiedy powstał tag albo commit, w sekundach od 1970.
@@ -296,8 +308,14 @@ struct Fetched {
 
 // Wydana wersja, czyli to, na co wskazuje dziś jej tag.
 fn release(url: &str, version: &str) -> Result<Fetched, String> {
-    fetch(url, &format!("refs/tags/v{}", version))
-        .map_err(|e| t!("cannot fetch version {} (tag v{}) from {}:\n  {}", "nie da się pobrać wersji {} (tag v{}) z {}:\n  {}", version, version, url, e))
+    let key = (url.to_string(), version.to_string());
+    if let Some(got) = RELEASES.lock().unwrap().get(&key) {
+        return Ok(got.clone());
+    }
+    let got = fetch(url, &format!("refs/tags/v{}", version))
+        .map_err(|e| t!("cannot fetch version {} (tag v{}) from {}:\n  {}", "nie da się pobrać wersji {} (tag v{}) z {}:\n  {}", version, version, url, e))?;
+    RELEASES.lock().unwrap().insert(key, got.clone());
+    Ok(got)
 }
 
 // Najnowszy commit gałęzi.
@@ -567,6 +585,8 @@ struct New {
     old: Option<Entry>,
     // Biblioteka, która jej potrzebuje. Pusta przy tej, którą podał człowiek.
     user: String,
+    // Zmieniana biblioteka, z którą dotychczasowa wersja tej nie działa. Pusta, gdy powód jest inny.
+    uses: String,
     // Commit źródeł z tej samej gałęzi, które leżały tu do tej pory.
     had: String,
 }
@@ -583,6 +603,10 @@ impl New {
 
     fn before(&self) -> Option<&str> {
         self.old.as_ref().and_then(|e| e.value.str("version").or(e.value.str("branch"))).filter(|v| *v != self.version)
+    }
+
+    fn because(&self) -> String {
+        if self.uses.is_empty() { t!("because {} uses it", "bo używa jej {}", self.user) } else { t!("because it uses {}", "bo używa {}", self.uses) }
     }
 
     fn what(&self) -> String {
@@ -607,7 +631,7 @@ fn fetch_new(url: &str, version: &str, user: &str, old: Option<&Entry>) -> Resul
         return Err(format!("{}: {}", url, rust_code(&proj.name)));
     }
     let (url, version, hash, key) = (url.to_string(), version.to_string(), hash(&got.files), String::new());
-    Ok(New { url, version, hash, got, dir, name: proj.name, src: proj.src_dir, key, old: old.cloned(), user: user.to_string(), had: String::new() })
+    Ok(New { url, version, hash, got, dir, name: proj.name, src: proj.src_dir, key, old: old.cloned(), user: user.to_string(), uses: String::new(), had: String::new() })
 }
 
 fn errors(url: &str, version: &str, ds: &[Diag]) -> String {
@@ -645,13 +669,56 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
     Ok(said(root, &new))
 }
 
+// Biblioteka, którą trzeba zmienić, i ta, z którą jej dotychczasowa wersja nie działa (albo nic).
+struct Target {
+    url: String,
+    version: String,
+    uses: String,
+}
+
+// Dlaczego zmiana się nie udała. `by` to wpis, który ją blokuje, i zmieniana biblioteka, której on używa.
+struct Stop {
+    why: String,
+    by: Option<(Entry, String)>,
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Stop {
+        Stop { why, by: None }
+    }
+}
+
 // Sprawdzona zmiana, której nie ma jeszcze w projekcie: sowa.toml z nowymi wpisami i biblioteki do zapisania.
-// Pierwsza to ta spod `url`, a reszta to te, których ona potrzebuje.
+// Pierwsza to ta spod `url`, a reszta to te, których ona potrzebuje, i te, których dotychczasowe wersje z nią nie
+// działają. Takie podnosi się razem z nią do najnowszej zgodnej.
 fn plan(root: &Path, text: &str, url: &str, version: &str) -> Result<(String, Vec<New>), String> {
+    let mut targets = vec![Target { url: url.to_string(), version: version.to_string(), uses: String::new() }];
+    let mut blocked = None;
+    loop {
+        let stop = match plan_all(root, text, &targets) {
+            Ok(done) => return Ok(done),
+            Err(stop) => stop,
+        };
+        // Gdy nie pasuje dopiero nowa wersja blokującej, człowiek ma wiedzieć i co blokuje, i co z tą nową jest nie tak.
+        let Some((e, uses)) = stop.by else { return Err(blocked.map_or(stop.why.clone(), |b: String| format!("{}\n{}", b, stop.why))) };
+        let Some((url, version)) = newer(&e)? else { return Err(stop.why) };
+        targets.push(Target { url, version, uses });
+        blocked = Some(stop.why);
+    }
+}
+
+// Adres i najnowsza zgodna wersja biblioteki, jeśli jest nowsza niż we wpisie.
+fn newer(e: &Entry) -> Result<Option<(String, String)>, String> {
+    let Some(p) = pin(e).ok().filter(|p| is_git(e) && !p.is_branch()) else { return Ok(None) };
+    Ok(versions(p.url)?.into_iter().rfind(|v| enough(v, p.version) && v != p.version).map(|v| (p.url.to_string(), v)))
+}
+
+fn plan_all(root: &Path, text: &str, targets: &[Target]) -> Result<(String, Vec<New>), Stop> {
     let doc = parsed(text)?;
     let none = vec![];
     let entries = doc.get(SECTION).unwrap_or(&none);
-    let mut new = needed(entries, fetch_new(url, version, "", find(entries, url))?)?;
+    let first = targets.iter().map(|t| Ok(New { uses: t.uses.clone(), ..fetch_new(&t.url, &t.version, "", find(entries, &t.url))? }));
+    let mut new = needed(entries, first.collect::<Result<_, String>>()?)?;
     let users = users(root, entries, &new)?;
     try_out(root, &new, &users)?;
 
@@ -679,9 +746,9 @@ fn find<'a>(entries: &'a [Entry], url: &str) -> Option<&'a Entry> {
     entries.iter().find(|e| e.value.str("git").is_some_and(|u| same_url(u) == same_url(url)))
 }
 
-// Biblioteka i wszystkie, których używa, a których nie ma jeszcze w sowa.toml albo są za stare.
-fn needed(entries: &[Entry], first: New) -> Result<Vec<New>, String> {
-    let mut new = vec![first];
+// Biblioteki z polecenia i wszystkie, których używają, a których nie ma jeszcze w sowa.toml albo są za stare.
+fn needed(entries: &[Entry], mut new: Vec<New>) -> Result<Vec<New>, String> {
+    let first = new.len();
     let mut i = 0;
     while i < new.len() {
         let user = (new[i].name.clone(), new[i].version.clone());
@@ -700,8 +767,8 @@ fn needed(entries: &[Entry], first: New) -> Result<Vec<New>, String> {
                 if enough(&new[k].version, need.version) {
                     continue;
                 }
-                if k == 0 || k == i || series(&new[k].version) != series(need.version) {
-                    let whose = if k == 0 { tr("this command adds", "to polecenie dodaje").to_string() } else { t!("{} needs", "{} potrzebuje", new[k].user) };
+                if k < first || k == i || series(&new[k].version) != series(need.version) {
+                    let whose = if k < first { tr("this command adds", "to polecenie dodaje").to_string() } else { t!("{} needs", "{} potrzebuje", new[k].user) };
                     return Err(apart(&new[k].version, whose));
                 }
                 // Nowsza wersja może używać innych bibliotek niż ta, więc jej wpisy też trzeba przejrzeć.
@@ -728,7 +795,7 @@ fn needed(entries: &[Entry], first: New) -> Result<Vec<New>, String> {
         i += 1;
     }
     // Biblioteka, której używała tylko zastąpiona wersja innej, nie jest już potrzebna.
-    let mut keep = vec![0];
+    let mut keep: Vec<usize> = (0..first).collect();
     let mut i = 0;
     while i < keep.len() {
         for e in self::entries(&new[keep[i]].dir.0) {
@@ -749,7 +816,7 @@ fn fill(dir: &Path, e: &Entry) {
 }
 
 // Wpisy, których to polecenie nie zmienia, a które używają zmienianych bibliotek albo są przez nie używane.
-fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, String> {
+fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, Stop> {
     let is_new = |url: &str| new.iter().find(|n| same_url(&n.url) == same_url(url));
     let mut out: Vec<Entry> = vec![];
     for e in entries.iter().filter(|e| e.value.str("git").is_none_or(|u| is_new(u).is_none())) {
@@ -759,8 +826,13 @@ fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, Stri
         for need in self::entries(&dir) {
             let (Ok(need), Some(n)) = (pin(&need), need.value.str("git").and_then(is_new)) else { continue };
             if !need.is_branch() && !enough(&n.version, need.version) {
-                return Err(t!("{} uses {} {}, and this command would change it to {}; delete {} from sowa.toml, repeat the command and add a newer {}",
-                    "{} używa {} {}, a to polecenie zmieniłoby ją na {}; usuń {} z sowa.toml, powtórz polecenie i dodaj nowszą wersję {}", e.key, n.name, need.version, n.version, e.key, e.key));
+                let next = if is_git(e) {
+                    t!("the newest compatible version of {} does not work with it", "najnowsza zgodna wersja {} z nią nie działa", e.key)
+                } else {
+                    t!("first run sowa add {} {} {}", "najpierw uruchom sowa add {} {} {}", n.url, n.version, path)
+                };
+                let why = t!("{} uses {} {}, and this command would change it to {}; {}", "{} używa {} {}, a to polecenie zmieniłoby ją na {}; {}", e.key, n.name, need.version, n.version, next);
+                return Err(Stop { why, by: Some((e.clone(), n.name.clone())) });
             }
             // Biblioteka z katalogu może używać innych z katalogu. Sprawdzi ją sowa check.
             if is_git(e) && !out.iter().any(|x| x.key == e.key) {
@@ -783,7 +855,7 @@ fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, Stri
 }
 
 // Sprawdza nowe biblioteki razem z tymi, które z nimi działają, zanim cokolwiek trafi do projektu.
-fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), String> {
+fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), Stop> {
     let mut dirs: Vec<(String, PathBuf)> = vec![];
     let (mut keys, mut text): (Vec<String>, String) = (vec![], format!("[project]\nname = \"app\"\n\n[{}]\n", SECTION));
     let mut free = |name: &str| {
@@ -809,10 +881,18 @@ fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), String> {
     let report = |ds: Vec<Diag>| {
         let inside = |d: &Diag| new.iter().zip(&dirs).find(|(_, (path, _))| d.file.starts_with(&format!("{}/", path)));
         let Some((n, (path, _))) = ds.iter().find_map(inside) else {
-            return ds.iter().map(|d| if d.file == "sowa.toml" { d.msg.clone() } else { d.to_string() }).collect::<Vec<_>>().join("\n");
+            let why = ds.iter().map(|d| if d.file == "sowa.toml" { d.msg.clone() } else { d.to_string() }).collect::<Vec<_>>().join("\n");
+            // Dotychczasowa wersja nie działa z nową biblioteką, której używa.
+            let old = |d: &Diag| users.iter().find(|e| dirs.iter().any(|(path, at)| *at == root.join(place(e)) && d.file.starts_with(&format!("{}/", path))));
+            let by = ds.iter().find_map(old).and_then(|e| {
+                let used = self::entries(&root.join(place(e)));
+                let n = new.iter().find(|n| used.iter().any(|u| u.value.str("git").is_some_and(|u| same_url(u) == same_url(&n.url))))?;
+                Some((e.clone(), n.name.clone()))
+            });
+            return Stop { why, by };
         };
         let own = ds.iter().filter_map(|d| Some(Diag { file: d.file.strip_prefix(&format!("{}/", path))?.to_string(), ..d.clone() }));
-        errors(&n.url, &n.version, &own.collect::<Vec<_>>())
+        errors(&n.url, &n.version, &own.collect::<Vec<_>>()).into()
     };
     let p = project::load_with(&tmp.0, &at).map_err(report)?;
     let bad: Vec<Diag> = p.libs.iter().flat_map(|l| library::rules(&l.proj).into_iter().map(|d| library::prefixed(&l.path, d)).chain(library::errors(l))).collect();
@@ -862,7 +942,7 @@ fn said(root: &Path, new: &[New]) -> String {
         said += &t!("\non GitHub: {}", "\nna GitHubie: {}", l);
     }
     for n in &new[1..] {
-        said += &t!("\nalso {} from {}, because {} uses it", "\ntakże {} z {}, bo używa jej {}", n.what(), n.url, n.user);
+        said += &t!("\nalso {} from {}, {}", "\ntakże {} z {}, {}", n.what(), n.url, n.because());
     }
     if n.before().is_some() {
         said += &t!("\nwhat changed: sowa review --base HEAD {}", "\nco się zmieniło: sowa review --base HEAD {}", path);
@@ -968,7 +1048,7 @@ pub fn update(root: &Path) -> Result<String, String> {
         said.push(t!("{} stays at {}: {}", "{} zostaje w wersji {}: {}", key, version, why));
     }
     for ((key, p), all) in pins.iter().zip(&all) {
-        if let Some(v) = all.last().filter(|v| numbers(v) > numbers(p.version) && series(v) != series(p.version)) {
+        if let Some(v) = all.last().filter(|v| numbers(v) > numbers(current(p.url).1) && series(v) != series(current(p.url).1)) {
             said.push(t!("newer but not compatible: {} {} (now {}); the program may need changes: sowa add {} {}",
                 "nowsza, ale niezgodna: {} {} (jest {}); program może wymagać zmian: sowa add {} {}", key, v, current(p.url).1, p.url, v));
         }
@@ -1006,7 +1086,18 @@ fn used_first<'a>(root: &Path, entries: &'a [Entry]) -> Vec<&'a Entry> {
     out
 }
 
-// Jeden krok: podnosi bibliotekę i te, których nowa wersja potrzebuje, o ile wszystkie zmiany są zgodne.
+// Czy kod projektu woła bibliotekę sam. Jej nazwa jest w nim zajęta, więc nie oznacza niczego innego.
+fn calls(root: &Path, doc: &toml::Doc, key: &str) -> bool {
+    let mut files = vec![];
+    for (dir, ext) in [("src", project::SPEC), ("impl", project::CODE), ("tests", project::TESTS)] {
+        project::walk(&root.join(project::setting(doc, dir, dir)), ext, &mut files);
+    }
+    let name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    files.iter().any(|f| fs::read_to_string(f).is_ok_and(|s| s.match_indices(&format!("{}.", key)).any(|(i, _)| !s[..i].ends_with(name))))
+}
+
+// Jeden krok: podnosi bibliotekę i te, które trzeba zmienić razem z nią. Niezgodną wersję może dostać tylko
+// biblioteka, której program sam nie woła. Czy inne biblioteki z nią działają, sprawdza plan.
 fn raise(root: &Path, text: &str, url: &str, version: &str) -> Result<(String, Vec<New>), String> {
     let doc = parsed(text)?;
     if doc.get(SECTION).and_then(|es| pin(find(es, url)?).ok()).is_some_and(|p| enough(p.version, version)) {
@@ -1014,9 +1105,9 @@ fn raise(root: &Path, text: &str, url: &str, version: &str) -> Result<(String, V
     }
     let (text, new) = plan(root, text, url, version)?;
     for n in &new {
-        if let Some(had) = n.before().filter(|had| series(had) != series(&n.version)) {
-            return Err(t!("{} {} needs {} {}, which is not compatible with {}; the program may need changes: sowa add {} {}",
-                "{} {} potrzebuje {} {}, a ta wersja jest niezgodna z {}; program może wymagać zmian: sowa add {} {}", new[0].key, version, n.key, n.version, had, url, version));
+        if let Some(had) = n.before().filter(|had| series(had) != series(&n.version) && calls(root, &doc, &n.key)) {
+            return Err(t!("{} {} needs {} {}, which is not compatible with {}, and the program uses {} itself, so it may need changes: sowa add {} {}",
+                "{} {} potrzebuje {} {}, a ta wersja jest niezgodna z {}; program sam używa {}, więc może wymagać zmian: sowa add {} {}", new[0].key, version, n.key, n.version, had, n.key, url, version));
         }
     }
     for n in &new {
@@ -1026,7 +1117,8 @@ fn raise(root: &Path, text: &str, url: &str, version: &str) -> Result<(String, V
 }
 
 fn raised(n: &New) -> String {
-    let why = if n.old.is_some() { String::new() } else { t!(", because {} uses it", ", bo używa jej {}", n.user) };
+    let same = n.before().is_some_and(|had| series(had) == series(&n.version));
+    let why = if same { String::new() } else { format!(", {}", n.because()) };
     let mut said = t!("{} from {}{}", "{} z {}{}", n.what(), n.url, why);
     let was = n.old.as_ref().and_then(|e| pin(e).ok());
     if let Some(l) = link(&n.pin(), was.as_ref()) {

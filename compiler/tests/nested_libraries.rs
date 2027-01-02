@@ -243,6 +243,19 @@ fn remote(name: &str) -> PathBuf {
     dir
 }
 
+// cart 0.1.0, druga biblioteka, która używa money 0.1.0.
+fn cart(dir: &Path) {
+    let code = "fn zero() -> String\n  return money.show(money.scale(money.Price(amount: 0, currency: money.Pln), 1.0))\n";
+    for (path, text) in [("src/cart.sowa", "fn zero() -> String\n"), ("impl/cart.impl.sowa", code), ("sowa.toml", &toml("cart", "", "")), (".gitignore", ".sowa/\n")] {
+        let at = dir.join("cart").join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    git(&dir.join("cart"), &["init", "-q"]);
+    add(dir, "cart", "money", "0.1.0");
+    release(dir, "cart", "0.1.0");
+}
+
 #[test]
 fn add_brings_what_a_library_uses() {
     let dir = remote("add");
@@ -329,15 +342,7 @@ fn versions_have_to_fit() {
     let said = good(&dir, "shop", &["review", "--base", "HEAD"]);
     assert!(said.contains("Wersja: 0.1.2 (ostatnia to 0.1.1), bo może zepsuć aplikacje: money\n"), "{}", said);
     release(&dir, "shop", "0.1.2");
-    // Druga biblioteka, która używa money 0.1.0.
-    for (path, text) in [("src/cart.sowa", "fn zero() -> money.Price\n"), ("impl/cart.impl.sowa", "fn zero() -> money.Price\n  return money.Price(amount: 0, currency: money.Pln)\n"), ("sowa.toml", &toml("cart", "", "")), (".gitignore", ".sowa/\n")] {
-        let at = dir.join("cart").join(path);
-        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(at, text).unwrap();
-    }
-    git(&dir.join("cart"), &["init", "-q"]);
-    add(&dir, "cart", "money", "0.1.0");
-    release(&dir, "cart", "0.1.0");
+    cart(&dir);
 
     // Zgodna poprawka podnosi money sama, a starsza wersja już nie wystarcza.
     add(&dir, "app", "shop", "0.1.0");
@@ -352,7 +357,11 @@ fn versions_have_to_fit() {
     std::fs::write(dir.join("app/sowa.toml"), &now).unwrap();
     let money = format!("{}money", HOST);
     bad(&dir, "app", &["add", &money, "0.1.0"], "shop używa money 0.1.1, a to polecenie zmieniłoby ją na 0.1.0");
-    bad(&dir, "app", &["add", &money, "1.0.0"], "shop używa money 0.1.1, a to polecenie zmieniłoby ją na 1.0.0");
+    // W górę podnosi razem z nią shop, który też jej używa.
+    let said = add(&dir, "app", "money", "1.0.0");
+    assert!(said.contains("także shop 0.1.1 → 0.1.2") && said.contains(", bo używa money"), "{}", said);
+    passes(&dir.join("app"), &["test"]);
+    std::fs::write(dir.join("app/sowa.toml"), &now).unwrap();
 
     // cart zostaje przy 0.x, więc nowy shop do niej nie pasuje.
     assert!(!add(&dir, "app", "cart", "0.1.0").contains("money 0.1"));
@@ -506,7 +515,7 @@ fn update_keeps_what_does_not_fit() {
     add(&dir, "shop", "money", "1.0.0");
     release(&dir, "shop", "0.1.1");
     let said = good(&dir, "app", &["update"]);
-    let stays = format!("shop zostaje w wersji 0.1.0: shop 0.1.1 potrzebuje money 1.0.0, a ta wersja jest niezgodna z 0.1.1; program może wymagać zmian: sowa add {HOST}shop 0.1.1\n");
+    let stays = format!("shop zostaje w wersji 0.1.0: shop 0.1.1 potrzebuje money 1.0.0, a ta wersja jest niezgodna z 0.1.1; program sam używa money, więc może wymagać zmian: sowa add {HOST}shop 0.1.1\n");
     assert!(said.starts_with("money 0.1.0 → 0.1.1 ") && said.contains(&stays), "{}", said);
     passes(&dir.join("app"), &["test"]);
 
@@ -546,6 +555,102 @@ fn update_changes_libraries_together() {
     let want = [format!("shop 0.1.0 → 0.1.1 z {HOST}shop\n"), format!("money 0.1.0 → 0.1.3 z {HOST}money\n"), format!("tools 0.1.0 z {HOST}tools, bo używa jej shop\n")];
     assert!(want.iter().all(|w| said.contains(w)) && !said.contains("zostaje"), "{}", said);
     passes(&dir.join("app"), &["test"]);
+}
+
+// Aplikacja używa shop i cart, a money tylko przez nie.
+fn two_users(name: &str) -> PathBuf {
+    let dir = remote(name);
+    cart(&dir);
+    std::fs::write(dir.join("app/src/main.sowa"), "fn main(terminal: Terminal)\n").unwrap();
+    let code = "fn main(terminal: Terminal)\n  match shop.item(\"x\", \"ab\")\n    shop.Item i => terminal.write(i.name + cart.zero() + \"\\n\")\n    _ => terminal.write(\"nic\\n\")\n";
+    std::fs::write(dir.join("app/impl/main.impl.sowa"), code).unwrap();
+    add(&dir, "app", "shop", "0.1.0");
+    add(&dir, "app", "cart", "0.1.0");
+    assert_eq!(passes(&dir.join("app"), &["run"]), "x0 Pln\n");
+    dir
+}
+
+// Wydaje money `version` z inną nazwą funkcji scale i te biblioteki, które już jej używają.
+fn renamed(dir: &Path, old: &str, new: &str, version: &str, users: &[(&str, &str)]) {
+    for file in ["money/src/money.sowa", "money/impl/money.impl.sowa"] {
+        change(dir, file, &format!("fn {}(", old), &format!("fn {}(", new));
+    }
+    change(dir, "money/src/money.sowa", &format!("example {}(", old), &format!("example {}(", new));
+    release(dir, "money", version);
+    for (lib, lib_version) in users {
+        add(dir, lib, "money", version);
+        change(dir, &format!("{}/impl/{}.impl.sowa", lib, lib), &format!("money.{}(", old), &format!("money.{}(", new));
+        release(dir, lib, lib_version);
+    }
+}
+
+// Żadnej z trzech bibliotek nie da się podnieść osobno, bo nowe money psuje stare shop i stare cart.
+#[test]
+fn libraries_that_block_each_other_change_together() {
+    let dir = two_users("block");
+    let app = dir.join("app");
+    let first = read(&dir, "app");
+    // Numer mówi, że wersje są zgodne, ale typy się nie zgadzają.
+    renamed(&dir, "scale", "resize", "0.1.2", &[("shop", "0.1.1"), ("cart", "0.1.1")]);
+    let said = good(&dir, "app", &["update"]);
+    let want = [format!("shop 0.1.0 → 0.1.1 z {HOST}shop\n"), format!("cart 0.1.0 → 0.1.1 z {HOST}cart\n"), format!("money 0.1.0 → 0.1.2 z {HOST}money\n")];
+    assert!(want.iter().all(|w| said.contains(w)) && !said.contains("zostaje"), "{}", said);
+    assert_eq!(passes(&app, &["run"]), "x0 Pln\n");
+
+    // To samo z sowa add: mówi, co zmienia poza biblioteką z polecenia i dlaczego.
+    for (lib, also) in [("shop", "cart"), ("cart", "shop")] {
+        std::fs::write(app.join("sowa.toml"), &first).unwrap();
+        let said = add(&dir, "app", lib, "0.1.1");
+        let want = [format!("{lib} 0.1.0 → 0.1.1 z {HOST}{lib}"), format!("\ntakże {also} 0.1.0 → 0.1.1 z {HOST}{also}, bo używa money"), format!("\ntakże money 0.1.0 → 0.1.2 z {HOST}money, bo używa jej {lib}")];
+        assert!(want.iter().all(|w| said.contains(w)), "{}", said);
+        passes(&app, &["check"]);
+    }
+
+    // Nowa pierwsza liczba: program nie woła money, więc sowa update zmienia ją razem z tymi, które ją wołają.
+    renamed(&dir, "resize", "rescale", "1.0.0", &[("shop", "0.1.2"), ("cart", "0.1.2")]);
+    let second = read(&dir, "app");
+    let said = good(&dir, "app", &["update", "--lang", "en"]);
+    assert!(said.contains(&format!("money 0.1.2 → 1.0.0 from {HOST}money, because ")) && !said.contains("stays") && !said.contains("not compatible"), "{}", said);
+    assert!(said.contains("shop 0.1.1 → 0.1.2") && said.contains("cart 0.1.1 → 0.1.2"), "{}", said);
+    assert_eq!(passes(&app, &["run"]), "x0 Pln\n");
+
+    // Gdy woła ją sam, decyduje człowiek.
+    std::fs::write(app.join("sowa.toml"), &second).unwrap();
+    change(&dir, "app/impl/main.impl.sowa", "nic\\n\"", "nic\\n\" + money.show(money.Price(amount: 0, currency: money.Pln))");
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains("program sam używa money, więc może wymagać zmian: sowa add ") && !said.contains(" → "), "{}", said);
+    assert_eq!(read(&dir, "app"), second);
+    add(&dir, "app", "shop", "0.1.2");
+    passes(&app, &["check"]);
+}
+
+#[test]
+fn library_without_a_fitting_version_still_blocks() {
+    let dir = two_users("still-blocks");
+    let app = dir.join("app");
+    renamed(&dir, "scale", "resize", "1.0.0", &[("shop", "0.1.1")]);
+    let shop = format!("{HOST}shop");
+    let blocked = "cart używa money 0.1.0, a to polecenie zmieniłoby ją na 1.0.0; najnowsza zgodna wersja cart z nią nie działa";
+    bad(&dir, "app", &["add", &shop], blocked);
+    // Nowsze cart jest, ale ma błąd.
+    let code = std::fs::read_to_string(dir.join("cart/impl/cart.impl.sowa")).unwrap();
+    change(&dir, "cart/impl/cart.impl.sowa", "money.scale(", "money.nieznana(");
+    add(&dir, "cart", "money", "1.0.0");
+    release(&dir, "cart", "0.1.1");
+    bad(&dir, "app", &["add", &shop], &format!("{blocked}\n{HOST}cart 0.1.1 ma błędy:\n  impl/cart.impl.sowa:2: "));
+    let before = read(&dir, "app");
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains("shop zostaje w wersji 0.1.0: cart używa money 0.1.0") && said.contains("money 0.1.0 → 0.1.1"), "{}", said);
+    assert_ne!(read(&dir, "app"), before);
+    passes(&app, &["check"]);
+
+    // Biblioteki z katalogu nikt nie podniesie za człowieka.
+    std::fs::write(dir.join("cart/impl/cart.impl.sowa"), code).unwrap();
+    std::fs::write(dir.join("cart/sowa.toml"), toml("cart", "", "")).unwrap();
+    add(&dir, "cart", "money", "0.1.0");
+    let text: String = read(&dir, "app").lines().map(|l| if l.starts_with("cart = ") { "cart = { path = \"../cart\" }\n".to_string() } else { format!("{}\n", l) }).collect();
+    std::fs::write(app.join("sowa.toml"), text).unwrap();
+    bad(&dir, "app", &["add", &shop], &format!("cart używa money 0.1.0, a to polecenie zmieniłoby ją na 1.0.0; najpierw uruchom sowa add {HOST}money 1.0.0 ../cart"));
 }
 
 #[test]

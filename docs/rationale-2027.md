@@ -1219,7 +1219,7 @@ O nowej wersji biblioteki nic nie mówiło. Trzeba było samemu sprawdzić każd
 ### Decyzja
 
 - **Jedno polecenie bez opcji.** Podnosi wszystkie biblioteki z gita do najnowszych zgodnych wersji. Do zmiany jednej jest już `sowa add`.
-- **Zgodność mówi numer**, według tej samej reguły, która decyduje, czy wersja wystarcza [bibliotece używającej innej](libraries.md#biblioteka-która-używa-innej). Wersję niezgodną `sowa update` tylko wypisuje, razem z gotowym poleceniem. Dotyczy to też biblioteki pośredniej: nowy `shop`, który potrzebuje niezgodnego `money`, zostaje w starej wersji.
+- **Zgodność mówi numer**, według tej samej reguły, która decyduje, czy wersja wystarcza [bibliotece używającej innej](libraries.md#biblioteka-która-używa-innej). Wersję niezgodną `sowa update` tylko wypisuje, razem z gotowym poleceniem. Wyjątkiem jest [biblioteka, której program sam nie woła](#biblioteki-które-się-blokują).
 - **Zła wersja nie zatrzymuje pozostałych.** Inaczej jedna biblioteka z błędem wstrzymywałaby poprawki we wszystkich. Całość jest sprawdzana przed każdą zmianą, a `sowa.toml` zapisywany raz, na końcu.
 - **Nic z bibliotek się nie uruchamia**, tak samo jak przy `sowa add`. Na końcu stoją polecenia `sowa review` dla każdej zmienionej biblioteki i `sowa test` dla programu.
 
@@ -1236,6 +1236,23 @@ To nie wraca do odrzuconej [najnowszej pasującej wersji](rationale.md#bibliotek
 ### Koszty
 
 - W 0.x numer [nie ostrzega](rationale.md#numer-wersji) przed zmianą, która psuje program, więc `sowa update` ją weźmie. Tak samo, gdy autor pomyli numer. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
+
+### Biblioteki, które się blokują
+
+Od 2027-01-02 `sowa add` i `sowa update` podnoszą je razem. Przykład: `soweb` i `postgres` używają `crypto`, a stare wersje obu nie pasują do nowego `crypto`. Nie dało się wtedy podnieść żadnej z trzech: `crypto` zatrzymywały obie, `soweb` zatrzymywał stary `postgres`, a `postgres` stary `soweb`. Jedyną radą było usunąć wpis z `sowa.toml` i dodać go jeszcze raz.
+
+Te trzy biblioteki zatrzymał sam numer: `crypto` 0.3.0 było wtedy niezgodne z 0.2.0, choć stary kod z nim działa. Odkąd zgodność mówi [pierwsza liczba](rationale.md#numer-wersji), podnoszą się osobno. Wspólna zmiana jest potrzebna, gdy rośnie pierwsza liczba albo nie zgadzają się typy.
+
+- **Blokującą bibliotekę dołącza się do tej samej zmiany**, w najnowszej zgodnej wersji. Całość jest sprawdzana naraz i albo zmienia się wszystko, albo nic. Cargo, Bundler i pub też szukają wersji dla wszystkich bibliotek naraz, ale wybierają z wielu, a tu próbuje się jednej. Komunikat mówi wtedy dokładnie, co z nią jest nie tak.
+- **Niezgodną wersję biblioteki, której program sam nie woła, `sowa update` bierze**, gdy wymaga jej nowa wersja innej. Kod, który ją woła, jest w bibliotekach, a te są sprawdzane przed zmianą. Gdy program woła ją sam, decyduje człowiek.
+- **`sowa add` robi to samo bez pytania**, bo wypisuje każdą zmienioną bibliotekę i powód, a `sowa review` pokazuje je jeszcze raz.
+
+Odrzucone:
+
+- **Szukanie wśród wszystkich wersji:** znalazłoby czasem zestaw, którego tu nie widać, np. starszą wersję bez błędu. Wynik trudno jednak wytłumaczyć, a każda próba to pobranie i sprawdzenie typów.
+- **Rada, co usunąć i dodać ręcznie:** tak było. Przy trzech bibliotekach człowiek sam układał kolejność.
+
+Koszt: biblioteka może oddawać typ z tej, której program nie woła, np. `shop.half(i).amount`. Zmianę w takim typie pokaże dopiero `sowa check` w programie.
 
 ## Biblioteka `sojob` (2027-01-02)
 
