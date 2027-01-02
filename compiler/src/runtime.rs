@@ -7819,13 +7819,29 @@ fn out_dump(to: fn(&[u8])) {
 }
 // Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
 fn out_raw(b: &[u8]) {
-    use std::io::Write;
     if b.is_empty() {
         return;
     }
     if TESTS.get() {
         return RUN.with(|r| r.borrow_mut().iter_mut().for_each(|r| r.output.extend_from_slice(b)));
     }
+    // Kilka procesów pisze do jednego logu. System nie miesza zapisów, które mają najwyżej tyle bajtów (PIPE_BUF).
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    {
+        const WHOLE: usize = if cfg!(target_os = "linux") { 4096 } else { 512 };
+        let mut rest = b;
+        while rest.len() > WHOLE && processes::split() {
+            let n = rest[..WHOLE].iter().rposition(|c| *c == b'\n').map_or(WHOLE, |i| i + 1);
+            out_all(&rest[..n]);
+            rest = &rest[n..];
+        }
+        out_all(rest);
+    }
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    out_all(b);
+}
+fn out_all(b: &[u8]) {
+    use std::io::Write;
     let mut o = std::io::stdout().lock();
     if let Err(e) = o.write_all(b).and_then(|_| o.flush()) {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
@@ -10446,7 +10462,8 @@ pub fn mk_small(sp: &Spec) -> R {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
             let x = match text {
                 Some(t) => match t.trim().parse::<i128>() {
-                    Ok(n) => Xoshiro::seeded(n as u64),
+                    // Każdy proces serwera losuje co innego.
+                    Ok(n) => Xoshiro::seeded((n as u64).wrapping_add(process_number())),
                     Err(_) => return terr(t!("Random: seed {} is not a number", "Random: ziarno {} nie jest liczbą", t)),
                 },
                 None => Xoshiro::fresh()?,
@@ -10459,6 +10476,14 @@ pub fn mk_small(sp: &Spec) -> R {
 }
 
 // ---------- Server ----------
+
+// Numer procesu serwera od 0 (`processes` w sowa.toml).
+fn process_number() -> u64 {
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    return processes::number() as u64;
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    0
+}
 
 mod server;
 pub use server::*;
@@ -14573,6 +14598,18 @@ pub mod js {
 // Limity z [program] w sowa.toml; 0: bez limitu. Woła to program przed run_main.
 pub fn program_limits(seconds: u32, memory_mb: u32, request_seconds: u32) {
     limits::set(seconds, memory_mb, request_seconds);
+}
+
+// `processes` (0: jeden) i `log = false` z sowa.toml, gdy któreś z nich stoi przy serwerze. Program woła to na samym
+// początku, bo stąd wychodzi już kilka procesów, a dzielić się wolno tylko, póki nie ma wątków.
+pub fn server_setup(processes: u32, quiet: bool) {
+    #[cfg(not(any(sowa_mini, target_family = "wasm")))]
+    {
+        QUIET.store(quiet, std::sync::atomic::Ordering::Relaxed);
+        processes::start(processes);
+    }
+    #[cfg(any(sowa_mini, target_family = "wasm"))]
+    let _ = (processes, quiet);
 }
 
 // Czas i pamięć programu (max_seconds i max_memory_mb). Pilnuje ich osobny wątek, który powstaje tylko, gdy

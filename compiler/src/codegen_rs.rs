@@ -1712,7 +1712,11 @@ impl<'a> Gen<'a> {
         (self.par, self.maps) = (false, false);
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec);
-        // Bez [program] kod programu jest taki jak bez limitów.
+        // Bez [program] kod programu jest taki jak bez limitów, a bez `processes` i `log` taki jak bez ustawień serwera.
+        let setup = match crate::project::server_setup(&project.toml) {
+            [0, 0] => String::new(),
+            [n, quiet] => format!("    server_setup({}, {});\n", n, quiet == 1),
+        };
         let limits = match crate::project::program_limits(&project.toml, &mut vec![]) {
             [0, 0, 0] => String::new(),
             [s, m, r] => format!("        program_limits({}, {}, {});\n", s, m, r),
@@ -1724,7 +1728,8 @@ impl<'a> Gen<'a> {
         };
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n{}        run_main(&|r| {}, spec());\n    }});\n}}",
+            "\nfn main() {{\n{}    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n{}        run_main(&|r| {}, spec());\n    }});\n}}",
+            setup,
             limits,
             main
         )

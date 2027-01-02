@@ -15,7 +15,7 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
   s = run_jobs(c, d.state)
   if s.odd.en != ""
     return lower.state.CannotLower(text: s.odd)
-  h = head(s, types, main_id, resources, specs, program_limits(p))
+  h = head(s, types, main_id, resources, specs, program_limits(p), server_setup(p))
   words = h.value
   at_ = lower.data.put_desc(h.state, words)
   start_at = at_.value
@@ -44,7 +44,7 @@ fn all_funcs(s: lower.state.Low) -> List<MaybeFunc>
   return out
 
 // Nagłówek danych: typy wartości, typy sprawdzane w runtime, typy programu, main i zasoby.
-fn head(s: lower.state.Low, types: lower.state.Desc, main_id: Int, resources: List<String>, specs: lower.state.Desc, limits: List<Int>) -> lower.state.MadeDesc
+fn head(s: lower.state.Low, types: lower.state.Desc, main_id: Int, resources: List<String>, specs: lower.state.Desc, limits: List<Int>, setup: List<Int>) -> lower.state.MadeDesc
   var d = lower.data.add_words(lower.data.new_desc(), [s.rep_count])
   var i = 0
   while i < s.rep_count
@@ -60,11 +60,13 @@ fn head(s: lower.state.Low, types: lower.state.Desc, main_id: Int, resources: Li
     d = lower.data.add_words(d, [offset])
     i = i + 1
   d = lower.data.desc_fn(lower.data.join_desc(d, types), main_id)
-  // Bez limitów nagłówek się nie zmienia. Z limitami liczbę zasobów znaczy najstarszy bit, a za nią są limity.
-  if len(limits) == 0
-    d = lower.data.add_words(d, [len(resources)])
-  else
-    d = lower.data.add_words(d, [len(resources) + 2147483648] + limits)
+  // Najstarszy bit liczby zasobów: za nią są limity. Następny: a potem ustawienia serwera. Bez nich nagłówek się nie zmienia.
+  var count = len(resources)
+  if len(limits) > 0
+    count = count + 2147483648
+  if len(setup) > 0
+    count = count + 1073741824
+  d = lower.data.add_words(d, [count] + limits + setup)
   m = lower.data.desc_texts(g, d, resources)
   out = m.value
   return lower.state.MadeDesc(state: m.state, value: lower.data.join_desc(out, specs))
@@ -88,6 +90,27 @@ fn program_limits(p: load.Project) -> List<Int>
   if seconds == 0 && memory == 0 && request == 0
     return []
   return [seconds, memory, request]
+
+// processes i log = false serwera: liczba procesów (0: jeden) i 1 bez logu zapytań; pusta lista, gdy nie ma ani jednego.
+// Wartości sprawdził już check.
+fn server_setup(p: load.Project) -> List<Int>
+  var processes = 0
+  var quiet = 0
+  for e in load.toml.section(p.toml, "resources")
+    if (load.toml.toml_text(e.value, "type") as String or "") == "Server"
+      match load.toml.toml_field(e.value, "processes")
+        load.toml.TomlInt n =>
+          if n.value > 1
+            processes = n.value
+        _ => _ = e
+      match load.toml.toml_field(e.value, "log")
+        load.toml.TomlBool b =>
+          if not b.value
+            quiet = 1
+        _ => _ = e
+  if processes == 0 && quiet == 0
+    return []
+  return [processes, quiet]
 
 // program.rs:143
 fn want(s: lower.state.Low, x: lower.state.Sig) -> lower.state.Low
