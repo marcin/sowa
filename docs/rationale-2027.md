@@ -953,7 +953,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ## Biblioteka `crypto` (2027-01-01)
 
-**Stan: wydana wersja 0.2.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.
+**Stan: wydana wersja 0.3.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, szyfrowanie AES-256-GCM, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.
 
 ### Problem
 
@@ -980,6 +980,17 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 - **Koszt najwyżej 14**, czyli ok. 1,1 s. Każdy następny podwaja czas, więc jeden wiersz w bazie mógłby zająć rdzeń na długo.
 - **Hasło ze znakiem `\0` nie pasuje do niczego.** bcrypt powtarza hasło w kółko z `\0` na końcu, więc `"a\0a"` pasowałoby do skrótu hasła `"a"`.
 
+### Szyfrowanie (2027-01-02)
+
+Programy trzymają w bazie telefony, tokeny do cudzych usług i klucze API. Kto dostanie kopię bazy, czyta to wszystko. `crypto.encrypt(data, about, key, random)` szyfruje takie dane, a `crypto.decrypt` je odczytuje. Jest w `sowalang/crypto` od wersji 0.3.0.
+
+- **AES-256-GCM.** NIST [nie planuje z niego rezygnować](https://csrc.nist.gov/pubs/ir/8547/final) z powodu komputerów kwantowych, a AES-256 ma u niego najwyższy, piąty poziom odporności. Od razu podpisuje dane, więc zmienione dają `CannotDecrypt`.
+- **Każda wiadomość ma własny klucz**, policzony według [XAES-256-GCM](https://c2sp.org/XAES-256-GCM). Sam AES-256-GCM z losowym `nonce` ma limit ok. 4 mld wiadomości na klucz, a po jego przekroczeniu rośnie ryzyko, że dwie dostaną ten sam `nonce`. Człowiek musiałby o tym pamiętać.
+- **`about` jest obowiązkowe** i mówi, czego dotyczą dane, np. `"telefon klienta 5"`. Bez niego ktoś, kto umie zmieniać bazę, ale nie ma klucza, mógłby przenieść zaszyfrowaną wartość do innego wiersza.
+- **Zły `random` nie otwiera danych.** `nonce` to HMAC z `random`, `about` i danych. Stały tekst zamiast `random.token()` zdradza najwyżej to, że dwie wiadomości są takie same. W zwykłym GCM powtórzony `nonce` zdradza treść obu i pozwala podrabiać podpisy. Kosztuje to ok. 16% czasu szyfrowania.
+- **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) szyfrowanie trafiłoby do kompilatora, gdyby wersja w Sowie była mniej bezpieczna. AES zwykle zamienia bajty tablicą, a wtedy czas odczytu z pamięci zależy od klucza. Tu jest liczony na bitach, bez tablic i warunków zależnych od klucza. Liczba instrukcji dla różnych kluczy i danych różniła się o mniej niż 0,1%, w programie z `sowa build` i z `--native`.
+- **Szybkość wystarcza do pól w bazie i małych plików:** krótki tekst ok. 0,04 ms, a duże dane ok. 20 MB/s na rdzeń (M3 Ultra). Instrukcje AES w procesorze są wielokrotnie szybsze, ale wymagałyby kodu w kompilatorze.
+
 ### Odrzucone
 
 | Wariant | Dlaczego nie |
@@ -992,12 +1003,19 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 | bcrypt w `password_matches` | runtime każdego programu urósłby dla starych baz, a potrzebuje tego niewiele aplikacji |
 | `bcrypt_hash` | byłyby dwa sposoby zapisu hasła, a `password_hash` jest mocniejszy: zajmuje 16 MB pamięci, więc zgadywanie na kartach graficznych jest droższe |
 | ML-DSA w kompilatorze | [odrzucone wcześniej](rationale.md#biblioteki-z-gita-2027-01-01): błąd byłby tam groźniejszy. W bibliotece dotyczy tylko programów, które jej używają |
+| samo AES-256-GCM, z `nonce` na 12 bajtów | odczytałby je każdy program, ale ma limit wiadomości na klucz, o którym trzeba pamiętać. XAES-256-GCM to dalej AES-256-GCM, tylko z osobnym kluczem, więc odczyt w innym języku to kilka linii więcej |
+| ChaCha20-Poly1305 | w samym programie szybszy i prostszy, ale nie należy do algorytmów NIST |
+| AES-GCM-SIV | też znosi powtórzony `nonce`, ale nie jest normą NIST, a `nonce` ma 12 bajtów |
+| warunek w typie `random`, np. `String` z 32 znaków `a-z2-7` | `sowa check` pokazywałby uwagę przy każdym `encrypt`, bo nie zna długości `random.token()`. HMAC chroni przed tą samą pomyłką bez uwag |
+| `encrypt` bez `about`, z drugą funkcją dla chętnych | prawie nikt by jej nie użył, a podmiany wartości w bazie nie widać w testach |
 
 ### Otwarte pytania
 
+- **Szyfrowanie pliku po kawałku.** Teraz całe dane muszą się zmieścić w pamięci. Kawałki trzeba by ponumerować i oznaczyć ostatni, żeby nikt ich nie przestawił ani nie uciął.
+- **Zmiana klucza.** Program sam musi wiedzieć, którym kluczem zaszyfrował daną wartość.
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
-- **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+- **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć. Szyfrowanie sprawdziły [pomiary](#szyfrowanie-2027-01-02), ale nowa wersja kompilatora może to zmienić.
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. `crypto` 0.3.0 znów wymaga nowych wydań, a doszedł do nich `sojob`. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
