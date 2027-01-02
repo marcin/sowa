@@ -115,7 +115,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 45] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 46] = [
     ("Clock", "utc", &[], &["DateTime"]),
     ("Clock", "elapsed_ms", &[], &["Float"]),
     ("Clock", "sleep", &["ms"], &[]),
