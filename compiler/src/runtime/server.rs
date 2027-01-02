@@ -346,8 +346,9 @@ fn http_chunks<'a>(b: &'a [u8], start: usize, had: &mut Chunks) -> Result<(std::
         }
         x.len += n;
         x.at = from + n + 2;
-        // Opisy kawałków też zajmują pamięć, a mogą być dużo dłuższe niż sama treść.
-        if x.len > most || x.at - start - x.len > most {
+        // Opisy kawałków też zajmują pamięć, a mogą być dużo dłuższe niż sama treść. Ich limit nie zależy od `max_body_mb`,
+        // a dodatek wystarcza na zwykłe kawałki po 1 kB.
+        if x.len > most || x.at - start - x.len > (1 << 20) + x.len / 64 {
             return Err(Got::Bad(413));
         }
         match b.get(from + n..x.at) {
@@ -1154,7 +1155,7 @@ impl Srv<'_> {
             }
             // Żądania, które przyszły, zanim wyszła odpowiedź.
             let b = std::mem::take(&mut c.inp);
-            return self.requests(c, fd, &b);
+            return self.requests(c, fd, b.into());
         }
         let mut buf = std::mem::take(&mut self.buf);
         match c.c.read(&mut buf) {
@@ -1164,14 +1165,14 @@ impl Srv<'_> {
             Ok(n) => {
                 c.seen = self.now;
                 if c.inp.is_empty() {
-                    self.requests(c, fd, &buf[..n]);
+                    self.requests(c, fd, buf[..n].into());
                 } else {
                     c.inp.extend_from_slice(&buf[..n]);
                     if c.inp.len() < c.need {
                         self.back(c, fd, true);
                     } else {
                         let b = std::mem::take(&mut c.inp);
-                        self.requests(c, fd, &b);
+                        self.requests(c, fd, b.into());
                     }
                 }
             }
@@ -1200,7 +1201,7 @@ impl Srv<'_> {
                     let Held { mut c, fd, b, asked } = h;
                     (c.asked, c.seen) = (asked, self.now);
                     if c.out.is_empty() {
-                        self.requests(c, fd, &b);
+                        self.requests(c, fd, b.into());
                     } else {
                         // Klient nie odebrał jeszcze poprzednich odpowiedzi.
                         (c.inp, c.full) = (b, true);
@@ -1271,7 +1272,7 @@ impl Srv<'_> {
     }
 
     // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego.
-    fn requests(&mut self, mut c: Box<Conn>, fd: c_int, b: &[u8]) {
+    fn requests(&mut self, mut c: Box<Conn>, fd: c_int, b: std::borrow::Cow<[u8]>) {
         let (mut at, mut enough, asked) = (0, false, c.asked);
         // Dotyczy tylko żądania, od którego zaczyna się `b`.
         let mut chunks = std::mem::take(&mut c.chunks);
@@ -1343,6 +1344,13 @@ impl Srv<'_> {
         }
         // Po ostatniej odpowiedzi reszta żądań przepada.
         c.full = enough && !c.bye && at < b.len();
+        // Początek żądania wraca do połączenia bez kopiowania: przy dużej treści w małych kawałkach kopia po każdym z nich
+        // zajęłaby cały rdzeń. Nic jeszcze nie odpowiedziało, więc nie ma też na co czekać we wspólnym zapisie.
+        if at == 0 && !c.bye && *b != *b"\r\n" {
+            c.inp = b.into_owned();
+            c.out = std::mem::take(&mut self.out);
+            return self.send(c, fd);
+        }
         // Sam pusty wiersz to jeszcze nie początek żądania, więc nie skraca czasu czekania na nie.
         c.inp = if b[at..] == *b"\r\n" { vec![] } else { b[at..].to_vec() };
         if GROUP.get() != Group::Open {
@@ -1416,7 +1424,7 @@ impl Srv<'_> {
         self.single = true;
         for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
             (c.asked, c.bye, c.chunks) = (asked, false, Chunks::default());
-            self.requests(c, fd, &b);
+            self.requests(c, fd, b.into());
         }
         self.single = false;
     }
