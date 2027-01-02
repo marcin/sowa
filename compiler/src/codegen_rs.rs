@@ -1713,10 +1713,10 @@ impl<'a> Gen<'a> {
         (self.par, self.maps) = (false, false);
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec);
-        // Bez [program] kod programu jest taki jak bez limitów, a bez `processes` i `log` taki jak bez ustawień serwera.
+        // Bez [program] kod programu jest taki jak bez limitów, a bez `processes`, `log` i `max_body_mb` taki jak bez ustawień serwera.
         let setup = match crate::project::server_setup(&project.toml) {
-            [0, 0] => String::new(),
-            [n, quiet] => format!("    server_setup({}, {});\n", n, quiet == 1),
+            [0, 0, 0] => String::new(),
+            [n, quiet, body] => format!("    server_setup({}, {}, {});\n", n, quiet == 1, body),
         };
         let limits = match crate::project::program_limits(&project.toml, &mut vec![]) {
             [0, 0, 0] => String::new(),

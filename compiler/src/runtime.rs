@@ -15220,16 +15220,19 @@ pub fn program_limits(seconds: u32, memory_mb: u32, request_seconds: u32) {
     limits::set(seconds, memory_mb, request_seconds);
 }
 
-// `processes` (0: jeden) i `log = false` z sowa.toml, gdy któreś z nich stoi przy serwerze. Program woła to na samym
-// początku, bo stąd wychodzi już kilka procesów, a dzielić się wolno tylko, póki nie ma wątków.
-pub fn server_setup(processes: u32, quiet: bool) {
+// `processes` (0: jeden), `log = false` i `max_body_mb` (0: domyślne) z sowa.toml, gdy któreś z nich stoi przy serwerze.
+// Program woła to na samym początku, bo stąd wychodzi już kilka procesów, a dzielić się wolno tylko, póki nie ma wątków.
+pub fn server_setup(processes: u32, quiet: bool, body_mb: u32) {
     #[cfg(not(any(sowa_mini, target_family = "wasm")))]
     {
         QUIET.store(quiet, std::sync::atomic::Ordering::Relaxed);
+        if body_mb > 0 {
+            MAX_BODY.store((body_mb as usize) << 20, std::sync::atomic::Ordering::Relaxed);
+        }
         processes::start(processes);
     }
     #[cfg(any(sowa_mini, target_family = "wasm"))]
-    let _ = (processes, quiet);
+    let _ = (processes, quiet, body_mb);
 }
 
 // Czas i pamięć programu (max_seconds i max_memory_mb). Pilnuje ich osobny wątek, który powstaje tylko, gdy

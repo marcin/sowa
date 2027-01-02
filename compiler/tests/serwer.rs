@@ -480,6 +480,33 @@ fn tresc_jako_bajty() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// `max_body_mb` zmienia limit treści podanej długością i w kawałkach, razem z limitem opisów kawałków.
+#[test]
+fn max_body_mb() {
+    let dir = files(
+        "serwer-max-body",
+        &[
+            ("sowa.toml", "[project]\nname = \"s\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\", max_body_mb = 3 }\n"),
+            ("src/web.sowa", "type Request\n  method: Method\n  path: String\n  body: String\n\ntype Response = Ok(body: Int)\n\nfn handle(req: Request) -> Response\n\nfn main(web: Server)\n"),
+            ("impl/web.impl.sowa", "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return Ok(body: len(req.body))\n"),
+        ],
+    );
+    let max = 3 << 20;
+    let chunked = |n: usize| format!("PUT / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n{n:x}\r\n{}\r\n0\r\n\r\n", "a".repeat(n));
+    for (name, srv) in both(&dir) {
+        let mut c = srv.open();
+        c.send(request("PUT /", &"a".repeat(max)));
+        assert_eq!(c.answer("").body, max.to_string(), "{}", name);
+        c.send(chunked(max));
+        assert_eq!(c.answer("").body, max.to_string(), "{}", name);
+        for head in [format!("Content-Length: {}\r\n\r\n", max + 1), format!("Transfer-Encoding: chunked\r\n\r\n{:x}\r\n", max + 1)] {
+            let mut c = srv.open();
+            c.send(format!("PUT / HTTP/1.1\r\nHost: x\r\n{head}"));
+            assert_eq!(c.answer("").code, 413, "{}", name);
+        }
+    }
+}
+
 // Wszystko, co dwa serwery mogłyby odczytać różnie, jest błędem i kończy połączenie.
 #[test]
 fn niepoprawne_zadania() {
@@ -662,7 +689,7 @@ fn bledy_kompilacji() {
         ("static = \"impl/publc\"", "static wskazuje katalog, którego nie ma: impl/publc"),
         ("static = \"impl/web.impl.sowa\"", "static musi być katalogiem, a jest plikiem"),
         ("static = \"impl/link\"", "static nie może prowadzić przez dowiązanie symboliczne"),
-        ("statc = \"impl/public\"", "statc nie jest polem Server (są listen, cors, static, processes, log i only)"),
+        ("statc = \"impl/public\"", "statc nie jest polem Server (są listen, cors, static, processes, log, max_body_mb i only)"),
     ];
     for (i, (web, what)) in toml.iter().enumerate() {
         let errs = checked(&format!("toml-{}", i), &["check"], web, "", "");

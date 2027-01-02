@@ -108,7 +108,7 @@ pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], emb
     // Bez nich dane programu są takie jak bez limitów i ustawień.
     let limits = crate::project::program_limits(&project.toml, &mut vec![]);
     let setup = crate::project::server_setup(&project.toml);
-    let (limited, set) = (limits != [0; 3], setup != [0; 2]);
+    let (limited, set) = (limits != [0; 3], setup != [0; 3]);
     head.n(res.len() as u32 | (limited as u32) << 31 | (set as u32) << 30);
     for n in limits.iter().filter(|_| limited).chain(setup.iter().filter(|_| set)) {
         head.n(*n);

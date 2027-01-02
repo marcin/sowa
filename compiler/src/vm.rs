@@ -3436,8 +3436,8 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
         let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
         rt::program_limits(seconds, memory, request);
         // Kilka procesów ma tylko gotowy program (runtime/server.rs).
-        let [_, quiet] = crate::project::server_setup(&project.toml);
-        rt::server_setup(0, quiet == 1);
+        let [_, quiet, body] = crate::project::server_setup(&project.toml);
+        rt::server_setup(0, quiet == 1, body);
         rt::sent_headers(crate::check::header_types(project, env).iter().map(|n| vm.intern(n)).collect());
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })

@@ -737,17 +737,18 @@ fn handle(req: Request, db: Db) -> Response
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody. Log wyłącza [`log = false`](#kilka-procesów-serwera).
 
-W `sowa.toml` serwer ma pięć pól, wszystkie do wyboru. Trzy opisujemy tutaj, a `processes` i `log` [niżej](#kilka-procesów-serwera):
+W `sowa.toml` serwer ma sześć pól, wszystkie do wyboru. Cztery opisujemy tutaj, a `processes` i `log` [niżej](#kilka-procesów-serwera):
 
 ```toml
 [resources]
-web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public" }
+web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public", max_body_mb = 20 }
 ```
 
 - **`listen` to adres i port.** Bez tego pola serwer działa pod `127.0.0.1:7777`, czyli widać go tylko z tego komputera. Dostęp z sieci trzeba wpisać, np. `0.0.0.0:7777`. `sowa review` pokazuje adres także wtedy, gdy jest domyślny.
 - **`cors` wpuszcza strony spod innego adresu.** Bez tego pola obca strona nie odczyta odpowiedzi, a jej `POST`, `PUT`, `PATCH` i `DELETE` dostaną 403 i [nie dojdą do programu](#żądania-z-obcej-strony). Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
 - **`static` to katalog z plikami strony**: HTML, CSS, skrypty, obrazki. `GET /app.js` daje plik `app.js`, a `GET /` plik `index.html`. Plik ma pierwszeństwo przed programem. `sowa build` wkłada te pliki do programu.
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
+- **`max_body_mb` to największa treść żądania**, od 1 do 1024 MB (1 MB to 1024 × 1024 bajtów). Bez tego pola limit to 1 MB, a na dłuższą treść serwer odpowiada sam kodem 413. Cała treść jest w pamięci, zanim program ją zobaczy, więc 100 osób, które naraz przesyłają po 20 MB, to 2 GB. Podnieś limit tylko tyle, ile trzeba, a całą pamięć programu ogranicz przez [`max_memory_mb`](#limity-programu-program-w-sowatoml). `sowa review` pokazuje to pole.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
 
