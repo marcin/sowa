@@ -1,5 +1,5 @@
 test Praca w tle: wyrażenie, blok i nazwane argumenty są w porządku
-  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://webid.pl\" }\nweb = { type = \"Server\" }\n") is FileSaved
   files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
   files.write("app/impl/main.impl.sowa", join([
     "fn handle(req: Request, db: Db) -> Response",
@@ -33,7 +33,7 @@ test Praca w tle: wyrażenie, blok i nazwane argumenty są w porządku
   r.code == 0
 
 test Praca w tle ma jedną postać: background i lambda bez parametru i bez wyniku
-  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://webid.pl\" }\nweb = { type = \"Server\" }\n") is FileSaved
   files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
   files.write("app/impl/main.impl.sowa", join([
     "fn handle(req: Request, db: Db) -> Response",
@@ -123,7 +123,7 @@ test Praca w tle ma jedną postać: background i lambda bez parametru i bez wyni
   english.code == 1
 
 test Wynik pracy w tle, transakcji i map: kto musi go dać, a kto nie może
-  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://webid.pl\" }\nweb = { type = \"Server\" }\n") is FileSaved
   files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
   files.write("app/impl/main.impl.sowa", join([
     "fn handle(req: Request, db: Db) -> Response",
@@ -174,7 +174,7 @@ test Wynik pracy w tle, transakcji i map: kto musi go dać, a kto nie może
   r.code == 1
 
 test Po wysłaniu zapisuje też praca w tle, a każde jej wywołanie jest jak jedno zapytanie
-  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://webid.pl\" }\nweb = { type = \"Server\" }\n") is FileSaved
   files.write("app/src/main.sowa", "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n") is FileSaved
   files.write("app/impl/main.impl.sowa", join([
     "fn handle(req: Request, db: Db) -> Response",
