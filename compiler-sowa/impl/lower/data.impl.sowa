@@ -1,25 +1,25 @@
-fn new_data() -> Data
-  return Data(b: bytes([]), texts: empty_map(), blobs: empty_map(), descs: empty_map(), fns: [])
+fn new_data() -> lower.state.Data
+  return lower.state.Data(b: bytes([]), texts: empty_map(), blobs: empty_map(), descs: empty_map(), fns: [])
 
 // Położenie następnego bajtu.
-fn data_end(d: Data) -> Int
+fn data_end(d: lower.state.Data) -> Int
   return len(d.b) + 4
 
-fn new_desc() -> Desc
-  return Desc(w: [], fns: [])
+fn new_desc() -> lower.state.Desc
+  return lower.state.Desc(w: [], fns: [])
 
 // data.rs:22
-fn add_words(d: Desc, words: List<Int>) -> Desc
+fn add_words(d: lower.state.Desc, words: List<Int>) -> lower.state.Desc
   var w = d.w
   for x in words
     w = w + [x]
   return d with w: w
 
 // data.rs:26
-fn desc_long(d: Desc, high: Int, low: Int) -> Desc
+fn desc_long(d: lower.state.Desc, high: Int, low: Int) -> lower.state.Desc
   return d with w: d.w + [low, high]
 
-fn desc_float(d: Desc, x: Float) -> Desc
+fn desc_float(d: lower.state.Desc, x: Float) -> lower.state.Desc
   if x == 0.0
     return desc_long(d, 0, 0)
   var m = abs(x)
@@ -37,49 +37,49 @@ fn desc_float(d: Desc, x: Float) -> Desc
   return desc_long(d, sign + e * 1048576 + bits / 4294967296, bits % 4294967296)
 
 // data.rs:29
-fn desc_fn(d: Desc, id: Int) -> Desc
+fn desc_fn(d: lower.state.Desc, id: Int) -> lower.state.Desc
   n = len(d.w)
   return d with fns: d.fns + [FnPlace(offset: n, id: id)], w: d.w + [0]
 
 // data.rs:33
-fn desc_text(s: Low, d: Desc, text: String) -> MadeDesc
+fn desc_text(s: lower.state.Low, d: lower.state.Desc, text: String) -> lower.state.MadeDesc
   t = text_offset(s, text)
   offset = t.value
-  return MadeDesc(state: t.state, value: add_words(d, [offset, len(to_bytes(text))]))
+  return lower.state.MadeDesc(state: t.state, value: add_words(d, [offset, len(to_bytes(text))]))
 
-fn desc_texts(s: Low, d: Desc, texts: List<String>) -> MadeDesc
+fn desc_texts(s: lower.state.Low, d: lower.state.Desc, texts: List<String>) -> lower.state.MadeDesc
   var g = s
   var out = d
   for t in texts
     m = desc_text(g, out, t)
     out = m.value
     g = m.state
-  return MadeDesc(state: g, value: out)
+  return lower.state.MadeDesc(state: g, value: out)
 
 // data.rs:36
-fn desc_bytes(s: Low, d: Desc, b: Bytes) -> MadeDesc
+fn desc_bytes(s: lower.state.Low, d: lower.state.Desc, b: Bytes) -> lower.state.MadeDesc
   match to_text(b)
     String t => return desc_text(s, d, t)
     _ =>
       key = to_hex(b)
       match get(s.data.blobs, key)
-        Int offset => return MadeDesc(state: s, value: add_words(d, [offset, len(b)]))
+        Int offset => return lower.state.MadeDesc(state: s, value: add_words(d, [offset, len(b)]))
         NoKey =>
           offset = data_end(s.data)
-          return MadeDesc(state: (s with data: data_blob(s.data, key, b)), value: add_words(d, [offset, len(b)]))
+          return lower.state.MadeDesc(state: (s with data: data_blob(s.data, key, b)), value: add_words(d, [offset, len(b)]))
 
-fn data_blob(d: Data, key: String, b: Bytes) -> Data
+fn data_blob(d: lower.state.Data, key: String, b: Bytes) -> lower.state.Data
   n = data_end(d)
   return d with b: d.b + b, blobs: put(d.blobs, key, n)
 
 // data.rs:40
-fn desc_opt(s: Low, d: Desc, text: facts.MaybeText) -> MadeDesc
+fn desc_opt(s: lower.state.Low, d: lower.state.Desc, text: facts.facts.MaybeText) -> lower.state.MadeDesc
   match text
     String t => return desc_text(s, add_words(d, [1]), t)
-    _ => return MadeDesc(state: s, value: add_words(d, [0]))
+    _ => return lower.state.MadeDesc(state: s, value: add_words(d, [0]))
 
 // data.rs:46
-fn join_desc(d: Desc, other: Desc) -> Desc
+fn join_desc(d: lower.state.Desc, other: lower.state.Desc) -> lower.state.Desc
   n = len(d.w)
   var fns = d.fns
   for f in other.fns
@@ -87,38 +87,38 @@ fn join_desc(d: Desc, other: Desc) -> Desc
   return add_words((d with fns: fns), other.w)
 
 // data.rs:55
-fn text_offset(s: Low, text: String) -> MadeInt
+fn text_offset(s: lower.state.Low, text: String) -> lower.state.MadeInt
   match get(s.data.texts, text)
-    Int offset => return MadeInt(state: s, value: offset)
+    Int offset => return lower.state.MadeInt(state: s, value: offset)
     NoKey =>
       offset = data_end(s.data)
-      return MadeInt(state: (s with data: data_text(s.data, text)), value: offset)
+      return lower.state.MadeInt(state: (s with data: data_text(s.data, text)), value: offset)
 
-fn data_text(d: Data, text: String) -> Data
+fn data_text(d: lower.state.Data, text: String) -> lower.state.Data
   n = data_end(d)
   return d with b: d.b + to_bytes(text), texts: put(d.texts, text, n)
 
 // data.rs:64
-fn put_desc(s: Low, d: Desc) -> MadeInt
+fn put_desc(s: lower.state.Low, d: lower.state.Desc) -> lower.state.MadeInt
   if d.fns != []
     g = s with data: data_words(s.data, d)
-    return MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
+    return lower.state.MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
   key = join(map_words(d.w), " ")
   match get(s.data.descs, key)
-    Int offset => return MadeInt(state: s, value: offset)
+    Int offset => return lower.state.MadeInt(state: s, value: offset)
     NoKey =>
       g = s with data: data_desc(s.data, d, key)
-      return MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
+      return lower.state.MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
 
 fn map_words(w: List<Int>) -> List<String>
   return w.map(x => to_string(x))
 
-fn data_desc(d: Data, words: Desc, key: String) -> Data
+fn data_desc(d: lower.state.Data, words: lower.state.Desc, key: String) -> lower.state.Data
   whole = data_words(d, words)
   n = data_end(whole) - 4 * len(words.w)
   return whole with descs: put(whole.descs, key, n)
 
-fn data_words(d: Data, words: Desc) -> Data
+fn data_words(d: lower.state.Data, words: lower.state.Desc) -> lower.state.Data
   gap = 3 - (len(d.b) + 3) % 4
   base = data_end(d) + gap
   return d with b: words_after(d.b, words.w), fns: places_after(d.fns, base, words.fns)

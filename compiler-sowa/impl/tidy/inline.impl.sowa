@@ -7,7 +7,7 @@ fn small_of(f: MaybeFunc) -> MaybeSmall
       for b in g.order
         for i in at(g.blocks, b).ins
           size = size + weight(i)
-          match machine.written(i)
+          match machine.registers.written(i)
             Reg d => written = put(written, d.reg, true)
             NoReg => _ = i
         if size > 40
@@ -46,7 +46,7 @@ fn pasted_call(i: Ins, small: List<MaybeSmall>, room: Int) -> MaybePaste
         _, _ => return NoPaste
     _ => return NoPaste
 
-fn inlined(f: Func, small: List<MaybeSmall>) -> Work
+fn inlined(f: Func, small: List<MaybeSmall>) -> tidy.Work
   slot = len(f.slots)
   var labels = []
   var code = []
@@ -89,9 +89,9 @@ fn inlined(f: Func, small: List<MaybeSmall>) -> Work
     code = code + [out]
     depths = depths + [depth]
   func = f with blocks: [], order: [], regs: regs, slots: slots, cleans: cleans
-  w = Work(func: func, labels: labels, code: code, depths: depths, place: places(labels, total), total: total)
+  w = tidy.Work(func: func, labels: labels, code: code, depths: depths, place: tidy.work.places(labels, total), total: total)
   if room < 400
-    return glue(w)
+    return tidy.work.glue(w)
   return w
 
 // Wklejone funkcje nie działają naraz, więc dzielą te same miejsca w ramce od numeru from.
@@ -158,7 +158,7 @@ fn place(ins: List<Ins>, r: Int) -> MaybePlace
   var k = len(ins) - 1
   while k >= 0
     i = at(ins, k)
-    if machine.written(i) == Reg(reg: r)
+    if machine.registers.written(i) == Reg(reg: r)
       match i
         AddressOf a =>
           match a.at
@@ -169,11 +169,11 @@ fn place(ins: List<Ins>, r: Int) -> MaybePlace
   return NoPlace
 
 fn moved_block(m: Moved, ins: List<Ins>, result: MaybeReg, next: Int) -> List<Ins>
-  match last_ins(ins)
+  match tidy.work.last_ins(ins)
     Ret r =>
       if len(ins) == 0
         return []
-      body = without_last(ins).map(i => moved_ins(m, i))
+      body = tidy.work.without_last(ins).map(i => moved_ins(m, i))
       match result, r.value
         Reg d, Reg v => return body + [Move(d: d.reg, from: moved_reg(m, v.reg)), Jump(to: next)]
         _, _ => return body + [Jump(to: next)]

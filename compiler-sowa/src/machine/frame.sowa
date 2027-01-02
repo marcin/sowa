@@ -8,11 +8,11 @@ type Frame
     a far oznacza funkcję tak długą, że skok z warunkiem nie sięga jej końca.
 
   func: Func
-  homes: Homes
+  homes: machine.allocate.Homes
   slots: List<Int>
   values: Int
   size: Int
-  helpers: Helpers
+  helpers: machine.code.Helpers
   far: Bool
 
 type Loaded
@@ -21,7 +21,7 @@ type Loaded
   p: Int
   words: List<Int>
 
-fn frame_of(f: Func, helpers: Helpers) -> Frame
+fn frame_of(f: Func, helpers: machine.code.Helpers) -> Frame
 fn enter(frame: Frame) -> List<Int>
   desc Zakłada ramkę i zachowuje rejestry.
 
@@ -39,4 +39,4 @@ fn result_reg(frame: Frame, reg: Int, tmp: Int) -> Int
 fn keep(frame: Frame, reg: Int, p: Int) -> List<Int>
   desc Zapisuje wynik z p do ramki, jeśli tam ma dom.
 
-fn spot(frame: Frame, memory: Memory, tmp: Int) -> Spot
+fn spot(frame: Frame, memory: Memory, tmp: Int) -> machine.encode.Spot

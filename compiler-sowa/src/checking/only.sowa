@@ -2,4 +2,4 @@ desc
   `only = [...]` przy zasobie w sowa.toml: w których modułach wolno wywołać jego metodę. Przekazać zasób dalej
   może każdy. Odpowiada compiler/src/only.rs.
 
-fn check_only(s: State, project: load.Project) -> State
+fn check_only(s: checking.State, project: load.Project) -> checking.State

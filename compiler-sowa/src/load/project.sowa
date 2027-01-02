@@ -7,7 +7,7 @@ type Project
 
   root: String
   name: String
-  toml: Map<String, List<TomlEntry>>
+  toml: Map<String, List<load.toml.TomlEntry>>
   src_dir: String
   impl_dir: String
   docs_dir: String

@@ -1,20 +1,20 @@
-fn check_docs(s: State, project: load.Project) -> State
+fn check_docs(s: checking.State, project: load.Project) -> checking.State
   var out = s
   for doc in project.docs
     for x in doc.refs
       if not symbol_exists(out.env, x.name)
-        out = err_in(out, project.docs_dir + "/" + doc.rel, x.line, Text(
+        out = checking.state.err_in(out, project.docs_dir + "/" + doc.rel, x.line, Text(
           en: "the reference {" + x.name + "} does not point to a type or a function",
           pl: "odnośnik {" + x.name + "} nie wskazuje typu ani funkcji",
         ))
   return out
 
-fn check_directives(s: State, project: load.Project, file: SourceFile, given: List<Directive>, order: List<OrderLine>) -> State
+fn check_directives(s: checking.State, project: load.Project, file: SourceFile, given: List<Directive>, order: List<OrderLine>) -> checking.State
   var out = s
   for d in given
     out = check_directive(out, project, file, d)
     if d.kind == "desc" && d.lines > 3
-      out = warn_in(out, file.path, d.line, Text(
+      out = checking.state.warn_in(out, file.path, d.line, Text(
         en: "desc has " + to_string(d.lines) + " lines; a longer description belongs in docs/",
         pl: "desc ma " + to_string(d.lines) + " linie; dłuższy opis należy do docs/",
       ))
@@ -24,7 +24,7 @@ fn check_directives(s: State, project: load.Project, file: SourceFile, given: Li
     rank = rank_of(ranks, x.kind)
     if rank >= 0
       if rank < last
-        out = err(out, x.line, Text(
+        out = checking.state.err(out, x.line, Text(
           en: "`" + x.kind + "` comes after `" + at(ranks, last) + "`; the order is " + join(ranks, ", "),
           pl: "`" + x.kind + "` stoi po `" + at(ranks, last) + "`; kolejność to " + join(ranks, ", "),
         ))
@@ -40,41 +40,41 @@ fn rank_of(items: List<String>, item: String) -> Int
     i = i + 1
   return -1
 
-fn check_directive(s: State, project: load.Project, file: SourceFile, d: Directive) -> State
+fn check_directive(s: checking.State, project: load.Project, file: SourceFile, d: Directive) -> checking.State
   match d.kind
     "doc" => return check_doc_target(s, project, d.text, d.line)
     "why" => return check_doc_target(s, project, d.text, d.line)
     "desc" =>
       var out = s
       for name in brace_refs(d.text)
-        if not symbol_exists(s.env, names.full(file, name)) && not symbol_exists(s.env, name)
-          out = err(out, d.line, Text(
+        if not symbol_exists(s.env, names.env.full(file, name)) && not symbol_exists(s.env, name)
+          out = checking.state.err(out, d.line, Text(
             en: "desc refers to {" + name + "}, which does not exist",
             pl: "desc odwołuje się do {" + name + "}, którego nie ma",
           ))
       return out
     _ => return s
 
-fn check_doc_target(s: State, project: load.Project, text: String, line: Int) -> State
+fn check_doc_target(s: checking.State, project: load.Project, text: String, line: Int) -> checking.State
   target = trim(text)
   path = at(split(target, "#"), 0)
   found = project.docs.filter(x => x.rel == path)
   if len(found) == 0
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: "there is no file " + project.docs_dir + "/" + path,
       pl: "nie ma pliku " + project.docs_dir + "/" + path,
     ))
   anchor = drop_prefix(target, path + "#")
   if path == target || contains(at(found, 0).anchors, anchor)
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: project.docs_dir + "/" + path + " has no heading #" + anchor,
     pl: project.docs_dir + "/" + path + " nie ma nagłówka #" + anchor,
   ))
 
 fn symbol_exists(env: names.Env, name: String) -> Bool
-  known = names.is_type(env, name) || has_key(env.variants, name) || has_key(env.fns, name)
-  return known || names.builtin_fn(name) is not NoKey
+  known = names.env.is_type(env, name) || has_key(env.variants, name) || has_key(env.fns, name)
+  return known || names.builtin.builtin_fn(name) is not NoKey
 
 fn brace_refs(text: String) -> List<String>
   cs = chars(text)
@@ -96,12 +96,12 @@ fn brace_refs(text: String) -> List<String>
 fn name_from(cs: List<String>, start: Int) -> List<String>
   var name = []
   var i = start
-  while i < len(cs) && (syntax.is_letter_or_digit(at(cs, i)) || at(cs, i) == "_" || at(cs, i) == ".")
+  while i < len(cs) && (syntax.characters.is_letter_or_digit(at(cs, i)) || at(cs, i) == "_" || at(cs, i) == ".")
     name = name + [at(cs, i)]
     i = i + 1
   return name
 
-fn check_sizes(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
+fn check_sizes(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl) -> checking.State
   var out = s
   count = len(d.examples) + len(d.properties)
   // W tests/ dalsze przypadki są już na miejscu.
@@ -110,10 +110,10 @@ fn check_sizes(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> 
       en: d.name + " has " + to_string(count) + " examples, property and proof lines; more than 3 usually means that the rule belongs in docs/, and further cases in " + project.tests_dir + "/",
       pl: d.name + " ma " + to_string(count) + " przykładów, property i proof; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do " + project.tests_dir + "/",
     )
-    out = warn_in(out, out.path, d.line, text)
+    out = checking.state.warn_in(out, out.path, d.line, text)
   for x in d.examples
     if x.lines > 5
-      out = warn_in(out, out.path, x.line, Text(
+      out = checking.state.warn_in(out, out.path, x.line, Text(
         en: "this example has " + to_string(x.lines) + " lines; longer scenarios belong in docs/ or in a `test` block in " + project.tests_dir + "/",
         pl: "przykład ma " + to_string(x.lines) + " linii; dłuższe scenariusze należą do docs/ albo do bloku `test` w " + project.tests_dir + "/",
       ))

@@ -221,7 +221,7 @@ fn signature(bin: Bytes, file: Bytes, l: Layout, text_size: Int, name: String) -
   rest = [0, 0, 0, 0, 0, 0, 0, 0, 0, text_size, 0, 1]
   var out = []
   for x in block + directory + rest
-    out = out + big32(x)
+    out = out + image.sha.big32(x)
   out = out + part(to_bytes(name), 0, len(to_bytes(name))) + [0]
   old = old_hashes(bin, l.edit_end)
   head = header_end(bin)
@@ -234,7 +234,7 @@ fn signature(bin: Bytes, file: Bytes, l: Layout, text_size: Int, name: String) -
     if same >= 0 && 32 * same + 32 <= len(old)
       out = out + part(old, 32 * same, 32 * same + 32)
     else
-      out = out + part(sha256(file, k, end), 0, 32)
+      out = out + part(image.sha.sha256(file, k, end), 0, 32)
     k = k + 4096
   return out + zeros(up(20 + size, 16) - len(out))
 

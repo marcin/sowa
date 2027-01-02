@@ -1,7 +1,7 @@
 fn rust_call() -> String
   return "rust:"
 
-fn rust_bodies(project: Project, first_id: Int) -> RustBodies
+fn rust_bodies(project: load.Project, first_id: Int) -> RustBodies
   var written = empty_map()
   for d in decls(project.files.filter(f => f.is_impl))
     written = put(written, d.name, true)
@@ -35,18 +35,18 @@ fn with_call(d: FnDecl, first_id: Int) -> FnDecl
   body = Body(steps: [ReturnStmt(value: call, line: d.line)])
   return d with directives: [], examples: [], properties: [], order: [], body: body
 
-fn rust_rules(project: Project) -> List<Diag>
+fn rust_rules(project: load.Project) -> List<Diag>
   var out = []
   match project.rust
-    NoRust => return []
-    RustCode r =>
+    load.project.NoRust => return []
+    load.project.RustCode r =>
       if not r.locked
         message = Text(
           en: "there is no rust/Cargo.lock; create it: cargo generate-lockfile --manifest-path rust/Cargo.toml",
           pl: "nie ma rust/Cargo.lock; utwórz go: cargo generate-lockfile --manifest-path rust/Cargo.toml",
         )
         out = [Diag(file: "rust/Cargo.toml", line: 0, message: message)]
-  env = names.build(project.files + project.lib_files)
+  env = names.env.build(project.files + project.lib_files)
   for f in project.files.filter(x => not x.is_test)
     if f.is_impl
       message = Text(
@@ -67,11 +67,11 @@ fn rust_rules(project: Project) -> List<Diag>
   return out
 
 fn crosses(env: names.Env, shape: TypeExpr) -> Bool
-  return contains(["Int", "Float", "Bool", "String", "Bytes"], names.flatten(env, shape).base)
+  return contains(["Int", "Float", "Bool", "String", "Bytes"], names.env.flatten(env, shape).base)
 
 fn is_cap(shape: TypeExpr) -> Bool
   match shape
-    NamedType t => return names.is_cap(t.name)
+    NamedType t => return names.builtin.is_cap(t.name)
     UnionType => return false
 
 // Najwyżej jeden błąd na funkcję: pierwszy zły parametr albo wynik. Uprawnienia zgłasza już library_rules.
@@ -83,8 +83,8 @@ fn bad_signature(env: names.Env, path: String, d: FnDecl) -> List<Diag>
   for p in d.params
     if not is_cap(p.shape) && not crosses(env, p.shape)
       return [Diag(file: path, line: p.line, message: Text(
-        en: start.en + ", and " + p.name + " has type " + names.type_text(p.shape),
-        pl: start.pl + ", a " + p.name + " ma typ " + names.type_text(p.shape),
+        en: start.en + ", and " + p.name + " has type " + names.text.type_text(p.shape),
+        pl: start.pl + ", a " + p.name + " ma typ " + names.text.type_text(p.shape),
       ))]
   match d.result
     NoType => return [Diag(file: path, line: d.line, message: Text(
@@ -93,14 +93,14 @@ fn bad_signature(env: names.Env, path: String, d: FnDecl) -> List<Diag>
     ))]
     TypeExpr result =>
       var values = 0
-      for t in names.alts(result)
+      for t in names.text.alts(result)
         if crosses(env, t)
           values = values + 1
         else
-          for n in names.leaves(env, t)
-            if crosses(env, names.named(n))
+          for n in names.env.leaves(env, t)
+            if crosses(env, names.text.named(n))
               values = values + 1
-            else if names.is_type(env, n) || names.variant_fields(env, n) is not NoKey
+            else if names.env.is_type(env, n) || names.env.variant_fields(env, n) is not NoKey
               return [Diag(file: path, line: d.line, message: Text(
                 en: start.en + " and errors without fields, and " + d.name + " returns " + n,
                 pl: start.pl + " i błędy bez pól, a " + d.name + " zwraca " + n,
@@ -108,21 +108,21 @@ fn bad_signature(env: names.Env, path: String, d: FnDecl) -> List<Diag>
       if values == 1
         return []
       return [Diag(file: path, line: d.line, message: Text(
-        en: d.name + " is in Rust, so its result is one type and possibly errors, and this is " + names.type_text(result),
-        pl: d.name + " jest w Ruście, więc jej wynik to jeden typ i ewentualnie błędy, a jest " + names.type_text(result),
+        en: d.name + " is in Rust, so its result is one type and possibly errors, and this is " + names.text.type_text(result),
+        pl: d.name + " jest w Ruście, więc jej wynik to jeden typ i ewentualnie błędy, a jest " + names.text.type_text(result),
       ))]
 
-fn rust_warnings(project: Project) -> List<Diag>
+fn rust_warnings(project: load.Project) -> List<Diag>
   var out = []
-  if project.rust is not NoRust
+  if project.rust is not load.project.NoRust
     out = [Diag(file: "rust/Cargo.toml", line: 0, message: danger(project.name, project))]
-  for e in section(project.toml, "libraries")
+  for e in load.toml.section(project.toml, "libraries")
     for l in project.libs
-      if l.name == e.key && l.proj.rust is not NoRust
+      if l.name == e.key && l.proj.rust is not load.project.NoRust
         out = out + [Diag(file: "sowa.toml", line: e.line, message: danger(l.name, l.proj))]
   return out
 
-fn danger(name: String, library: Project) -> Text
+fn danger(name: String, library: load.Project) -> Text
   code = library.impl_dir + "/" + library.name + ".impl.sowa"
   spec = library.src_dir + "/" + library.name + ".sowa"
   risk = Text(
@@ -138,8 +138,8 @@ fn danger(name: String, library: Project) -> Text
     pl: "biblioteka " + name + risk.pl + "\n    " + advice.pl,
   )
 
-fn rust_library(project: Project) -> String | NoKey
+fn rust_library(project: load.Project) -> String | NoKey
   for l in project.libs
-    if l.proj.rust is not NoRust
+    if l.proj.rust is not load.project.NoRust
       return l.name
   return NoKey

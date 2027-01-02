@@ -1,68 +1,68 @@
 fn check(project: load.Project, env: names.Env) -> Checked
-  idle = LiteralPass(active: false, found: no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
-  var s = check_signatures(new_state(env, idle), project)
-  s = check_tests(check_docs(check_waits(check_resources(s, project)), project), project)
+  idle = checking.state.LiteralPass(active: false, found: checking.literals.no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
+  var s = checking.signatures.check_signatures(checking.state.new_state(env, idle), project)
+  s = checking.tests.check_tests(checking.descriptions.check_docs(checking.waits.check_waits(checking.resources.check_resources(s, project)), project), project)
   for file in project.files
     s = s with path: file.path
     for item in file.items
       match item
         FnDecl d => s = check_fn(s, project, file, d)
-        TypeDecl t => s = check_type_decl(check_directives(s, project, file, t.directives, []), t)
+        TypeDecl t => s = checking.signatures.check_type_decl(checking.descriptions.check_directives(s, project, file, t.directives, []), t)
     for d in file.header
-      s = check_directive(s, project, file, d)
+      s = checking.descriptions.check_directive(s, project, file, d)
     for d in file.stray
-      s = err(s, d.line, Text(
+      s = checking.state.err(s, d.line, Text(
         en: "`" + d.kind + "` has no type or function below it",
         pl: "`" + d.kind + "` bez typu ani funkcji pod spodem",
       ))
   return Checked(errors: s.errors + s.mixes.map(m => m.diag), warnings: s.warnings)
 
-fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
-  var out = check_directives(check_fn_types(s, d), project, file, d.directives, d.order)
-  out = check_sizes(out, project, file, d)
+fn check_fn(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl) -> checking.State
+  var out = checking.descriptions.check_directives(checking.signatures.check_fn_types(s, d), project, file, d.directives, d.order)
+  out = checking.descriptions.check_sizes(out, project, file, d)
   match d.body
     Body b =>
-      out = in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, unreturned: [], matched: []
+      out = checking.state.in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, unreturned: [], matched: []
       if d.result is TypeExpr
-        out = out with unreturned: lost_results(out, b.steps)
-      out = close_scope(check_steps(out, b.steps), 0)
+        out = out with unreturned: checking.returns.lost_results(out, b.steps)
+      out = checking.state.close_scope(checking.steps.check_steps(out, b.steps), 0)
       match d.result
         TypeExpr t =>
-          text = names.type_text(t)
-          out = must_return(out, b.steps, Text(en: d.name + " returns " + text, pl: d.name + " zwraca " + text))
+          text = names.text.type_text(t)
+          out = checking.returns.must_return(out, b.steps, Text(en: d.name + " returns " + text, pl: d.name + " zwraca " + text))
         NoType => out = out
       out = check_names(out, project, file) with owner: "", result: NoType, body: []
     NoBody => out = out
-  return check_proofs(out, d)
+  return checking.tests.check_proofs(out, d)
 
 // Nazwy zmiennych i parametrów po całej funkcji.
-fn check_names(s: State, project: load.Project, file: SourceFile) -> State
-  libs = project.libs.filter(l => l.proj.rust is load.NoRust).map(l => l.name)
-  uses_rust = load.rust_library(project) is String
+fn check_names(s: checking.State, project: load.Project, file: SourceFile) -> checking.State
+  libs = project.libs.filter(l => l.proj.rust is load.project.NoRust).map(l => l.name)
+  uses_rust = load.rustlib.rust_library(project) is String
   done = s.scopes.done
   var out = s
   for v in done
     if v.name == "rust" && uses_rust
-      out = err(out, v.line, Text(
+      out = checking.state.err(out, v.line, Text(
         en: "rust is taken, because rust. comes before libraries in Rust; use another name",
         pl: "rust jest zajęte, bo rust. stoi przed bibliotekami w Ruście; zmień nazwę",
       ))
     if contains(libs, v.name)
-      out = err(out, v.line, Text(
+      out = checking.state.err(out, v.line, Text(
         en: v.name + " is the name of a library from [libraries]; use another name",
         pl: v.name + " to nazwa biblioteki z [libraries]; zmień nazwę",
       ))
     if contains(project.dirs, v.name)
-      out = err(out, v.line, Text(
+      out = checking.state.err(out, v.line, Text(
         en: v.name + " is the name of a directory in " + project.src_dir + "/; use another name",
         pl: v.name + " to nazwa katalogu w " + project.src_dir + "/; zmień nazwę",
       ))
     // Łączenie bibliotek zmienia nazwy wariantów i nie rozróżnia zmiennych.
-    if has_key(out.env.variants, names.full(file, v.name)) && (names.dir_of(file) != "" || load.is_library(project))
-      out = err(out, v.line, Text(
+    if has_key(out.env.variants, names.env.full(file, v.name)) && (names.env.dir_of(file) != "" || load.project.is_library(project))
+      out = checking.state.err(out, v.line, Text(
         en: v.name + " is the name of a variant; use another name for the variable",
         pl: v.name + " to nazwa wariantu; zmień nazwę zmiennej",
       ))
     if not v.used && not starts_with(v.name, "_")
-      out = warn_in(out, out.path, v.line, Text(en: v.name + " is not used", pl: v.name + " nie jest używane"))
+      out = checking.state.warn_in(out, out.path, v.line, Text(en: v.name + " is not used", pl: v.name + " nie jest używane"))
   return out

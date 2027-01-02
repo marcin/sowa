@@ -4,7 +4,7 @@
 // Funkcja, która może czekać albo mieć transakcję.
 type Waiter
   name: String
-  imp: names.FnSource
+  imp: names.env.FnSource
 
 // known: na co czeka funkcja albo lambda ze zmiennej (`funkcja zmienna`), np. "api.post". name, params i path to
 // funkcja, po której teraz idziemy. inside: transakcja, w której stoi kod, np. "db.transaction". what: pierwsze
@@ -18,16 +18,16 @@ type Waits
   what: String
   errors: List<Diag>
 
-fn check_waits(s: State) -> State
+fn check_waits(s: checking.State) -> checking.State
   var all = []
   for name in sort_by(keys(s.env.fns), x => x)
-    match names.find_fn(s.env, name)
-      names.FnEntry f =>
+    match names.env.find_fn(s.env, name)
+      names.env.FnEntry f =>
         match f.imp
-          names.FnSource imp =>
-            if len(imp.decl.params.filter(p => cap_of(p.shape) == "Db" || len(waiting(cap_of(p.shape))) > 0)) > 0
+          names.env.FnSource imp =>
+            if len(imp.decl.params.filter(p => checking.shapes.cap_of(p.shape) == "Db" || len(waiting(checking.shapes.cap_of(p.shape))) > 0)) > 0
               all = all + [Waiter(name: name, imp: imp)]
-          names.NoFn => _ = f
+          names.env.NoFn => _ = f
       NoKey => _ = name
   var w = Waits(known: empty_map(), name: "", params: [], path: "", inside: "", what: "", errors: [])
   // known tylko rośnie, więc pętla się kończy, a błędy z ostatniego przejścia są pełne.
@@ -69,7 +69,7 @@ fn found_wait(w: Waits, line: Int, by: String, what: String) -> Waits
     var reason = Text(en: "the whole database would wait for another server; do it before or after the transaction", pl: "cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej")
     if at(split(what, "."), 1) == "sleep"
       reason = Text(en: "the whole database would wait with the program; wait before or after the transaction", pl: "cała baza czekałaby razem z programem; poczekaj przed transakcją albo po niej")
-    out = out with errors: out.errors + [diag(w.path, line, Text(en: start.en + ": " + reason.en, pl: start.pl + ": " + reason.pl))]
+    out = out with errors: out.errors + [checking.state.diag(w.path, line, Text(en: start.en + ": " + reason.en, pl: start.pl + ": " + reason.pl))]
   if out.what == ""
     out = out with what: what
   return out
@@ -160,7 +160,7 @@ fn method_wait(w: Waits, m: MethodCall, line: Int) -> Waits
   match m.object.kind
     Ident i =>
       what = i.name + "." + m.name
-      caps = w.params.filter(p => p.name == i.name).map(p => cap_of(p.shape))
+      caps = w.params.filter(p => p.name == i.name).map(p => checking.shapes.cap_of(p.shape))
       if len(caps) > 0 && contains(waiting(at(caps, 0)), m.name)
         out = found_wait(w, line, "", what)
       else if m.name == "transaction" && w.inside == ""

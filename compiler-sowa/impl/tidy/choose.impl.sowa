@@ -1,5 +1,5 @@
-fn choose(w: Work) -> Work
-  ways = ways_in(w)
+fn choose(w: tidy.Work) -> tidy.Work
+  ways = tidy.work.ways_in(w)
   // Liczone dopiero wtedy, gdy obie gałęzie któregoś rozwidlenia się nadają.
   var reads = empty_map()
   var code = []
@@ -7,17 +7,17 @@ fn choose(w: Work) -> Work
   var made = 0
   for b in w.labels
     var ins = at(w.code, len(code))
-    match last_ins(ins)
+    match tidy.work.last_ins(ins)
       Branch i =>
         match fork_of(w, code, ways, b, i)
           Fork f =>
             match both_sides(f, i, w.func, made)
               Sides s =>
                 if len(reads) == 0
-                  reads = read_counts(w)
+                  reads = tidy.work.read_counts(w)
                 match chosen(f, i, s, reads)
                   Chosen c =>
-                    ins = without_last(ins) + c.ins
+                    ins = tidy.work.without_last(ins) + c.ins
                     made = c.made
                     for t in f.dead
                       gone = put(gone, t, true)
@@ -31,7 +31,7 @@ fn choose(w: Work) -> Work
   var regs = w.func.regs
   while len(regs) < len(w.func.regs) + made
     regs = regs + [IntClass]
-  return glue(without((w with code: code, func: (w.func with regs: regs)), gone))
+  return tidy.work.glue(tidy.work.without((w with code: code, func: (w.func with regs: regs)), gone))
 
 type MaybeFork = NoFork | Fork
 
@@ -43,24 +43,24 @@ type Fork
   dead: List<Int>
 
 // Rozwidlenie na końcu bloku b. Bloki z done są już zmienione.
-fn fork_of(w: Work, done: List<List<Ins>>, ways: List<Int>, b: Int, i: Branch) -> MaybeFork
+fn fork_of(w: tidy.Work, done: List<List<Ins>>, ways: List<Int>, b: Int, i: Branch) -> MaybeFork
   if i.yes == b || i.no == b
     return NoFork
-  yes = current(w, done, at(w.place, i.yes))
-  no = current(w, done, at(w.place, i.no))
+  yes = tidy.work.current(w, done, at(w.place, i.yes))
+  no = tidy.work.current(w, done, at(w.place, i.no))
   yes_end = side_end(ways, i.yes, yes)
   no_end = side_end(ways, i.no, no)
   if yes_end >= 0 && yes_end == no_end
-    return Fork(yes: without_last(yes), no: without_last(no), to: yes_end, dead: [i.yes, i.no])
+    return Fork(yes: tidy.work.without_last(yes), no: tidy.work.without_last(no), to: yes_end, dead: [i.yes, i.no])
   if yes_end == i.no
-    return Fork(yes: without_last(yes), no: [], to: yes_end, dead: [i.yes])
+    return Fork(yes: tidy.work.without_last(yes), no: [], to: yes_end, dead: [i.yes])
   if no_end == i.yes
-    return Fork(yes: [], no: without_last(no), to: no_end, dead: [i.no])
+    return Fork(yes: [], no: tidy.work.without_last(no), to: no_end, dead: [i.no])
   return NoFork
 
 // Dokąd prowadzi blok t, albo -1, gdy nie jest prostą gałęzią.
 fn side_end(ways: List<Int>, t: Int, ins: List<Ins>) -> Int
-  match last_ins(ins)
+  match tidy.work.last_ins(ins)
     Jump j =>
       if at(ways, t) == 1
         return j.to
@@ -88,10 +88,10 @@ type Sides
 fn both_sides(f: Fork, i: Branch, func: Func, made: Int) -> Sides | Unfit
   start = Plan(func: func, made: made, ins: [], picks: [], checks: [], cost: 0, now: [])
   yes = try side(start, f.yes, i.cc, i)
-  no = try side((yes with now: []), f.no, opposite(i.cc), i)
+  no = try side((yes with now: []), f.no, tidy.work.opposite(i.cc), i)
   return Sides(yes: yes, no: no)
 
-fn chosen(f: Fork, i: Branch, sides: Sides, reads: Uses) -> Chosen | Unfit
+fn chosen(f: Fork, i: Branch, sides: Sides, reads: tidy.work.Uses) -> Chosen | Unfit
   yes = sides.yes
   no = sides.no
   // Rejestry potrzebne także poza gałęziami.
@@ -102,10 +102,10 @@ fn chosen(f: Fork, i: Branch, sides: Sides, reads: Uses) -> Chosen | Unfit
     if (get(reads, s.reg) as Int or 0) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
       picks = picks + [Pick(d: s.reg, yes: a.now, no: b.now)]
   // Warunek musi przetrwać do ostatniego wyboru.
-  last = picks.filter(p => i.left == p.d || is_reg(i.right, p.d))
+  last = picks.filter(p => i.left == p.d || tidy.work.is_reg(i.right, p.d))
   if len(picks) > 2 || len(last) > 1
     return Costly
-  ordered = picks.filter(p => i.left != p.d && not is_reg(i.right, p.d)) + last
+  ordered = picks.filter(p => i.left != p.d && not tidy.work.is_reg(i.right, p.d)) + last
   selects = ordered.map(p => Select(cc: i.cc, d: p.d, left: i.left, right: i.right, yes: p.yes, no: Reg(reg: p.no)) as Ins)
   return Chosen(ins: no.ins + no.picks + selects + no.checks + [Jump(to: f.to)], made: no.made)
 
@@ -166,7 +166,7 @@ fn side(start: Plan, ins: List<Ins>, cc: Compare, branch: Branch) -> Plan | Unfi
   return p
 
 fn read_by(all: List<Now>, i: Ins) -> List<Now>
-  reads = machine.reads(i)
+  reads = machine.registers.reads(i)
   return all.map(x => x with reads: x.reads + len(reads.filter(r => r == x.reg)))
 
 // new liczy to samo co old, ale na rejestrach z planu.
@@ -190,4 +190,4 @@ fn moved_now(x: Now, d: Int, value: Int) -> Now
 
 // Wartości, które ktoś zwalnia, zostają przy skokach.
 fn is_held(f: Func, r: Int) -> Bool
-  return len(f.cleans.filter(c => held_reg(c) == Reg(reg: r))) > 0
+  return len(f.cleans.filter(c => tidy.work.held_reg(c) == Reg(reg: r))) > 0

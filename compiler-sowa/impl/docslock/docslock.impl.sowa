@@ -24,7 +24,7 @@ type Pending
   line: Int
 
 fn warnings(project: load.Project, env: names.Env, files: Files) -> List<Diag>
-  match files.read(load.under(project.root, "docs.lock"))
+  match files.read(load.project.under(project.root, "docs.lock"))
     String text => return pending(project, env, rows(text)).map(p => warning(project.docs_dir, p))
     _ => return []
 
@@ -53,9 +53,9 @@ fn warning(docs_dir: String, p: Pending) -> Diag
 fn rows(text: String) -> List<Row>
   var out = []
   var line = 0
-  for raw in load.lines_of(text)
+  for raw in load.docs.lines_of(text)
     line = line + 1
-    words = load.words(raw)
+    words = load.docs.words(raw)
     if len(words) >= 6 && not starts_with(at(words, 0), "#")
       link = Link(target: at(words, 0), symbol: at(words, 1), via: at(words, 2))
       out = out + [Row(link: link, hash: at(words, 3), line: line)]
@@ -108,7 +108,7 @@ fn own_links(directives: List<Directive>, symbol: String) -> List<Link>
   return found.map(d => Link(target: trim(d.text), symbol: symbol, via: d.kind))
 
 // Najbliższy nagłówek nad linią, a przed pierwszym nagłówkiem cały plik.
-fn section_of(doc: load.DocFile, line: Int) -> String
+fn section_of(doc: load.project.DocFile, line: Int) -> String
   above = doc.headings.filter(h => h.line <= line)
   if len(above) == 0
     return doc.rel
@@ -121,20 +121,20 @@ fn symbol_mark(project: load.Project, env: names.Env, name: String) -> Mark
         en: "the definitions in the file changed",
         pl: "zmieniły się definicje w pliku",
       ))
-  match names.find_fn(env, name)
-    names.FnEntry f => return Mark(hash: fnv(names.signature(f.decl)), what: Text(
+  match names.env.find_fn(env, name)
+    names.env.FnEntry f => return Mark(hash: fnv(names.text.signature(f.decl)), what: Text(
       en: "the signature changed",
       pl: "zmieniła się sygnatura",
     ))
     NoKey => _ = name
-  match names.find_type(env, name)
-    names.TypeEntry t => return type_mark(type_text(t.decl))
+  match names.env.find_type(env, name)
+    names.env.TypeEntry t => return type_mark(type_text(t.decl))
     NoKey => _ = name
   for t in env.type_list
     if has_variant(t.decl.body, name)
       return type_mark(type_text(t.decl))
   for union in ["Method", "FileError"]
-    match names.builtin_union(union)
+    match names.builtin.builtin_union(union)
       List variants =>
         if contains(variants, name)
           return type_mark(union + " = " + join(variants, " | "))
@@ -157,13 +157,13 @@ fn plain_name(shape: TypeExpr) -> String
 fn item_text(item: Item) -> String
   match item
     TypeDecl t => return type_text(t)
-    FnDecl d => return names.signature(d)
+    FnDecl d => return names.text.signature(d)
 
 fn type_text(t: TypeDecl) -> String
   match t.body
-    Rhs r => return "type " + t.name + " = " + join(r.alts.map(a => names.type_text(a)), " | ")
+    Rhs r => return "type " + t.name + " = " + join(r.alts.map(a => names.text.type_text(a)), " | ")
     RecordBody r =>
-      return "type " + t.name + "\n" + join(r.fields.map(f => "  " + f.name + ": " + names.type_text(f.shape)), "\n")
+      return "type " + t.name + "\n" + join(r.fields.map(f => "  " + f.name + ": " + names.text.type_text(f.shape)), "\n")
 
 // Pierwsze 6 cyfr FNV-1a z 64 bitów. Liczba 64-bitowa to dwie połówki, a mnoży się ją przez 2^40 + 435.
 fn fnv(text: String) -> String

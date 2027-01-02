@@ -288,12 +288,12 @@ fn change_alt(pass: Pass, alt: MaybeAlt) -> MaybeAlt
 fn qualified(known: Known, kind: ExprKind) -> ExprKind
   match kind
     MethodCall m =>
-      place = place_name(known, m.object)
+      place = load.naming.place_name(known, m.object)
       if place != ""
         return Call(name: place + "." + m.name, args: m.args)
       return kind
     FieldOf f =>
-      place = place_name(known, f.object)
+      place = load.naming.place_name(known, f.object)
       if place != ""
         return Ident(name: place + "." + f.name)
       return kind
@@ -310,14 +310,14 @@ fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
     Call c =>
       if has_key(own.fns, c.name) || type_public(own, c.name) is Bool
         return Call(name: place + "." + c.name, args: c.args)
-      if starts_with(c.name, rust_call())
-        return Call(name: rust_call() + place + "." + drop_prefix(c.name, rust_call()), args: c.args)
+      if starts_with(c.name, load.rustlib.rust_call())
+        return Call(name: load.rustlib.rust_call() + place + "." + drop_prefix(c.name, load.rustlib.rust_call()), args: c.args)
       return Call(name: linked_name(pass, c.name), args: c.args)
     _ => return kind
 
 // Nazwa z innej biblioteki, tak jak ta biblioteka nazywa się w projekcie, który dostaje kopię.
 fn linked_name(pass: Rename, name: String) -> String
-  prefix = names.library_of(name)
+  prefix = names.env.library_of(name)
   place = get(pass.links, prefix) as String or return name
   return place + "." + drop_prefix(name, prefix + ".")
 

@@ -40,7 +40,7 @@ type LiteralPass
     albo sum bierze liczbę, więc typ miejsca ma ta liczba, a nie lista.
 
   active: Bool
-  found: Literals
+  found: checking.Literals
   grown: Map<Int, TypeExpr>
   wanted: Map<String, Bool>
   item: Bool

@@ -3,7 +3,7 @@ desc
   Fakty znane na końcu bloku przechodzą do następnego, gdy tamten ma tylko jedno wejście, więc całość to
   jedno przejście po funkcji.
 
-fn reuse(w: Work) -> Work
+fn reuse(w: tidy.Work) -> tidy.Work
 
-fn unused(w: Work, reads: Uses) -> Work
+fn unused(w: tidy.Work, reads: tidy.work.Uses) -> tidy.Work
   desc Usuwa działania, których wyniku nikt nie czyta. reads to odczyty przed zmianą.
