@@ -160,9 +160,9 @@ fn all_end_together() {
         let (mut srv, pids) = start();
         let mut c = srv.open();
         c.send(request("GET /deep", ""));
-        let code = ended(&mut srv.p).code();
-        assert!(code.is_some_and(|c| c != 0), "{name}: {code:?}");
+        assert_eq!(ended(&mut srv.p).code(), Some(1), "{name}");
         gone(&name, srv.port, &pids);
+        assert_eq!(srv.stop().1, "błąd programu: zbyt głęboka rekurencja\n", "{name}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
