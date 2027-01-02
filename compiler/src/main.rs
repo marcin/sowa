@@ -51,6 +51,7 @@ mod runtime_random;
 mod rust;
 mod rustlib;
 mod sha384;
+mod short;
 mod sign;
 mod solver;
 mod stored;

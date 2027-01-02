@@ -50,7 +50,7 @@ fn check_directive(s: checking.State, project: load.Project, file: SourceFile, d
         // `billing.invoice.Invoice` to też `billing.Invoice`.
         place = names.env.prefix_of(name)
         short = names.env.joined(place, drop_prefix(name, place + "."))
-        if len([names.env.full(file, name), name, short].filter(n => symbol_exists(s.env, n))) == 0
+        if len([names.env.full(file, name), name, short].filter(n => symbol_exists(s.env, n) || has_key(project.public, n))) == 0
           out = checking.state.err(out, d.line, Text(
             en: "desc refers to {" + name + "}, which does not exist",
             pl: "desc odwołuje się do {" + name + "}, którego nie ma",
@@ -76,7 +76,7 @@ fn check_doc_target(s: checking.State, project: load.Project, text: String, line
   ))
 
 fn symbol_exists(env: names.Env, name: String) -> Bool
-  known = names.env.is_type(env, name) || has_key(env.variants, name) || has_key(env.fns, name)
+  known = names.env.is_type(env, name) || has_key(env.short, name) || has_key(env.variants, name) || has_key(env.fns, name)
   return known || names.builtin.builtin_fn(name) is not NoKey
 
 fn brace_refs(text: String) -> List<String>

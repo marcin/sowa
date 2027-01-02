@@ -18,7 +18,7 @@ use crate::gitlib;
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{ask, docslock, graph, library, plural, results, rustlib, stored, uses};
+use crate::{ask, docslock, graph, library, plural, results, rustlib, short, stored, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -108,11 +108,19 @@ impl<'a> Side<'a> {
         for f in self.p.files.iter().filter(|f| !f.is_impl) {
             for it in &f.items {
                 if let Item::Type(t) = it {
-                    m.insert(t.name.as_str(), (t, f));
+                    if !t.is_published() {
+                        m.insert(t.name.as_str(), (t, f));
+                    }
                 }
             }
         }
         m
+    }
+
+    // Opisy przy liniach `type Form = forms.Form` w publicznym pliku biblioteki. Sam typ jest w spec_types.
+    fn published(&self) -> BTreeMap<&'a str, (&'a TypeDecl, &'a SourceFile)> {
+        let all = self.p.files.iter().flat_map(|f| f.items.iter().map(move |it| (it, f)));
+        all.filter_map(|(it, f)| if let Item::Type(t) = it { Some((t.name.as_str(), (t, f))) } else { None }).filter(|(_, (t, _))| t.is_published()).collect()
     }
 
     fn spec_fns(&self) -> BTreeMap<&'a str, (&'a FnDecl, &'a SourceFile)> {
@@ -161,8 +169,7 @@ impl<'a> Side<'a> {
                     // Sam wariant w sygnaturze: liczy się też typ, w którym go zapisano.
                     let Some(v) = self.env.variants.get(name) else { continue };
                     v.fields.into_iter().flatten().for_each(|f| self.reach(&f.ty, out));
-                    let has = |t: &TypeDecl| matches!(&t.body, TypeBody::Rhs(xs) if xs.iter().any(|x| matches!(x, TypeExpr::Name { name: n, .. } if n == name)));
-                    out.extend(self.spec_types().into_iter().filter(|(_, (t, _))| has(t)).map(|(n, _)| n.to_string()));
+                    out.extend(self.env.owner(name).cloned());
                 }
             }
         }
@@ -198,13 +205,23 @@ impl<'a> Side<'a> {
         }
     }
 
+    // Linie pliku z testami, z pełnymi nazwami zamiast krótkich. Opis bloku `test` to zwykły tekst, więc zostaje.
+    fn spelled(&self, f: &SourceFile) -> Vec<String> {
+        let lines = self.lines(&f.path);
+        if self.env.short.is_empty() && self.p.public.is_empty() {
+            return lines;
+        }
+        let title = |i: usize| f.tests.iter().any(|t| t.line == i + 1);
+        lines.iter().enumerate().map(|(i, l)| if title(i) { l.clone() } else { short::spelled(self.p, self.env, f, l) }).collect()
+    }
+
     fn example_text(&self, f: &SourceFile, ex: &Example) -> String {
-        cases::example_text(&self.lines(&f.path), ex)
+        cases::example_text(&self.spelled(f), ex)
     }
 
     // Testy z tests/ razem ze ścieżką pliku.
     fn case_texts(&self) -> Vec<(&'a str, cases::Text)> {
-        let of = |f: &'a SourceFile| cases::texts(f, &self.lines(&f.path)).into_iter().map(move |t| (f.path.as_str(), t));
+        let of = |f: &'a SourceFile| cases::texts(f, &self.spelled(f)).into_iter().map(move |t| (f.path.as_str(), t));
         self.p.tests.iter().chain(self.p.files.iter().filter(|f| f.is_test)).flat_map(of).collect()
     }
 
@@ -916,6 +933,10 @@ impl<'a> Rv<'a> {
                 self.push_api(Level::Major, Cat::Plain, name, format!("{}:{}", f.path, o.line), tr("deleted type", "usunięty typ").into(), None);
             }
         }
+        let was = self.old.published();
+        for (name, (t, f)) in self.new.published().into_iter().filter(|(n, _)| ot.contains_key(n)) {
+            self.dirs(name, &format!("{}:{}", f.path, t.line), was.get(name).map_or(&[], |(o, _)| &o.directives), &t.directives);
+        }
     }
 
     // ---------- funkcje ----------
@@ -1450,6 +1471,7 @@ fn empty_project(p: &Project) -> Project {
         lib_files: vec![],
         rust: false,
         dirs: vec![],
+        public: BTreeMap::new(),
         cases: p.cases,
     }
 }

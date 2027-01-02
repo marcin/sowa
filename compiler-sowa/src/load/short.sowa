@@ -1,0 +1,22 @@
+desc
+  Krótkie nazwy: po `type Form = soweb.Form` w src/ można pisać `Form` zamiast `soweb.Form`. To druga nazwa tego samego
+  typu albo wariantu, a nie nowy typ. Odpowiada compiler/src/short.rs.
+
+type ShortType
+  desc Linia `type Form = soweb.Form`: to to `soweb.Form`, a place to plik z katalogu, jak w names.env.file_place.
+
+  place: String
+  name: String
+  to: String
+
+fn short_types(files: List<SourceFile>) -> List<ShortType>
+
+fn ends(direct: Map<String, String>) -> Map<String, String>
+  desc
+    Krótkie nazwy z typami, które na końcu znaczą: `type A = x.B` przy `type B = lib.C` w x to lib.C.
+    W kółku nie ma żadnego typu, więc zostaje w nim krótka nazwa.
+
+fn attach(project: load.Project) -> load.Project | load.project.LoadError
+  desc
+    Projekt, w którym z dwóch nazw została jedna. Zostaje pełna, a w bibliotece ta z jej publicznego pliku:
+    po `type Form = forms.Form` w src/soweb.sowa typ z katalogu forms to dla aplikacji soweb.Form.

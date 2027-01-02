@@ -39,8 +39,13 @@ type Directive
 type TypeBody = Rhs(alts: List<TypeExpr>) | RecordBody(fields: List<Field>)
 
 type TypeDecl
+  desc
+    Typ zapisany w pliku. short: to krótka nazwa typu albo wariantu z innego miejsca, np. `type Form = soweb.Form`,
+    a nie nowy typ.
+
   name: String
   line: Int
+  short: Bool
   body: TypeBody
   directives: List<Directive>
 

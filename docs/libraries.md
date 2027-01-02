@@ -183,6 +183,17 @@ slownie/
 ```
 
 - **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](design.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
+- **Duża biblioteka też może mieć katalogi.** Typ z katalogu dostaje w publicznym pliku [krótką nazwę](design.md#krótka-nazwa-typu), jedną linią na typ:
+
+  ```
+  // src/soweb.sowa
+  type Form = forms.input.Form
+  type Line = forms.input.Line     // wariant też potrzebuje swojej linii
+
+  fn read_form(form: Form, body: String) -> …
+  ```
+
+  Aplikacja widzi `soweb.Form` i `soweb.Line`, a katalogów nie widzi, także w komunikatach. Przeniesienie typu do innego pliku nie jest więc zmianą dla aplikacji. Gdy publiczna funkcja albo pole używa typu bez takiej linii, `sowa check` podaje gotową linię do wklejenia. Publiczne funkcje zostają w `src/<nazwa>.sowa`, a ich kod w `impl/` może wołać funkcje z katalogów.
 - **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji, chyba że [jest tam zajęta](#gdy-nazwa-jest-zajęta). Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
 

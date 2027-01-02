@@ -683,3 +683,81 @@ fn kolekcja_gdy_funkcja_nie_ma_jeszcze_kodu() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Biblioteka przenosi typ do katalogu i zostawia w publicznym pliku linię `type Form = forms.input.Form`. Aplikacja
+// dalej widzi ui.Form, więc w specyfikacji nic się nie zmienia, a zmianę pola w katalogu widać jak każdą inną.
+#[test]
+fn short_names_in_library() {
+    let kind = "type Kind = Line(max: Int) | Text\n";
+    let form = "type Form\n  name: String\n  kind: Kind\n";
+    let title = "fn title(form: Form) -> String\n  example title(Form(name: \"a\", kind: Line(max: 1))) == \"a\"\n";
+    let all = [
+        ("sowa.toml", "[project]\nname = \"ui\"\n"),
+        ("docs/README.md", "# ui\n\nFormularz to {Form}.\n"),
+        ("src/ui.sowa", &*format!("{form}\n{kind}\n{title}")),
+        ("impl/ui.impl.sowa", "fn title(form: Form) -> String\n  return form.name\n"),
+    ];
+    let dir = files("review-short-library", &all);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    let run = |args: &[&str]| {
+        let out = sowa(&dir, args, b"");
+        assert_eq!(out.code, Some(0), "{:?} {}{}", args, out.text(), out.stderr);
+        out
+    };
+    std::fs::write(dir.join("docs.lock"), "").unwrap();
+    run(&["review", "--confirm-docs"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let review = || run(&["review", "--base", "HEAD"]).text();
+
+    let lines = "type Form = forms.input.Form\ntype Kind = forms.input.Kind\ntype Line = forms.input.Line\ntype Text = forms.input.Text\n";
+    std::fs::create_dir_all(dir.join("src/forms")).unwrap();
+    std::fs::write(dir.join("src/forms/input.sowa"), format!("{form}\n{kind}")).unwrap();
+    std::fs::write(dir.join("src/ui.sowa"), format!("{lines}\n{title}")).unwrap();
+    assert_eq!(review(), "");
+    // Przejrzany opis dalej jest aktualny.
+    assert!(!run(&["check"]).stderr.contains("docs/"), "{}", run(&["check"]).stderr);
+
+    std::fs::write(dir.join("src/ui.sowa"), format!("{}\n{title}", lines.replace("input.Form\n", "input.Form\n  desc Cały formularz.\n"))).unwrap();
+    let text = review();
+    assert!(text.contains("1 zmiana") && text.contains("zwykłe") && text.contains("Form  src/ui.sowa:1   nowy desc"), "{}", text);
+
+    std::fs::write(dir.join("src/ui.sowa"), format!("{lines}\n{title}")).unwrap();
+    std::fs::write(dir.join("src/forms/input.sowa"), format!("{}\n{kind}", form.replace("name: String", "name: String\n  hint: String"))).unwrap();
+    let out = sowa(&dir, &["review", "--base", "HEAD"], b"").text();
+    assert!(out.contains("psuje aplikacje  Form   src/forms/input.sowa:3   nowe pole hint: String") && !out.contains("forms.input.Form"), "{}", out);
+    assert!(out.contains("Opisy do przejrzenia (docs.lock): README.md#ui"), "{}", out);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Aplikacja dopisuje krótkie nazwy i zaczyna ich używać. Nowe są tylko te linie, bo sygnatury i przykłady znaczą to samo.
+#[test]
+fn short_names_in_application() {
+    let src = |form: &str, line: &str| {
+        format!("fn main(terminal: Terminal)\n\nfn go(form: {form}) -> crm.client.Kind\n  example go({form}(name: \"a\")) == {line}(max: 1)\n  example\n    form = {form}(name: \"Client\")\n    go(form) == {line}(max: 6)\n")
+    };
+    let test = |form: &str, line: &str| {
+        format!("fn named(name: String) -> {form}\n  return {form}(name: name)\n\ntest Line\n  form = named(\"Line\")\n  go(form) == {line}(max: 4)\n")
+    };
+    let all = [
+        ("sowa.toml", "[project]\nname = \"p\"\n"),
+        ("docs/README.md", "# p\n"),
+        ("src/main.sowa", &*src("crm.Client", "crm.client.Line")),
+        ("tests/main.test.sowa", &*test("crm.Client", "crm.client.Line")),
+        ("src/crm/client.sowa", "type Client\n  name: String\n\ntype Kind = Line(max: Int) | Text\n"),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn go(form: crm.Client) -> crm.client.Kind\n  return crm.client.Line(max: len(form.name))\n"),
+    ];
+    let dir = files("review-short-application", &all);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    std::fs::write(dir.join("src/main.sowa"), format!("type Client = crm.Client\ntype Line = crm.client.Line\n\n{}", src("Client", "Line"))).unwrap();
+    std::fs::write(dir.join("tests/main.test.sowa"), test("Client", "Line")).unwrap();
+    let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    let text = out.text();
+    let changes: Vec<&str> = text.lines().filter(|l| l.trim_start().starts_with('[')).collect();
+    assert!(changes.len() == 2 && changes.iter().all(|l| l.ends_with("nowy typ")), "{}", text);
+    std::fs::remove_dir_all(dir).unwrap();
+}

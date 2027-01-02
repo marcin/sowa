@@ -46,6 +46,8 @@ mod lost;
 mod nested;
 #[path = "wspolne/only.rs"]
 mod only;
+#[path = "wspolne/short_names.rs"]
+mod short_names;
 #[path = "wspolne/stored.rs"]
 mod stored;
 #[path = "wspolne/transakcje.rs"]
@@ -156,7 +158,7 @@ mod bootstrap {
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
-        for (name, files, _) in super::directories::right() {
+        for (name, files, _) in super::directories::right().into_iter().chain(super::short_names::right()) {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
         let templates = dir.join("compiler-sowa/impl/templates");
@@ -265,6 +267,13 @@ mod bootstrap {
             write_all(&dir, &format!("dirs/{name}"), &files);
             for lang in LANGUAGES {
                 let failed = same_check(&sowa, &format!("dirs/{name}"), lang, &dir);
+                assert!(failed, "{name}: ten projekt ma mieć błąd");
+            }
+        }
+        for (name, files, _) in super::short_names::wrong() {
+            write_all(&dir, &format!("short/{name}"), &files);
+            for lang in LANGUAGES {
+                let failed = same_check(&sowa, &format!("short/{name}"), lang, &dir);
                 assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }

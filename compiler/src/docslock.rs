@@ -71,7 +71,7 @@ fn symbol_hash(p: &Project, env: &Env, name: &str) -> (String, &'static str) {
     if let Some(info) = env.fns.get(name) {
         return (fnv(&info.decl().signature()), tr("the signature changed", "zmieniła się sygnatura"));
     }
-    if let Some((t, _)) = env.types.get(name) {
+    if let Some((t, _)) = env.types.get(name).or_else(|| env.short.get(name)) {
         return (fnv(&type_text(t)), tr("the type changed", "zmienił się typ"));
     }
     // Wariant: hash typu, w którym stoi.

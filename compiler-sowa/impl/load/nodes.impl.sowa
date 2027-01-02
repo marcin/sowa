@@ -21,6 +21,9 @@ fn file_nodes(file: SourceFile) -> List<Node>
     out = add_steps(out, t.steps)
   return out
 
+fn type_nodes(shapes: List<TypeExpr>) -> List<Node>
+  return add_types([], shapes)
+
 fn steps_nodes(steps: List<Stmt>) -> List<Node>
   return add_steps([], steps)
 
@@ -146,7 +149,7 @@ fn change_file(pass: Pass, file: SourceFile) -> SourceFile
 
 fn change_item(pass: Pass, item: Item) -> Item
   match item
-    TypeDecl t => return t with name: own_name(pass, t.name), body: change_type_body(pass, t.body)
+    TypeDecl t => return t with name: own_type(pass, t.name), body: change_type_body(pass, t.body)
     FnDecl d =>
       params = d.params.map(p => p with shape: change_type(pass, p.shape))
       examples = d.examples.map(x => x with steps: change_steps(pass, x.steps))
@@ -159,6 +162,11 @@ fn own_name(pass: Pass, name: String) -> String
   match pass
     Rename r => return full_name(r.own, r.place, name)
     _ => return name
+
+fn own_type(pass: Pass, name: String) -> String
+  match pass
+    Shorten s => return get(s.public, name) as String or name
+    _ => return own_name(pass, name)
 
 fn change_type_body(pass: Pass, body: TypeBody) -> TypeBody
   match body
@@ -197,6 +205,9 @@ fn type_name(pass: Pass, name: String) -> String
         return full_name(r.own, r.place, name)
       return linked_name(r, name)
     Qualify q => return load.naming.short_name(q.known, name)
+    Shorten s =>
+      short = get(s.names, name) as ShortName or return name
+      return short.to
     Literals => return name
 
 fn full_name(own: Names, place: String, name: String) -> String
@@ -253,6 +264,7 @@ fn change(pass: Pass, expr: Expr) -> Expr
   match pass
     Qualify q => return expr with kind: qualified(q.known, inner)
     Rename r => return expr with kind: renamed(r, inner)
+    Shorten s => return expr with kind: shortened(s, inner)
     Literals l => return expr with kind: number(l, expr.id, inner)
 
 fn change_inner(pass: Pass, kind: ExprKind) -> ExprKind
@@ -323,11 +335,25 @@ fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
       return Call(name: linked_name(pass, c.name), args: c.args)
     _ => return kind
 
-// Nazwa z innej biblioteki, tak jak ta biblioteka nazywa się w projekcie, który dostaje kopię.
 fn linked_name(pass: Rename, name: String) -> String
-  prefix = names.env.library_of(name)
-  place = get(pass.links, prefix) as String or return name
+  return linked(pass.links, name) as String or name
+
+fn linked(links: Map<String, String>, name: String) -> String | NoKey
+  prefix = names.env.prefix_of(name)
+  place = try get(links, prefix)
   return place + "." + drop_prefix(name, prefix + ".")
+
+fn shortened(pass: Shorten, kind: ExprKind) -> ExprKind
+  match kind
+    Ident i =>
+      short = get(pass.names, i.name) as ShortName or return kind
+      if short.variant
+        return Ident(name: short.to)
+      return kind
+    Call c =>
+      short = get(pass.names, c.name) as ShortName or return kind
+      return Call(name: short.to, args: c.args)
+    _ => return kind
 
 fn number(found: Literals, id: Int, kind: ExprKind) -> ExprKind
   match kind
