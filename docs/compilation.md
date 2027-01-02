@@ -162,7 +162,7 @@ Jednej rzeczy trzeba pilnować samemu: lista zmienia się w miejscu tylko wtedy,
 
 ## Okno: gra Tetris
 
-[examples/tetris](../examples/tetris/) to 376 wierszy kodu w `impl/`, a obraz ma 228×264 punkty. Pomiary z 30 grudnia 2026, Apple M3 Ultra.
+[examples/tetris](../examples/tetris/) to 376 wierszy kodu w `impl/`, a obraz ma 228×264 punkty. Pomiary z 30 grudnia 2026, Apple M3 Ultra, przed dodaniem przycisków pod planszą.
 
 | Co | Czas |
 |---|---|

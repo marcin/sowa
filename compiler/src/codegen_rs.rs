@@ -3437,6 +3437,7 @@ impl<'a> Gen<'a> {
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
             (Rt::Cap(c), "chunks") if c == "Terminal" => Rt::List(Box::new(Rt::Bytes)),
             (Rt::Cap(c), "pressed" | "held") if c == "Window" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "touched" | "fingers") if c == "Window" => Rt::List(Box::new(Rt::Int)),
             (Rt::Cap(c), "is_open") if c == "Window" => Rt::Bool,
             (Rt::Cap(c), _) if c == "Tcp" => match IO_METHODS.iter().find(|m| m.0 == c && m.1 == name).map(|m| m.3) {
                 Some([t]) => self.rt_of(&crate::env::named(t)),

@@ -1400,3 +1400,49 @@ Odczyty nie czekają w żadnym wariancie. Ostatni wiersz to [examples/outbox](..
 - **`sojob` w `background`.** Wymaga funkcji, która nie czeka na zadanie ([wyżej](#biblioteka-sojob-2027-01-02)).
 - **Kilka prac w jednym serwerze.** Dziś funkcja w `background` woła je po kolei, więc wolna opóźnia następne.
 - **Test zatrzymania.** W `tests/` nie da się go zapisać. Zatrzymanie sprawdzają tylko testy kompilatora.
+
+## Sowa na iPhonie i dotyk (2027-01-02)
+
+**Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).
+
+Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'a, bez HTML-a, JavaScriptu i WebAssembly? Może. Tetris to jeden plik z kodem maszynowym (0,7 MB), a cały jego kod jest w Sowie.
+
+### Jak powstaje aplikacja
+
+Kod maszynowy na iOS i na macOS jest ten sam, bo procesor jest ten sam. `--target ios` robi więc zwykły program z `--native`, zmienia w nim zapisaną platformę, dokłada `Info.plist` i podpisuje. Okno w runtime samo rozpoznaje iPhone'a i zamiast okna macOS otwiera obraz na całym ekranie. Nie trzeba rustc ani projektu w Xcode, ale `codesign` z macOS tak.
+
+### Propozycja: dotyk
+
+| `Window` | Wynik |
+|---|---|
+| `touched()` | `List<Int>`: punkty obrazu dotknięte od ostatniego pytania |
+| `fingers()` | `List<Int>`: punkty obrazu, na których palce są teraz |
+
+To ta sama para co `pressed()` i `held()`. Liczba jest numerem punktu w liście `pixels`, którą program podał w `show`. Kolumna to `point % width`, a wiersz `point / width`:
+
+```
+for point in window.touched()
+  pixels = replace_at(pixels, point, 16777215)
+```
+
+Mysz z wciśniętym przyciskiem jest jednym palcem, więc ten sam program działa na komputerze, na stronie i na telefonie. Dotknięcie obok obrazu się nie liczy.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| typ `Point(x, y)` | czytelniejszy przy rysowaniu w dwóch wymiarach, ale to nowy typ wbudowany, a `show` i tak liczy punkty po kolei |
+| dotyk jako klawisze (`left`, `space`) | runtime musiałby wiedzieć, gdzie program narysował przyciski |
+| zdarzenia „początek, ruch, koniec” | trzeba znać ich kolejność i pilnować, który palec jest który |
+
+### Otwarte pytania
+
+- **Liczba czy `Point`?** Liczba nie dodaje pojęć, a `Point` nie wymaga dzielenia i reszty.
+- **Rozmiar ekranu.** Obraz ma dziś stały rozmiar i jest powiększany całkowitą liczbę razy, więc na telefonie zostają czarne pasy. Gra na cały ekran musiałaby go znać, np. przez `window.size()`.
+- **Palce bez tożsamości.** `fingers()` nie mówi, który palec jest który. Przyciskom to wystarcza, a rysowaniu dwoma palcami naraz nie.
+
+### Czego jeszcze nie ma
+
+- **`Files`, `ExecutableFiles`, `Server` i `Tcp` na iPhonie.** Te programy działają poza głównym wątkiem, a okno na iOS musi być w głównym. `--target ios` odrzuca je z komunikatem.
+- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu. Sprawdzony jest symulator: obraz, dotyk, dźwięk i 60 klatek na sekundę.
+- **Próby w App Store.**
+- **Ikony i nazwy aplikacji.** Identyfikator to na razie `app.sowa.NAZWA`.
+- **Androida.** Procesor jest ten sam, ale system i format programu inne.

@@ -1182,7 +1182,7 @@ pub unsafe fn start(data: *const u8, code: usize, ones: usize) {
         program_limits(r.n(), r.n(), r.n());
     }
     let params: Vec<&'static str> = (0..count).map(|_| r.s()).collect();
-    let specs = (0..r.n()).map(|_| spec(&mut r)).collect();
+    let specs: Vec<(&'static str, Spec)> = (0..r.n()).map(|_| spec(&mut r)).collect();
     let go = |res_: &Res| -> R {
         let vs: Result<Vec<V>, Ctl> = params.iter().map(|n| res(res_, n)).collect();
         let mut vs = vs?;
@@ -1205,6 +1205,9 @@ pub unsafe fn start(data: *const u8, code: usize, ones: usize) {
         let _ = once();
         once()
     };
+    if specs.iter().any(|s| s.1.ty == "Window") {
+        return run_window(&go, specs);
+    }
     run_main(&go, specs);
 }
 

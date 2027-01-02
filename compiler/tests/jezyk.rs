@@ -134,7 +134,7 @@ fn modul_javascriptu() {
         (&["--only", "other"], 1, &["--only: other is not a function for JavaScript"], &["--only: other nie jest funkcją dla JavaScriptu"]),
         (&["--only="], 2, &["--only: expected function names"], &["--only: oczekiwano: nazwy funkcji"]),
         (&["--native"], 2, &["--target works with sowa build"], &["--target działa z sowa build"]),
-        (&["--target", "arm"], 2, &["--target: expected wasm or js"], &["--target: oczekiwano: wasm albo js"]),
+        (&["--target", "arm"], 2, &["--target: expected wasm, js, ios or ios-simulator"], &["--target: oczekiwano: wasm, js, ios albo ios-simulator"]),
         (&["--target", "wasm", "--only", "half"], 2, &["--only works with sowa build --target js"], &["--only działa z sowa build --target js"]),
     ];
     for (more, code, en, pl) in cases {

@@ -26,6 +26,7 @@ sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --relea
 sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app, bez rustc (macOS, Apple Silicon)
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
+sowa build --target ios [KATALOG]  # aplikacja na iPhone'a KATALOG/.sowa/ios/NAZWA.app, bez rustc; ios-simulator: dla symulatora
 sowa build --target js [KATALOG]   # moduł JavaScriptu KATALOG/.sowa/app.js z funkcjami z src/ bez uprawnień, bez rustc; --only a,b wybiera funkcje
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
