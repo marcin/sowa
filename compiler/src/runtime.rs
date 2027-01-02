@@ -7328,15 +7328,97 @@ const PRIMES: [u32; 64] = [
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
     0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
-fn sha256(parts: &[&[u8]]) -> [u8; 32] {
-    let mut b = parts.concat();
-    let bits = b.len() as u64 * 8;
-    b.push(128);
-    while b.len() % 64 != 56 {
-        b.push(0);
-    }
-    b.extend(bits.to_be_bytes());
+pub fn b_sha256(x: V) -> R {
+    Ok(V::Bytes(Rc::new(sha256(&[&bytes_of(&x, "sha256")?]).to_vec())))
+}
+pub fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    let joined;
+    let b = match parts {
+        [one] => *one,
+        _ => {
+            joined = parts.concat();
+            &joined
+        }
+    };
     let mut s = [0x6a09e667u32, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let (whole, rest) = b.split_at(b.len() & !63);
+    let mut end = [0; 128];
+    end[..rest.len()].copy_from_slice(rest);
+    end[rest.len()] = 128;
+    let n = if rest.len() < 56 { 64 } else { 128 };
+    end[n - 8..n].copy_from_slice(&(b.len() as u64 * 8).to_be_bytes());
+    sha_blocks(&mut s, whole);
+    sha_blocks(&mut s, &end[..n]);
+    let mut out = [0; 32];
+    for (o, x) in out.chunks_exact_mut(4).zip(s) {
+        o.copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+// Procesory mają instrukcje do SHA-256, a z nimi liczy się to kilka razy szybciej.
+pub fn sha_blocks(s: &mut [u32; 8], b: &[u8]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sha") && is_x86_feature_detected!("sse4.1") && is_x86_feature_detected!("ssse3") {
+        // SAFETY: procesor ma te instrukcje.
+        return unsafe { sha_x86(s, b) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("sha2") {
+        // SAFETY: procesor ma te instrukcje.
+        return unsafe { sha_arm(s, b) };
+    }
+    sha_plain(s, b)
+}
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sha,sse4.1,ssse3")]
+unsafe fn sha_x86(s: &mut [u32; 8], b: &[u8]) {
+    use std::arch::x86_64::*;
+    // SAFETY: wszystkie odczyty mieszczą się w 64-bajtowych kawałkach b, w PRIMES i w s.
+    unsafe {
+        let turn = _mm_set_epi64x(0x0c0d0e0f08090a0b, 0x0405060700010203);
+        let (x, y) = (_mm_loadu_si128(s.as_ptr().cast()), _mm_loadu_si128(s.as_ptr().add(4).cast()));
+        // Instrukcje trzymają stan w kolejności ABEF i CDGH.
+        let (x, y) = (_mm_shuffle_epi32::<0xB1>(x), _mm_shuffle_epi32::<0x1B>(y));
+        let (mut a, mut c) = (_mm_alignr_epi8::<8>(x, y), _mm_blend_epi16::<0xF0>(y, x));
+        for part in b.chunks_exact(64) {
+            let (a0, c0) = (a, c);
+            let mut w = [0, 16, 32, 48].map(|i| _mm_shuffle_epi8(_mm_loadu_si128(part.as_ptr().add(i).cast()), turn));
+            for i in 0..16 {
+                let k = _mm_add_epi32(w[i & 3], _mm_loadu_si128(PRIMES.as_ptr().add(4 * i).cast()));
+                c = _mm_sha256rnds2_epu32(c, a, k);
+                a = _mm_sha256rnds2_epu32(a, c, _mm_shuffle_epi32::<0x0E>(k));
+                let (x, y) = (w[(i + 2) & 3], w[(i + 3) & 3]);
+                w[i & 3] = _mm_sha256msg2_epu32(_mm_add_epi32(_mm_sha256msg1_epu32(w[i & 3], w[(i + 1) & 3]), _mm_alignr_epi8::<4>(y, x)), y);
+            }
+            (a, c) = (_mm_add_epi32(a, a0), _mm_add_epi32(c, c0));
+        }
+        let (x, y) = (_mm_shuffle_epi32::<0x1B>(a), _mm_shuffle_epi32::<0xB1>(c));
+        _mm_storeu_si128(s.as_mut_ptr().cast(), _mm_blend_epi16::<0xF0>(x, y));
+        _mm_storeu_si128(s.as_mut_ptr().add(4).cast(), _mm_alignr_epi8::<8>(y, x));
+    }
+}
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "sha2")]
+unsafe fn sha_arm(s: &mut [u32; 8], b: &[u8]) {
+    use std::arch::aarch64::*;
+    // SAFETY: wszystkie odczyty mieszczą się w 64-bajtowych kawałkach b, w PRIMES i w s.
+    unsafe {
+        let (mut a, mut e) = (vld1q_u32(s.as_ptr()), vld1q_u32(s.as_ptr().add(4)));
+        for c in b.chunks_exact(64) {
+            let (a0, e0) = (a, e);
+            let mut w = [0, 16, 32, 48].map(|i| vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(c.as_ptr().add(i)))));
+            for i in 0..16 {
+                let k = vaddq_u32(w[i & 3], vld1q_u32(PRIMES.as_ptr().add(4 * i)));
+                (a, e) = (vsha256hq_u32(a, e, k), vsha256h2q_u32(e, a, k));
+                w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3], w[(i + 3) & 3]);
+            }
+            (a, e) = (vaddq_u32(a, a0), vaddq_u32(e, e0));
+        }
+        vst1q_u32(s.as_mut_ptr(), a);
+        vst1q_u32(s.as_mut_ptr().add(4), e);
+    }
+}
+pub fn sha_plain(s: &mut [u32; 8], b: &[u8]) {
     for c in b.chunks_exact(64) {
         let mut w = [0u32; 64];
         for (x, c) in w.iter_mut().zip(c.chunks_exact(4)) {
@@ -7347,7 +7429,7 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
             let (x, y) = (x.rotate_right(7) ^ x.rotate_right(18) ^ x >> 3, y.rotate_right(17) ^ y.rotate_right(19) ^ y >> 10);
             w[i] = w[i - 16].wrapping_add(x).wrapping_add(w[i - 7]).wrapping_add(y);
         }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = s;
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *s;
         for (k, w) in PRIMES.iter().zip(w) {
             let t = h.wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25));
             let t = t.wrapping_add(e & f ^ !e & g).wrapping_add(*k).wrapping_add(w);
@@ -7358,11 +7440,6 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
             *x = x.wrapping_add(y);
         }
     }
-    let mut out = [0; 32];
-    for (o, x) in out.chunks_exact_mut(4).zip(s) {
-        o.copy_from_slice(&x.to_be_bytes());
-    }
-    out
 }
 // PBKDF2-HMAC-SHA256 z jednym powtórzeniem: tyle potrzebuje scrypt.
 fn spread(password: &[u8], salt: &[u8], n: usize) -> Vec<u8> {

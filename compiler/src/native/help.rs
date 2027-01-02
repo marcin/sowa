@@ -1055,6 +1055,7 @@ builtins! {
     b_to_text_ b_to_text(a);
     b_to_hex_ b_to_hex(a);
     b_slice_ b_slice(a, b, c);
+    b_sha256_ b_sha256(a);
     b_bit_and_ b_bit_and(a, b);
     b_bit_or_ b_bit_or(a, b);
     b_bit_xor_ b_bit_xor(a, b);

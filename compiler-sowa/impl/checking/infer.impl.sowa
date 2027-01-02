@@ -86,6 +86,7 @@ fn builtin_type(s: checking.State, c: Call) -> MaybeType
     "bytes" => return names.text.named("Bytes")
     "to_bytes" => return names.text.named("Bytes")
     "slice" => return names.text.named("Bytes")
+    "sha256" => return names.text.named("Bytes")
     "empty_map" => return names.text.named("Map")
     "drop_key" => return arg_type(s, c, 0)
     "has_key" => return names.text.named("Bool")

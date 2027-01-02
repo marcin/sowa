@@ -2486,6 +2486,11 @@ impl<'e, 'a> Run<'e, 'a> {
                 if ["bytes", "slice", "char", "password_hash", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
                     self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} does not stop the program", "{} nie przerwie programu", shown()));
                 }
+                // Skrót ma zawsze 32 bajty, więc pasuje np. do Bytes(len(value) == 32).
+                if name == "sha256" {
+                    let size = crate::parser::parse_expr_src("len(value) == 32", "", 0).ok();
+                    return Ok(self.make(&key, vec![Alt { head: "Bytes".into(), args: vec![], conds: size.into_iter().collect() }]));
+                }
                 let t = match name {
                     "segments" | "split" | "chars" => "List<String>",
                     "starts_with" | "contains" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" | "has_key" => "Bool",
@@ -2546,7 +2551,7 @@ fn wanted(name: &str) -> &'static [&'static str] {
         "min" | "max" => &["Int|Money|Float", "Int|Money|Float"],
         "sqrt" => &["Int|Float"],
         "pad_left" => &["String", "Int", "String"],
-        "to_text" | "to_hex" => &["Bytes"],
+        "to_text" | "to_hex" | "sha256" => &["Bytes"],
         // Te przyjmują wszystko albo i tak muszą się udowodnić w całości (oblige w builtin).
         "to_string" | "round" | "empty_map" | "contains" => &[],
         "bytes" | "slice" | "char" | "to_json" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[],

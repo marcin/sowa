@@ -1,0 +1,5 @@
+[project]
+name = "sha256"
+
+[resources]
+terminal = { type = "Terminal" }

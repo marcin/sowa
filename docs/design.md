@@ -383,7 +383,7 @@ Reguły:
 
 ### Bajty i bity: `Bytes`
 
-`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
+`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy. `sha256(b)` to skrót SHA-256, zawsze 32 bajty. Do haseł się nie nadaje, bo liczy się za szybko: do nich są [`password_hash` i `password_matches`](#hasła).
 
 `File(name: "faktura.pdf", content: b)` to bajty z nazwą pliku. Ten wbudowany typ przyjmuje [odpowiedź serwera](#plik-w-odpowiedzi).
 
