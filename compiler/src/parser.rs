@@ -690,26 +690,23 @@ impl Parser {
 
     // Wyrażenia, od najniższego priorytetu.
     pub fn expr(&mut self) -> R<Expr> {
-        if let (Tok::Ident(n), Tok::Sym("=>")) = (self.peek(), self.peek_at(1)) {
-            if !KEYWORDS.contains(&n.as_str()) {
-                let n = n.clone();
-                let line = self.line();
-                self.lambdas += 1;
-                let n = dropped(n, line, self.lambdas);
-                self.pos += 2;
-                let body = if matches!(self.peek(), Tok::Indent) || (matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {
-                    LambdaBody::Block(self.block()?)
-                } else {
-                    LambdaBody::Expr(Box::new(self.expr()?))
-                };
-                self.lambdas -= 1;
-                return Ok(Expr {
-                    kind: ExprKind::Lambda { param: n, body },
-                    line,
-                });
-            }
-        }
-        self.or_expr()
+        let (param, size) = match (self.peek(), self.peek_at(1), self.peek_at(2)) {
+            (Tok::Ident(n), Tok::Sym("=>"), _) if !KEYWORDS.contains(&n.as_str()) => (n.clone(), 2),
+            // `() => …`: lambda bez parametru.
+            (Tok::Sym("("), Tok::Sym(")"), Tok::Sym("=>")) => (String::new(), 3),
+            _ => return self.or_expr(),
+        };
+        let line = self.line();
+        self.lambdas += 1;
+        let param = dropped(param, line, self.lambdas);
+        self.pos += size;
+        let body = if matches!(self.peek(), Tok::Indent) || (matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {
+            LambdaBody::Block(self.block()?)
+        } else {
+            LambdaBody::Expr(Box::new(self.expr()?))
+        };
+        self.lambdas -= 1;
+        Ok(Expr { kind: ExprKind::Lambda { param, body }, line })
     }
 
     fn bin(l: Expr, op: &'static str, r: Expr) -> Expr {

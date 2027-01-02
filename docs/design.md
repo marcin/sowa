@@ -328,7 +328,7 @@ Lista ma trzy metody. Każda zwraca nową listę:
 
 Reszta to zwykłe funkcje, np. `len(xs)`, `sum(xs)` i `sort_by(xs, x => x.name)`.
 
-Lambdę przyjmuje tylko to, co ją wywołuje: `map`, `filter`, `sort_by`, `group_by`, `threads.map`, `db.transaction` i `web.serve`. Można ją też trzymać w zmiennej i na liście. Lambda w miejscu zwykłej wartości, np. `twice(x => x + 1)` przy `fn twice(n: Int)`, to błąd kompilacji. Tak samo zwykła wartość w miejscu lambdy, np. `xs.map(3)`.
+Lambdę przyjmuje tylko to, co ją wywołuje: `map`, `filter`, `sort_by`, `group_by`, `threads.map`, `db.transaction` i `web.serve`. Można ją też trzymać w zmiennej i na liście. Lambda bez parametru, `() => …`, działa tylko jako [`background`](#praca-w-tle-background) w `web.serve`. Lambda w miejscu zwykłej wartości, np. `twice(x => x + 1)` przy `fn twice(n: Int)`, to błąd kompilacji. Tak samo zwykła wartość w miejscu lambdy, np. `xs.map(3)`.
 
 ### Listy: zmiana elementu
 
@@ -642,7 +642,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
 - **W programie z `Server` obliczenia idą na innych rdzeniach, a serwer obsługuje w tym czasie inne zapytania.** Dzieje się tak także przy liście z jednym elementem: `threads.map([year], y => report(y, rows))`. Czeka tylko to zapytanie, które zawołało `threads.map` ([co jeszcze warto wiedzieć](optimizing-programs.md#długie-liczenie-w-serwerze)).
 
-Zadania w tle w pamięci programu, kolejki między wątkami i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Zadania, które mają przeżyć restart, zapisuje w bazie biblioteka [`sojob`](https://github.com/sowalang/sojob). Przykład: [examples/primes](../examples/primes/).
+Zadania w tle w pamięci programu, kolejki między wątkami i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Serwer może za to robić coś [w tle obok zapytań](#praca-w-tle-background), a zadania, które dzieli kilka serwerów, zapisuje w bazie biblioteka [`sojob`](https://github.com/sowalang/sojob). Przykład: [examples/primes](../examples/primes/).
 
 #### Baza
 
@@ -837,7 +837,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
-- **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
+- **Zatrzymany serwer kończy zapytania, które już zaczął**, także te, które czekają na sieć ([niżej](#zatrzymanie-serwera)). Po awarii, np. braku prądu, nie dokończy ich nikt. Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki.
 - Naraz może czekać 4000 zapytań, a na macOS 900 połączeń z obcymi serwerami. E-maili wysyła się naraz najwyżej 32. Reszta czeka w kolejce.
 - Działa to tak samo w `sowa run`, w programie z `sowa build` i z `--native`. `SOWA_THREADS=1` przywraca obsługę po jednym.
 
@@ -860,6 +860,44 @@ fn wait_for_courier(number: Int, clock: Clock, courier: Http) -> Ready | NotRead
 - **W serwerze czeka tylko to zapytanie**, a serwer obsługuje następne. Dane trzyma tak samo, jak przy czekaniu na sieć. Czas pauzy liczy się do `max_request_seconds`.
 - **W testach pauza nie trwa.** `clock.sleep(3000)` przesuwa zegar z `[resources.test]` o 3 s i program idzie dalej.
 - Zero i liczba ujemna nic nie robią.
+
+##### Praca w tle: `background`
+
+Wysłanie faktury nie musi trzymać przeglądarki. Strona zapisuje w bazie, co jest do zrobienia, a robi to funkcja podana jako `background`:
+
+```
+fn main(db: Db, ksef: Http, web: Server)
+  web.serve(req => handle(req, db), background: () => send_waiting(db, ksef))
+```
+
+`() => …` to lambda bez parametru. Działa tylko tutaj.
+
+- **Serwer woła tę funkcję w kółko, sekundę po końcu poprzedniego wywołania.** Pierwszy raz od razu po starcie, więc kończy to, co zostało sprzed restartu. Dwa wywołania nigdy nie trwają naraz. Gdy chcesz zrobić więcej bez przerwy, napisz w funkcji pętlę.
+- **Gdy nie ma nic do zrobienia, funkcja ma się skończyć.** Czekanie w środku, np. `while true` z `clock.sleep`, wstrzymałoby [zatrzymanie serwera](#zatrzymanie-serwera) aż do drugiego sygnału.
+- **Jedno wywołanie jest jak jedno zapytanie.** Gdy czeka na sieć, serwer obsługuje strony, a długie liczenie wstrzymuje wszystkich. Obowiązuje je `max_request_seconds`.
+- **Błąd programu kończy tylko jedno wywołanie.** Szczegóły trafiają na stderr, a następne rusza po sekundzie. Co już jest w bazie, zostaje, więc nic nie trzeba wznawiać.
+- **Wyniku nikt nie czyta.** `return` z wartością to błąd kompilacji, tak samo jak pominięty błąd, np. samo `() => ksef.post("/a", "x")`. Co się nie udało, zapisz w bazie albo w logu.
+- **Po wysyłce nie zapisuj w kolekcji, którą przed wysyłką czytało `all`.** Dane, które wywołanie przeczytało i potem zapisze, są do jego końca jego. Przy `all` to cała kolekcja, więc każda strona, która chce w niej coś zapisać, czekałaby na KSeF. Trzymaj osobno listę numerów do wysłania i skreślaj z niej na początku następnego wywołania, jak w [examples/outbox](../examples/outbox/impl/outbox.impl.sowa).
+- **Po awarii wysyłka może się powtórzyć.** Gdy faktura wyszła, a program padł przed `save`, następne wywołanie wyśle ją drugi raz. Druga strona musi rozpoznać powtórkę, np. po numerze.
+- **Każdy uruchomiony serwer ma swoją pracę w tle.** Dwa serwery z jedną bazą wysłałyby więc to samo dwa razy. Wtedy zadania trzyma [`sojob`](https://github.com/sowalang/sojob): każde bierze tylko jeden proces. `sojob` ponawia też z coraz dłuższą przerwą. Na razie uruchamia się go osobno, a nie w `background`, bo `sojob.next` czeka w środku na następne zadanie.
+
+W testach woła się tę funkcję wprost. Jedno wywołanie w teście to jedno wywołanie w serwerze, a atrapy pochodzą z `[resources.test]`:
+
+```
+test Strona widzi, że faktura wyszła
+  handle(Request(method: Post, path: "/invoices/7"), db) is Accepted
+  send_waiting(db, ksef)
+  handle(Request(method: Get, path: "/invoices/7"), db) == Ok(body: Invoice(number: "7", state: Sent))
+```
+
+Dlaczego tak, a nie jak w Erlangu: [rationale-2027.md](rationale-2027.md#praca-w-tle-obok-serwera-2027-01-02). Cały program: [examples/outbox](../examples/outbox/).
+
+##### Zatrzymanie serwera
+
+Ctrl+C i zwykłe zatrzymanie przy wdrożeniu (`SIGTERM`, np. z `systemctl stop` i `docker stop`) nie przerywają pracy w połowie:
+
+- **Serwer przestaje przyjmować nowe połączenia, a zaczęte zapytania i zaczętą pracę w tle kończy.** Nowej pracy w tle już nie zaczyna. Gdy jest na co czekać, wypisuje `Sowa: kończę to, co zaczęte; następne Ctrl+C kończy od razu`.
+- **Drugi sygnał kończy program od razu.** `docker stop` po 10 s, a Kubernetes po 30 s zabijają program bez pytania. Dłuższej pracy ustaw tam więcej czasu albo ogranicz ją przez `max_request_seconds`.
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
@@ -966,7 +1004,7 @@ Kto uruchamia cudzy program, może ustawić, jak długo ma działać i ile pami�
 [program]
 max_seconds = 10        # po tylu sekundach program się kończy
 max_memory_mb = 256     # tyle pamięci może zająć (1 MB to 1024 × 1024 bajtów)
-max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
+max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie albo jedno wywołanie background
 ```
 
 - Wartości to liczby całkowite od 1 do 1000000000. Bez sekcji `[program]` limitów nie ma.
@@ -981,6 +1019,7 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
   - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
   - `threads.map` wysyła naraz tylko w programie z `sowa build` i `run --release`. W `sowa run` i z `--native` wysyła po kolei, więc to samo zapytanie może się tam nie zmieścić w limicie,
   - liczenie w `threads.map` kończy się po tym czasie razem z zapytaniem, z kodem 503, a serwer działa dalej. Wątek sprawdza czas przed każdym elementem, w pętli `while` i w rekurencji. Jeden element, który ma tylko długie pętle `for` i trwa ponad dwa razy dłużej niż limit, kończy cały program z kodem 124,
+  - jedno wywołanie funkcji z [`background`](#praca-w-tle-background) podlega tym samym regułom. Zamiast kodu 503 jest wiersz na stderr, a następne wywołanie rusza po sekundzie,
   - zapytanie, które tyle samo czasu liczy bez przerwy poza `threads.map`, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
 - Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
 - Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
@@ -1585,8 +1624,8 @@ Te pomysły padły, ale nie są jeszcze rozpisane. Szczegóły w [rationale.md](
 
 - zapytania o program (`query callers(charge) where takes Http`)
 - pochodzenie kodu (`@origin(agent: ..., reviewed: false)`) i polityki wdrożeń
-- zadania w tle w pamięci programu, kolejki między wątkami i liczenie na karcie graficznej ([plan](rationale.md#wątki-2026-12-31))
-- procesy z supervisorem i obserwowalnym stanem, w stylu Erlanga
+- zadania w tle w pamięci programu (`threads.start`), kolejki między wątkami i liczenie na karcie graficznej ([plan](rationale.md#wątki-2026-12-31))
+- procesy z supervisorem i obserwowalnym stanem, w stylu Erlanga. W serwerze zastępuje je [praca w tle](#praca-w-tle-background)
 - kompilacja do kodu maszynowego: kierunek to liczenie referencji jak w Koce i Roc, bez borrow checkera
 - aplikacja webowa: serwer, formularze, HTML (przykład [fakturownia_web](../examples/fakturownia_web/))
 - kod użytkowników w Sowie kompilowany na serwerze albo do WASM: bezpieczny, bo kod bez uprawnień jest czysty

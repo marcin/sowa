@@ -29,7 +29,7 @@ Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwyk
 | Błąd kończy jeden proces | jest, poza rekurencją bez końca |
 | Procesy nie mają wspólnej pamięci | jest: wartości się nie zmieniają, a zmienne nie przeżywają zapytania |
 | Dwa procesy, które zmieniają ten sam wiersz w bazie | **Sowa jest lepsza:** pilnuje tego sama. W Elixirze trzeba pamiętać o blokadzie wiersza, jednym procesie na wiersz albo numerze wersji |
-| Stan w pamięci procesu i nadzorca, który wznawia proces | nie ma: stan aplikacji jest w jej bazie i przeżywa restart |
+| Stan w pamięci procesu i nadzorca, który wznawia proces | nie ma: stan aplikacji jest w jej bazie i przeżywa restart. Pracę w tle serwer woła od nowa także po błędzie ([`background`](#praca-w-tle-obok-serwera-2027-01-02)) |
 
 ### Stan jest w bazie aplikacji
 
@@ -118,7 +118,7 @@ Odrzucone:
 ### Następne kroki
 
 1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. Zwykłe zapytania też korzystałyby wtedy z wielu rdzeni. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
-2. **Zadania w tle zapisane w bazie.** Robi to biblioteka [`sojob`](#biblioteka-sojob-2027-01-02). Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
+2. **Zadania w tle zapisane w bazie.** Zrobione: w jednym serwerze wystarczy [`background`](#praca-w-tle-obok-serwera-2027-01-02), a przy kilku robi to biblioteka [`sojob`](#biblioteka-sojob-2027-01-02). Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
 
 ### Otwarte pytania
 
@@ -1330,4 +1330,73 @@ Porównaliśmy kilkanaście bibliotek. W Rails 8 nowe aplikacje dostają [Solid 
 
 - **Testy aplikacji.** Atrapa bazy musi znać treść zapytań `sojob`. Czy biblioteka powinna dać gotowe odpowiedzi dla `postgres.fake`?
 - **Zadania o stałej porze**, np. codziennie o 6:00, i zadania z opóźnieniem.
-- **Praca w procesie serwera.** Dziś potrzebny jest drugi proces. Po `web.serve` program nie może robić nic innego.
+- **Praca w procesie serwera.** Serwer umie już robić coś w tle ([`background`](#praca-w-tle-obok-serwera-2027-01-02)), ale `next` czeka w środku na zadanie i wstrzymałby zatrzymanie serwera. Potrzebna jest funkcja, która bierze zadanie albo od razu mówi, że go nie ma.
+
+## Praca w tle obok serwera (2027-01-02)
+
+**Stan: zrobione.** Reguły: [Praca w tle](design.md#praca-w-tle-background) i [Zatrzymanie serwera](design.md#zatrzymanie-serwera). Przykład: [examples/outbox](../examples/outbox/).
+
+Pytanie brzmiało: co trzeba zrobić, żeby do wysyłki w tle nie była potrzebna kolejka zadań, tak jak w Elixirze? Odpowiedź: serwer musi umieć robić coś obok zapytań i nie przerywać tego w połowie przy wdrożeniu.
+
+### Problem
+
+`web.serve` nigdy się nie kończy, więc program z serwerem nie mógł robić nic poza odpowiadaniem. Każda wysyłka w tle wymagała drugiego programu i kolejki w PostgreSQL. Przy jednym serwerze z SQLite to więcej pracy niż sama wysyłka.
+
+Do tego SIGTERM, czyli zwykłe zatrzymanie przy wdrożeniu, zabijał program od razu. Faktura mogła wyjść, a w bazie nie zostawał po tym ślad.
+
+### Decyzja
+
+```
+web.serve(req => handle(req, db), background: () => send_waiting(db, ksef))
+```
+
+- **Jedno nowe słowo i jeden nowy zapis:** `background` i lambda bez parametru `() => …`.
+- **Wszystko, co serwer robi, widać w jednej linii**, a uprawnienia pracy w tle w jej argumentach.
+- **Nadzorca nie jest potrzebny.** W Erlangu wznawia proces, który stracił stan. Tu stan jest w bazie, a każde wywołanie zaczyna od jej przeczytania, więc wznowienie to po prostu następne wywołanie.
+- **Przerwa to zawsze sekunda**, tak jak pytanie o zadania w `sojob`. Nie ma czego ustawiać ani szukać w kodzie.
+- **Zatrzymanie kończy to, co zaczęte**, w każdym serwerze, także bez `background`.
+
+Co wybrać:
+
+| Sytuacja | Rozwiązanie |
+|---|---|
+| jeden serwer | `background` i lista rzeczy do wysłania w bazie |
+| kilka serwerów z jedną bazą albo ponawianie z coraz dłuższą przerwą | `sojob` w osobnym procesie |
+| coś, co wolno zgubić, np. odświeżenie kursów walut | samo `background` |
+
+### Zapis po wysyłce wstrzymuje innych
+
+Serwer pilnuje, żeby dane przeczytane przed czekaniem nie zmieniły się przed zapisem. `all` czyta całą kolekcję, więc gdy po wysyłce jest w niej zapis, cała jest zajęta do końca wywołania. Tak samo działa to w zwykłym zapytaniu, ale w pracy w tle łatwiej na to trafić, bo zaczyna się od „znajdź wszystkie, które czekają”.
+
+Pomiar: obcy serwer odpowiada po 3 s, a w połowie tego czasu przychodzi zapis innej faktury.
+
+| `send_waiting` | Zapis innej faktury |
+|---|---|
+| bierze z `all` faktury, a po wysyłce zapisuje je w tej samej kolekcji | 2,4 s |
+| bierze z `all` listę numerów, a skreśla z niej w tej samej pętli, w której wysyła | 2,4 s |
+| bierze z `all` listę numerów, a skreśla z niej na początku następnego wywołania | 0,0006 s |
+
+Odczyty nie czekają w żadnym wariancie. Ostatni wiersz to [examples/outbox](../examples/outbox/impl/outbox.impl.sowa).
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `spawn`, `send`, `receive` | patrz [wyżej](#lekkie-procesy-z-elixira-i-serwer-który-czeka-2027-01-01): z sygnatur nie widać, kto do kogo pisze |
+| `web.every(1000, () => …)` przed `web.serve` | druga metoda i liczba, a praca i serwer stoją w dwóch miejscach. Nie widać też, czy działa przed startem serwera |
+| `background: _ => …` | `_` nie jest nazwą, a czytający pytałby, co tu przychodzi |
+| `background: now => …` z bieżącym czasem | zegar bez uprawnienia `Clock` |
+| zwykła nazwa funkcji, `background: send_waiting` | nie ma gdzie podać `db` i `ksef` |
+| długość przerwy do ustawienia | jeszcze jedna liczba do zrozumienia. Rzadszą pracę funkcja odróżni sama po czasie zapisanym w bazie |
+| następne wywołanie od razu, gdy poprzednie coś zrobiło | przy stałym błędzie zalałoby obcy serwer zapytaniami |
+| wynik `Bool`: „jest więcej do zrobienia” | czytający musi wiedzieć, co znaczy `true`. Pętla w funkcji mówi to samo |
+| zatrzymanie przerywa `clock.sleep` w pracy w tle | pauza bywa między wysyłką a zapisem, np. przy czekaniu na wynik, więc ślad po wysyłce by zginął |
+| ponawianie i liczenie prób w `web.serve` | robi to `sojob`, a proste przypadki ich nie potrzebują |
+| luźniejsza ochrona po `all`, np. wpuszczanie zapisu innych kluczy | zepsułaby kod, który liczy coś z całej kolekcji, np. następny numer faktury z długości listy |
+
+### Otwarte pytania
+
+- **Uwaga z `sowa check`**, gdy praca w tle czyta kolekcję przez `all`, a zapisuje w niej po wysyłce. Dziś o tym, że wstrzyma to innych, mówi tylko dokumentacja.
+- **`sojob` w `background`.** Wymaga funkcji, która nie czeka na zadanie ([wyżej](#biblioteka-sojob-2027-01-02)).
+- **Kilka prac w jednym serwerze.** Dziś funkcja w `background` woła je po kolei, więc wolna opóźnia następne.
+- **Test zatrzymania.** W `tests/` nie da się go zapisać. Zatrzymanie sprawdzają tylko testy kompilatora.

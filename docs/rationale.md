@@ -797,7 +797,7 @@ Przykładowa polityka: funkcja z `Db` nie trafi na produkcję bez `reviewed: tru
 process InvoiceWorker supervised(restart: 3/min)
   state: Queue<InvoiceId> observable
 ```
-Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
+Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo. W serwerze zamiast takiego procesu jest [`background`](rationale-2027.md#praca-w-tle-obok-serwera-2027-01-02).
 
 ### Operator `|>` (2027-01-02)
 
@@ -1127,7 +1127,7 @@ Ograniczenia:
 
 Dalszy plan, każdy krok osobno i z pomiarem:
 
-1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła.
+1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła. To liczenie na innym rdzeniu. Wysyłkę w tle obok serwera robi już [`background`](rationale-2027.md#praca-w-tle-obok-serwera-2027-01-02).
 2. Kolejka `Queue<T>`: wspólny stan trzyma jedno zadanie, a inne do niego piszą. Zakleszczenie nadal będzie możliwe.
 3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`: **zrobione** ([rationale-2027.md](rationale-2027.md)).
 4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.

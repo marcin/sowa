@@ -10,3 +10,8 @@ test Liczby od 12 do 14 mają formę jak 5, także po setkach
   plural(14, ["file", "files"], names) == Text(en: "14 files", pl: "14 plików")
   plural(112, ["file", "files"], names) == Text(en: "112 files", pl: "112 plików")
   plural(104, ["file", "files"], names) == Text(en: "104 files", pl: "104 pliki")
+
+test Lambda bez parametru ma w opisie puste nawiasy
+  one = Expr(kind: IntLit(value: 1), line: 1, id: 1)
+  expr_text(Expr(kind: Lambda(param: "", body: ExprBody(value: one)), line: 1, id: 2)) == "() => 1"
+  expr_text(Expr(kind: Lambda(param: "x", body: ExprBody(value: one)), line: 1, id: 2)) == "x => 1"

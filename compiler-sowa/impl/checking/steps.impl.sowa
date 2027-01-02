@@ -10,7 +10,7 @@ fn check_step(s: checking.State, step: Stmt) -> checking.State
     SetStmt x => return check_set(s, x)
     ReturnStmt x =>
       match x.value
-        Expr e => return check_result(checking.wants.want_result(check_expr(s, e), e), e, x.line)
+        Expr e => return full_return(s, e, x.line)
         NoExpr => return checking.returns.empty_return(s, x.line)
     ExprStmt x => return check_ignored(check_expr(s, x.value), x)
     IfStmt x =>
@@ -139,6 +139,8 @@ fn check_lost(s: checking.State, name: String, line: Int) -> checking.State
       en: "a transaction returns a value as its result, with `return`",
       pl: "wartość z transakcji oddaje jej wynik, czyli `return`",
     )
+  if owner == "background"
+    hint = Text(en: "keep it in the database", pl: "trzymaj to w bazie")
   return checking.state.err(s, line, Text(
     en: name + " is from outside the lambda " + owner + ", so the assignment in it is lost; " + hint.en,
     pl: name + " jest spoza lambdy " + owner + ", więc przypisanie w niej ginie; " + hint.pl,
@@ -146,6 +148,15 @@ fn check_lost(s: checking.State, name: String, line: Int) -> checking.State
 
 fn is_each(name: String) -> Bool
   return contains(["map", "filter", "sort_by", "group_by"], name)
+
+fn full_return(s: checking.State, e: Expr, line: Int) -> checking.State
+  out = check_expr(s, e)
+  if s.lambda.owner == "background"
+    return checking.state.err(out, line, Text(
+      en: "nobody reads the result of background: write return without a value",
+      pl: "wyniku pracy w tle nikt nie czyta: napisz return bez wartości",
+    ))
+  return check_result(checking.wants.want_result(out, e), e, line)
 
 // return w funkcji: wartość o znanym typie musi pasować do którejś możliwości wyniku.
 fn check_result(s: checking.State, e: Expr, line: Int) -> checking.State
@@ -608,7 +619,7 @@ fn check_as(s: checking.State, e: Expr, a: AsType) -> checking.State
     ValueAlt v => return check_or(checking.wants.want(check_expr(out, v.value), v.value, a.shape), v.value, a.shape, e.line)
     ReturnAlt r =>
       match r.value
-        Expr x => return check_result(checking.wants.want_result(check_expr(out, x), x), x, e.line)
+        Expr x => return full_return(out, x, e.line)
         NoExpr => return checking.returns.empty_return(out, e.line)
     BlockAlt b => return checking.returns.must_end(check_steps(out, b.steps), b.steps)
     NoAlt => return out
@@ -664,15 +675,31 @@ fn check_lambda(s: checking.State, name: String, e: Expr, item: MaybeType) -> ch
       floor = s.scopes.floor
       outer = s.lambda
       inside = checking.state.InLambda(depth: outer.depth + 1, each: each_name(name), owner: name, outside: s.scopes.height)
-      start = checking.state.bind(checking.state.open_scope(s), l.param, e.line, item) with lambda: inside
-      return checking.state.close_scope((lambda_body(start, name, l.body) with lambda: outer), floor)
+      start = bind_param(checking.state.open_scope(s), name, l.param, e.line, item) with lambda: inside
+      return checking.state.close_scope((lambda_body(start, name, l.body, e.line) with lambda: outer), floor)
     _ => return check_expr(s, e)
 
-fn lambda_body(s: checking.State, name: String, body: LambdaBody) -> checking.State
+fn bind_param(s: checking.State, name: String, param: String, line: Int, item: MaybeType) -> checking.State
+  if param != ""
+    return checking.state.bind(s, param, line, item)
+  if name == "background"
+    return s
+  return checking.state.err(s, line, Text(
+    en: "a lambda without a parameter works only in web.serve(…, background: () => …)",
+    pl: "lambda bez parametru działa tylko w web.serve(…, background: () => …)",
+  ))
+
+fn lambda_body(s: checking.State, name: String, body: LambdaBody, line: Int) -> checking.State
   match body
-    ExprBody b => return check_expr(s, b.value)
+    ExprBody b =>
+      out = check_expr(s, b.value)
+      // Wyniku pracy w tle nikt nie czyta, więc jest jak osobna linia funkcji.
+      if name == "background"
+        return check_lost_error(out, ExprStmt(value: b.value, line: line))
+      return out
     BlockBody b =>
-      if not checking.returns.always_gives(name) && not checking.returns.returns_value(b.steps)
+      // Transakcja może nie mieć wyniku, a praca w tle nigdy go nie ma.
+      if name == "background" || (not checking.returns.always_gives(name) && not checking.returns.returns_value(b.steps))
         return check_steps(s, b.steps)
       out = check_steps(s with unreturned: s.unreturned + checking.returns.lost_results(s, b.steps), b.steps)
       return checking.returns.must_return(out, b.steps, Text(
@@ -742,16 +769,30 @@ fn check_method(s: checking.State, e: Expr, m: MethodCall) -> checking.State
   threads = cap == "Threads" && m.name == "map"
   item = method_item(out, m, owner, serve, threads)
   for a in m.args
-    out = check_lambda(out, m.name, a.value, item)
+    if serve && a.name == Named(name: "background")
+      out = check_background(out, a.value, e.line)
+    else
+      out = check_lambda(out, m.name, a.value, item)
   out = check_cap_method(out, m, cap, e.line)
   if threads
     out = check_threads(out, m, e.line)
   if serve
-    out = checking.calls.check_serve(out, (item as TypeExpr or return out), m.args, e.line)
+    out = checking.calls.check_serve(checking.calls.check_serve_args(out, m.args, e.line), (item as TypeExpr or return out), m.args, e.line)
   match checking.infer.operation(out, m.object, m.name)
     checking.infer.Operation found => out = checking.calls.check_method_args(out, m.name, found, m.args, e.line)
     checking.infer.NoOperation => out = out
   return check_list_method(out, checking.infer.kind_of(out, m.object), m, e.line)
+
+fn check_background(s: checking.State, work: Expr, line: Int) -> checking.State
+  match work.kind
+    Lambda l =>
+      if l.param == ""
+        return check_lambda(s, "background", work, NoType)
+    _ => _ = work
+  return check_lambda(checking.state.err(s, line, Text(
+    en: "background takes a lambda without a parameter: () => …",
+    pl: "background bierze lambdę bez parametru: () => …",
+  )), "background", work, NoType)
 
 // Parametr lambdy: Db w transaction, żądanie w serve, element listy w map i filter.
 fn method_item(s: checking.State, m: MethodCall, owner: MaybeType, serve: Bool, threads: Bool) -> MaybeType

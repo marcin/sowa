@@ -224,7 +224,7 @@ impl<'a> Walk<'a> {
         s
     }
 
-    // Lambda podana do serve to jedno zapytanie: zaczyna się przed wysłaniem i wykonuje raz.
+    // Lambda podana do serve to jedno zapytanie albo jedna praca w tle: zaczyna się przed wysłaniem i wykonuje raz.
     fn serve(&mut self, param: &str, body: &LambdaBody) {
         let outer = std::mem::take(&mut self.sum);
         let had = self.db.remove(param);
@@ -319,13 +319,17 @@ impl<'a> Walk<'a> {
             ExprKind::Method { obj, name, args, .. } => {
                 let mut c = self.expr(obj, s);
                 if name == "serve" {
-                    match args.as_slice() {
-                        [Arg { value: Expr { kind: ExprKind::Lambda { param, body }, .. }, .. }] => {
-                            self.serve(param, body);
-                            return c;
+                    // Obsługa zapytania i praca w tle: jedno jej wywołanie jest jak jedno zapytanie.
+                    let lambda = |a: &Arg| matches!(a.value.kind, ExprKind::Lambda { .. });
+                    if !args.is_empty() && args.iter().all(lambda) {
+                        for a in args {
+                            if let ExprKind::Lambda { param, body } = &a.value.kind {
+                                self.serve(param, body);
+                            }
                         }
-                        _ => self.open = true,
+                        return c;
                     }
+                    self.open = true;
                 }
                 if args.len() > 1 && args.iter().any(|a| a.name.is_some()) {
                     c = self.again(Part::Args(args), c);

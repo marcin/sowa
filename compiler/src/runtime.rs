@@ -7108,7 +7108,7 @@ pub enum Cap {
     Clock { now: Option<V>, slept: Cell<i64>, sleep: fn(i64) -> Result<(), Ctl> },
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
-    Server(Site, fn(Site, &V) -> R),
+    Server(Site, fn(Site, &V, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
     Files(Box<dyn FilesApi>),
@@ -13299,7 +13299,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 t.call(name, arg(0, if matches!(name, "push" | "ask") { "bytes" } else { "key" }), arg(1, "bytes"))
             }
             (Cap::Speaker(sp), "play") => speaker_play(&**sp, &arg(0, "samples")),
-            (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
+            (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler"), &arg(usize::MAX, "background")),
             _ => nomethod(),
         },
         _ => nomethod(),

@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/background.rs"]
+mod background;
 #[path = "wspolne/directories.rs"]
 mod directories;
 #[path = "wspolne/dropped.rs"]
@@ -224,7 +226,7 @@ mod bootstrap {
         let variants_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*variants_wrong)];
         let stored_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_right)];
         let stored_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("pola-wariantow-dobre", &variants_right), ("literaly-wariantow", super::variants::LITERALS), ("http-dobre", super::http::GOOD)]) {
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("pola-wariantow-dobre", &variants_right), ("literaly-wariantow", super::variants::LITERALS), ("http-dobre", super::http::GOOD), ("tlo-dobre", super::background::GOOD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -234,7 +236,7 @@ mod bootstrap {
                 assert!(got.0 == want.0, "{name}: inny plik programu");
             }
         }
-        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong), ("try-zle", &stored_wrong), ("rekord-zle", &lost_wrong), ("pola-wariantow-zle", &variants_wrong)]) {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong), ("try-zle", &stored_wrong), ("rekord-zle", &lost_wrong), ("pola-wariantow-zle", &variants_wrong), ("tlo-zle", super::background::BAD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let failed = same_check(&sowa, name, lang, &dir);

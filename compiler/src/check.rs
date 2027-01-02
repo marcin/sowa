@@ -929,6 +929,25 @@ impl<'a> Ck<'a> {
         None
     }
 
+    // Argumenty web.serve: obsługa zapytania, a z nazwą `background` praca w tle. Bez nazwy nie byłoby widać,
+    // która lambda jest która.
+    fn serve_args(&mut self, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        let handlers: Vec<_> = args.iter().filter(|a| a.name.as_deref().is_none_or(|n| n == "handler")).collect();
+        if let [a] = &handlers[..] {
+            self.only_lambda("Server.serve", &a.value, line, sc, f);
+        } else {
+            let hint = if handlers.len() > 1 { tr("; background work goes by name: background: () => …", "; pracę w tle podaje się z nazwą: background: () => …") } else { "" };
+            self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}{}", "{}.{} bierze {}, a dostaje {}{}", "Server", "serve", arguments(1), handlers.len(), hint));
+        }
+        let params = "handler, background";
+        if args.iter().filter(|a| a.name.as_deref() == Some("background")).count() > 1 {
+            self.err(&f.path, line, t!("{}.{} {} {}; parameters: {}", "{}.{} {} {}; parametry: {}", "Server", "serve", tr("gets twice", "dostaje dwa razy"), "background", params));
+        }
+        for n in args.iter().filter_map(|a| a.name.as_deref()).filter(|n| !["handler", "background"].contains(n)) {
+            self.err(&f.path, line, t!("{}.{} {} {}; parameters: {}", "{}.{} {} {}; parametry: {}", "Server", "serve", tr("has no parameter", "nie ma parametru"), n, params));
+        }
+    }
+
     // web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
     fn serve(&mut self, req: TypeExpr, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
         // Rekordy z ciasteczkami z Request i z odpowiedzi, każdy raz.
@@ -958,7 +977,8 @@ impl<'a> Ck<'a> {
                 }
             }
         }
-        let answer = self.lambda_ty(args.first().map(|a| &a.value), Some(req), sc);
+        let handler = args.iter().find(|a| a.name.as_deref() != Some("background"));
+        let answer = self.lambda_ty(handler.map(|a| &a.value), Some(req), sc);
         for l in answer.iter().flat_map(|t| self.env.leaves(t)) {
             let name = own_name(&l);
             if !RESPONSES.iter().any(|(v, _)| *v == name) {
@@ -1196,9 +1216,7 @@ impl<'a> Ck<'a> {
             }
             Stmt::Return { expr, line } => {
                 if let Some(e) = expr {
-                    self.expr(e, sc, f, d);
-                    self.want_ret(e, sc, d);
-                    self.ret_fits(e, *line, sc, f, d);
+                    self.full_return(e, *line, sc, f, d);
                 } else {
                     self.empty_return(*line, f, d);
                 }
@@ -1271,6 +1289,17 @@ impl<'a> Ck<'a> {
                 self.exhaustive(subjects, arms, *line, sc, f);
             }
         }
+    }
+
+    // `return` z wartością i `or return` z wartością.
+    fn full_return(&mut self, e: &'a Expr, line: usize, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
+        self.expr(e, sc, f, d);
+        if self.inside.as_ref().is_some_and(|(_, of)| of == "background") {
+            self.err(&f.path, line, tr("nobody reads the result of background: write return without a value", "wyniku pracy w tle nikt nie czyta: napisz return bez wartości"));
+            return;
+        }
+        self.want_ret(e, sc, d);
+        self.ret_fits(e, line, sc, f, d);
     }
 
     // `return` bez wartości w funkcji z wynikiem albo w lambdzie, która ma coś zwrócić.
@@ -1369,6 +1398,7 @@ impl<'a> Ck<'a> {
         let hint = match of.as_str() {
             "map" | "filter" | "sort_by" | "group_by" => tr("write a for loop", "napisz pętlę for"),
             "transaction" => tr("a transaction returns a value as its result, with `return`", "wartość z transakcji oddaje jej wynik, czyli `return`"),
+            "background" => tr("keep it in the database", "trzymaj to w bazie"),
             _ => tr("a lambda returns a value with `return`", "wartość z lambdy oddaje `return`"),
         };
         self.err(&f.path, line, t!("{} is from outside the lambda {}, so the assignment in it is lost; {}", "{} jest spoza lambdy {}, więc przypisanie w niej ginie; {}", name, of, hint));
@@ -2513,7 +2543,14 @@ impl<'a> Ck<'a> {
                     _ => None,
                 };
                 for a in args {
-                    self.lambda(name, &a.value, pt.clone(), sc, f, d);
+                    if serve && a.name.as_deref() == Some("background") {
+                        if !matches!(&a.value.kind, ExprKind::Lambda { param, .. } if param.is_empty()) {
+                            self.err(&f.path, e.line, tr("background takes a lambda without a parameter: () => …", "background bierze lambdę bez parametru: () => …"));
+                        }
+                        self.lambda("background", &a.value, None, sc, f, d);
+                    } else {
+                        self.lambda(name, &a.value, pt.clone(), sc, f, d);
+                    }
                 }
                 if let (ExprKind::Ident(o), Some(TypeExpr::Name { name: t, .. })) = (&obj.kind, &ot) {
                     if let Some((_, ms)) = CAP_METHODS.iter().find(|(c, _)| c == t) {
@@ -2526,9 +2563,7 @@ impl<'a> Ck<'a> {
                     self.threads_map(targs, args, e.line, sc, f);
                 }
                 if let Some(req) = pt.filter(|_| serve) {
-                    if let [a] = &args[..] {
-                        self.only_lambda("Server.serve", &a.value, e.line, sc, f);
-                    }
+                    self.serve_args(args, e.line, sc, f);
                     self.serve(req, args, e.line, sc, f);
                 }
                 let io = self.io_method(obj, name, sc).map(|(cap, _, params, _)| (*cap, *params));
@@ -2626,11 +2661,7 @@ impl<'a> Ck<'a> {
                             self.err(&f.path, e.line, t!("after `or` there is {}, but it must be {}{}", "po `or` stoi {}, a ma być {}{}", have, ty, hint));
                         }
                     }
-                    Some(Alt::Return(Some(v))) => {
-                        self.expr(v, sc, f, d);
-                        self.want_ret(v, sc, d);
-                        self.ret_fits(v, e.line, sc, f, d);
-                    }
+                    Some(Alt::Return(Some(v))) => self.full_return(v, e.line, sc, f, d),
                     Some(Alt::Block(b)) => {
                         self.block(b, sc, f, d);
                         for s in open_ends(b) {
@@ -2908,16 +2939,26 @@ impl<'a> Ck<'a> {
             return self.expr(e, sc, f, d);
         };
         sc.push();
-        self.bind(param, e.line, sc, f, pt);
+        if !param.is_empty() {
+            self.bind(param, e.line, sc, f, pt);
+        } else if name != "background" {
+            self.err(&f.path, e.line, tr("a lambda without a parameter works only in web.serve(…, background: () => …)", "lambda bez parametru działa tylko w web.serve(…, background: () => …)"));
+        }
         self.lam += 1;
         let each = ["map", "filter", "sort_by", "group_by"].into_iter().find(|n| *n == name);
         let outer = std::mem::replace(&mut self.each, each);
         let outside = self.inside.replace((sc.s.len() - 1, name.to_string()));
         match body {
-            LambdaBody::Expr(x) => self.expr(x, sc, f, d),
+            LambdaBody::Expr(x) => {
+                self.expr(x, sc, f, d);
+                // Wyniku pracy w tle nikt nie czyta, więc jest jak osobna linia funkcji.
+                if name == "background" {
+                    self.lost_error(x, e.line, sc, f);
+                }
+            }
             LambdaBody::Block(b) => {
-                // Transakcja może nie mieć wyniku.
-                let gives = GIVES.contains(&name) || returns_value(b);
+                // Transakcja może nie mieć wyniku, a praca w tle nigdy go nie ma.
+                let gives = GIVES.contains(&name) || name != "background" && returns_value(b);
                 if gives {
                     let lines = self.lost_results(b);
                     self.unreturned.extend(lines);
