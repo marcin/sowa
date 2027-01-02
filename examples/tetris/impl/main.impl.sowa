@@ -1,4 +1,4 @@
-fn main(window: Window, random: Random)
+fn main(window: Window, speaker: Speaker, random: Random)
   window.set_title("Tetris")
   var game = new_game(random.choice(shapes()), random.choice(shapes()))
   var pressed = []
@@ -6,4 +6,6 @@ fn main(window: Window, random: Random)
     window.show(with_buttons(picture(game), game.over), picture_width())
     pressed = window.pressed() + keys_at(window.touched(), game.over)
     held = window.held() + keys_at(window.fingers(), game.over)
-    game = step(game, pressed, held, random.choice(shapes()))
+    after = step(game, pressed, held, random.choice(shapes()))
+    speaker.play(samples(tones(game, after)))
+    game = after

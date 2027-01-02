@@ -1,0 +1,43 @@
+// Gra, w której w dolnych `rows` wierszach brakuje tylko kolumny 0, a klocek I stoi nad nią pionowo.
+fn almost_full(rows: Int) -> Game
+  game = new_game(I, O)
+  var board = game.board
+  var i = 200 - rows * 10
+  while i < 200
+    if i % 10 != 0
+      board = replace_at(board, i, Z)
+    i = i + 1
+  return game with board: board, piece: Piece(shape: I, turn: 1, x: -2, y: 0)
+
+test Za każdy usunięty wiersz jest jeden ton więcej, coraz wyższy
+  all = [Tone(hz: 523, ms: 70), Tone(hz: 659, ms: 70), Tone(hz: 784, ms: 70), Tone(hz: 1047, ms: 70)]
+  tones(almost_full(1), step(almost_full(1), ["space"], [], T)) == [at(all, 0)]
+  tones(almost_full(2), step(almost_full(2), ["space"], [], T)) == [at(all, 0), at(all, 1)]
+  tones(almost_full(3), step(almost_full(3), ["space"], [], T)) == [at(all, 0), at(all, 1), at(all, 2)]
+  tones(almost_full(4), step(almost_full(4), ["space"], [], T)) == all
+  // Wiersze usunięte wcześniej się nie liczą.
+  later = almost_full(1) with lines: 7
+  tones(later, step(later, ["space"], [], T)) == [at(all, 0)]
+
+test Opadanie i obrót są ciche
+  game = new_game(T, I) with waiting: 47
+  step(game, [], [], O).piece.y == 1
+  tones(game, step(game, [], [], O)) == []
+  tones(game, step(game, ["up"], [], O)) == []
+
+test Koniec gry ma własną melodię, a potem jest cicho, także w nowej grze
+  game = new_game(O, T)
+  blocked = game with board: replace_at(game.board, 24, Z)
+  over = step(blocked, ["space"], [], L)
+  tones(blocked, over) == [Tone(hz: 392, ms: 120), Tone(hz: 330, ms: 120), Tone(hz: 262, ms: 120), Tone(hz: 196, ms: 300)]
+  tones(over, over) == []
+  tones(over, step(over, ["enter"], [], S)) == []
+
+test Ton to fala prostokątna, która cichnie
+  wave = samples([Tone(hz: 441, ms: 100)])
+  len(wave) == 4410
+  at(wave, 0) == 6000
+  at(wave, 49) == 5933
+  at(wave, 50) == -5931
+  at(wave, 100) == 5863
+  at(wave, 4409) == 1

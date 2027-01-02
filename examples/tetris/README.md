@@ -1,12 +1,13 @@
 # Przykładowy projekt: tetris
 
-Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, Linuksie, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą.
+Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, Linuksie, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą. Słychać lądowanie klocka, usuwane wiersze i koniec gry.
 
 ![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek, a pod planszą pięć przycisków](screenshot.png)
 
 Przykład pokazuje:
 
-- uprawnienie `Window`: obraz to zwykła lista kolorów, klawisze to teksty, a dotknięte miejsca to numery punktów obrazu ([impl/main.impl.sowa](impl/main.impl.sowa), cała pętla gry ma 9 wierszy),
+- uprawnienie `Window`: obraz to zwykła lista kolorów, klawisze to teksty, a dotknięte miejsca to numery punktów obrazu ([impl/main.impl.sowa](impl/main.impl.sowa), cała pętla gry ma 11 wierszy),
+- uprawnienie `Speaker`: dźwięk to lista próbek, a liczą go dwie funkcje bez uprawnień ([impl/sound.impl.sowa](impl/sound.impl.sowa)),
 - grę jako czystą funkcję `step`: stan, klawisze i wylosowany klocek na wejściu, nowy stan na wyjściu. Dzięki temu całą grę sprawdzają zwykłe przykłady, bez okna ([src/game.sowa](src/game.sowa)),
 - rysowanie przez `replace_at`: obraz ma 60 tys. punktów i powstaje od nowa w każdej klatce ([impl/picture.impl.sowa](impl/picture.impl.sowa)),
 - litery zapisane w kodzie jako rysunki z kropek ([impl/font.impl.sowa](impl/font.impl.sowa)),
@@ -21,7 +22,7 @@ cargo build --release --manifest-path compiler/Cargo.toml
 compiler/target/release/sowa run examples/tetris
 ```
 
-Na Linuksie okno potrzebuje biblioteki libX11, a na Waylandzie także XWayland. Zwykle są już w systemie.
+Na Linuksie okno potrzebuje biblioteki libX11, a na Waylandzie także XWayland. Dźwięk idzie przez libasound, a bez niej gra jest cicha. Zwykle wszystko to jest już w systemie.
 
 Strzałki przesuwają i obracają klocek, spacja go upuszcza, Enter zaczyna nową grę po końcu, a Esc zamyka okno.
 
@@ -57,7 +58,7 @@ W testach okna nie ma, więc działają też bez ekranu, np. na serwerze.
 
 ## Czego nie ma
 
-- Dźwięku. Sowa nie ma jeszcze takiego uprawnienia.
+- Muzyki i wyciszania. Grę ścisza się w systemie.
 - Tabeli wyników. Punkty znikają po zamknięciu okna.
 - Odkładania klocka na później.
 - Oficjalnych zasad obracania. Klocek, który nie mieści się po obrocie, odsuwa się tylko w bok.

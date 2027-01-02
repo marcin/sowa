@@ -1,0 +1,34 @@
+fn tones(before: Game, after: Game) -> List<Tone>
+  // Nowa gra po końcu poprzedniej też zmienia planszę, ale nic w niej nie ląduje.
+  if before.over || before.board == after.board && before.lines == after.lines
+    return []
+  if after.over
+    return [Tone(hz: 392, ms: 120), Tone(hz: 330, ms: 120), Tone(hz: 262, ms: 120), Tone(hz: 196, ms: 300)]
+  count = after.lines - before.lines
+  if count == 0
+    return [Tone(hz: 110, ms: 50)]
+  var out = []
+  for tone in [Tone(hz: 523, ms: 70), Tone(hz: 659, ms: 70), Tone(hz: 784, ms: 70), Tone(hz: 1047, ms: 70)]
+    if len(out) < count
+      out = out + [tone]
+  return out
+
+fn samples(tones: List<Tone>) -> List<Int>
+  var out = []
+  for tone in tones
+    out = out + wave(tone)
+  return out
+
+// Fala prostokątna: pół okresu w górze i pół w dole.
+fn wave(tone: Tone) -> List<Int>
+  count = tone.ms * 441 / 10
+  var out = []
+  var i = 0
+  while i < count
+    loud = 6000 * (count - i) / count
+    if i * tone.hz * 2 / 44100 % 2 == 0
+      out = out + [loud]
+    else
+      out = out + [-loud]
+    i = i + 1
+  return out
