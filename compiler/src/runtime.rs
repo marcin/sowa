@@ -9298,9 +9298,13 @@ fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
     page::window()
 }
-#[cfg(not(any(target_os = "macos", target_family = "wasm")))]
+#[cfg(target_os = "linux")]
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
-    terr(tr("Window works only on macOS and in the browser for now", "Window działa na razie tylko na macOS i w przeglądarce"))
+    x11::open()
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_family = "wasm")))]
+fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
+    terr(tr("Window works only on macOS, Linux and in the browser for now", "Window działa na razie tylko na macOS, Linuksie i w przeglądarce"))
 }
 
 // W testach okna nie ma i nikt nie naciska klawiszy. Pierwszy obraz je zamyka, więc pętla programu
@@ -9655,6 +9659,402 @@ pub mod main_thread {
         return other::ask(f);
         #[cfg(sowa_mini)]
         false
+    }
+}
+
+// Okno na Linuksie: Xlib z dlopen, tak jak AppKit w `mac`. Na Waylandzie okno idzie przez XWayland.
+// Wszystko dzieje się w wątku programu, bo Xlib, inaczej niż AppKit, nie wymaga głównego.
+#[cfg(target_os = "linux")]
+mod x11 {
+    use super::*;
+    use std::ffi::{c_uint, c_ulong, c_void};
+    use std::mem::transmute;
+
+    type Ptr = *mut c_void;
+    const NIL: Ptr = std::ptr::null_mut();
+
+    // Pola stoją w kolejności nazw w `api`.
+    #[repr(C)]
+    struct Api {
+        open: unsafe extern "C" fn(*const c_char) -> Ptr,
+        screen: unsafe extern "C" fn(Ptr) -> c_int,
+        root: unsafe extern "C" fn(Ptr, c_int) -> c_ulong,
+        wide: unsafe extern "C" fn(Ptr, c_int) -> c_int,
+        high: unsafe extern "C" fn(Ptr, c_int) -> c_int,
+        depth: unsafe extern "C" fn(Ptr, c_int) -> c_int,
+        visual: unsafe extern "C" fn(Ptr, c_int) -> Ptr,
+        gc: unsafe extern "C" fn(Ptr, c_int) -> Ptr,
+        create: unsafe extern "C" fn(Ptr, c_ulong, c_int, c_int, c_uint, c_uint, c_uint, c_ulong, c_ulong) -> c_ulong,
+        destroy: unsafe extern "C" fn(Ptr, c_ulong) -> c_int,
+        select: unsafe extern "C" fn(Ptr, c_ulong, c_long) -> c_int,
+        map: unsafe extern "C" fn(Ptr, c_ulong) -> c_int,
+        clear: unsafe extern "C" fn(Ptr, c_ulong) -> c_int,
+        atom: unsafe extern "C" fn(Ptr, *const c_char, c_int) -> c_ulong,
+        protocols: unsafe extern "C" fn(Ptr, c_ulong, *mut c_ulong, c_int) -> c_int,
+        property: unsafe extern "C" fn(Ptr, c_ulong, c_ulong, c_ulong, c_int, c_int, *const u8, c_int) -> c_int,
+        repeat: unsafe extern "C" fn(Ptr, c_int, *mut c_int) -> c_int,
+        pending: unsafe extern "C" fn(Ptr) -> c_int,
+        next: unsafe extern "C" fn(Ptr, *mut Event) -> c_int,
+        keysym: unsafe extern "C" fn(*mut Event, c_int) -> c_ulong,
+        image: unsafe extern "C" fn(Ptr, Ptr, c_uint, c_int, c_int, *const u32, c_uint, c_uint, c_int, c_int) -> Ptr,
+        put: unsafe extern "C" fn(Ptr, c_ulong, Ptr, Ptr, c_int, c_int, c_int, c_int, c_uint, c_uint) -> c_int,
+        free: unsafe extern "C" fn(Ptr) -> c_int,
+        flush: unsafe extern "C" fn(Ptr) -> c_int,
+    }
+    fn api() -> Option<&'static Api> {
+        static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
+        API.get_or_init(|| {
+            let p = dlfuns(
+                &[c"libX11.so.6"],
+                [
+                    c"XOpenDisplay",
+                    c"XDefaultScreen",
+                    c"XRootWindow",
+                    c"XDisplayWidth",
+                    c"XDisplayHeight",
+                    c"XDefaultDepth",
+                    c"XDefaultVisual",
+                    c"XDefaultGC",
+                    c"XCreateSimpleWindow",
+                    c"XDestroyWindow",
+                    c"XSelectInput",
+                    c"XMapWindow",
+                    c"XClearWindow",
+                    c"XInternAtom",
+                    c"XSetWMProtocols",
+                    c"XChangeProperty",
+                    c"XkbSetDetectableAutoRepeat",
+                    c"XPending",
+                    c"XNextEvent",
+                    c"XLookupKeysym",
+                    c"XCreateImage",
+                    c"XPutImage",
+                    c"XFree",
+                    c"XFlush",
+                ],
+            )?;
+            // SAFETY: pola Api to same wskaźniki na funkcje, w kolejności nazw.
+            Some(unsafe { transmute::<[*mut u8; 24], Api>(p) })
+        })
+        .as_ref()
+    }
+
+    // XEvent z Xlib.h: unia zdarzeń, które wszystkie zaczynają się od numeru rodzaju.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    union Event {
+        kind: c_int,
+        input: Input,
+        size: Resized,
+        message: Message,
+        whole: [c_long; 24],
+    }
+    // XKeyEvent, XButtonEvent i XMotionEvent. W `code` jest klawisz albo przycisk.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Input {
+        any: Any,
+        root: c_ulong,
+        child: c_ulong,
+        time: c_ulong,
+        x: c_int,
+        y: c_int,
+        root_x: c_int,
+        root_y: c_int,
+        state: c_uint,
+        code: c_uint,
+    }
+    // XConfigureEvent
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Resized {
+        any: Any,
+        window: c_ulong,
+        x: c_int,
+        y: c_int,
+        w: c_int,
+        h: c_int,
+    }
+    // XClientMessageEvent
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Message {
+        any: Any,
+        what: c_ulong,
+        format: c_int,
+        data: [c_ulong; 5],
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Any {
+        kind: c_int,
+        serial: c_ulong,
+        sent: c_int,
+        display: Ptr,
+        window: c_ulong,
+    }
+
+    struct State {
+        // NIL, dopóki pierwszy obraz nie otworzy okna.
+        display: Ptr,
+        window: c_ulong,
+        // Atom, którym menedżer okien prosi o zamknięcie.
+        delete: c_ulong,
+        closed: bool,
+        title: String,
+        // Wnętrze okna w punktach ekranu.
+        room: (usize, usize),
+        // Ostatni obraz i jego szerokość. Ten sam obraz nie idzie do systemu drugi raz, chyba że `dirty`.
+        pixels: Vec<u32>,
+        width: usize,
+        dirty: bool,
+        // Zmienił się rozmiar okna albo obrazu, więc przed rysowaniem trzeba usunąć stary obraz z boków.
+        clear: bool,
+        // Obraz powiększony do okna.
+        big: Vec<u32>,
+        held: Vec<(c_uint, String)>,
+        pressed: Vec<String>,
+        finger: Option<i64>,
+        touched: Vec<i64>,
+        // Czas ostatniego obrazu w sekundach.
+        last: f64,
+    }
+    struct X11(RefCell<State>);
+
+    pub fn open() -> Result<Box<dyn WindowApi>, Ctl> {
+        Ok(Box::new(X11(RefCell::new(State {
+            display: NIL,
+            window: 0,
+            delete: 0,
+            closed: false,
+            title: "Sowa".into(),
+            room: (0, 0),
+            pixels: vec![],
+            width: 1,
+            dirty: true,
+            clear: false,
+            big: vec![],
+            held: vec![],
+            pressed: vec![],
+            finger: None,
+            touched: vec![],
+            last: 0.0,
+        }))))
+    }
+
+    fn now() -> f64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    }
+    // Nazwa klawisza ze znaku bez Shift (keysymdef.h).
+    // shortcut: bez klawiatury numerycznej i liter z keysymów sprzed Unikodu (np. ą jako 0x1b1); dopisać, gdy program ich potrzebuje.
+    fn key_name(sym: c_ulong) -> Option<String> {
+        let name = match sym {
+            0xff51 => "left",
+            0xff52 => "up",
+            0xff53 => "right",
+            0xff54 => "down",
+            0x20 => "space",
+            0xff0d | 0xff8d => "enter",
+            0xff1b => "escape",
+            0xff09 => "tab",
+            0xff08 => "backspace",
+            0xffe1 | 0xffe2 => "shift",
+            0xffe3 | 0xffe4 => "control",
+            // Lewy i prawy Alt, a prawy także jako AltGr.
+            0xffe9 | 0xffea | 0xfe03 => "option",
+            0x21..=0x7e | 0xa1..=0xff => return char::from_u32(sym as u32).map(String::from),
+            0x100_0100..=0x110_ffff => return char::from_u32(sym as u32 - 0x100_0000).map(String::from),
+            _ => return None,
+        };
+        Some(name.into())
+    }
+
+    impl State {
+        // Miejsce obrazu w oknie: lewy górny róg i rozmiar. Obraz jest pośrodku i zachowuje proporcje.
+        fn place(&self) -> (usize, usize, usize, usize) {
+            let (w, h) = (self.width, self.pixels.len() / self.width);
+            let (rw, rh) = self.room;
+            let (bw, bh) = if rw * h <= rh * w { (rw, rw * h / w) } else { (rh * w / h, rh) };
+            let (bw, bh) = (bw.max(1), bh.max(1));
+            (rw.saturating_sub(bw) / 2, rh.saturating_sub(bh) / 2, bw, bh)
+        }
+        // Numer punktu obrazu w tym miejscu okna.
+        fn point(&self, x: c_int, y: c_int) -> Option<i64> {
+            let (left, top, w, h) = self.place();
+            let (x, y) = (usize::try_from(x).ok()?.checked_sub(left)?, usize::try_from(y).ok()?.checked_sub(top)?);
+            (x < w && y < h).then(|| (y * (self.pixels.len() / self.width) / h * self.width + x * self.width / w) as i64)
+        }
+
+        // Okno ma rozmiar największej całkowitej wielokrotności obrazu, która zajmuje do 4/5 ekranu.
+        unsafe fn create(&mut self, a: &Api) -> Result<(), Ctl> {
+            let d = (a.open)(std::ptr::null());
+            if d.is_null() {
+                return terr(tr("Window: there is no screen to open a window on", "Window: nie ma ekranu, na którym można otworzyć okno"));
+            }
+            let screen = (a.screen)(d);
+            if !matches!((a.depth)(d, screen), 24 | 32) {
+                return terr(tr("Window: the screen must have 24-bit colors", "Window: ekran musi mieć kolory 24-bitowe"));
+            }
+            let (w, h) = (self.width, self.pixels.len() / self.width);
+            let (sw, sh) = ((a.wide)(d, screen) as usize, (a.high)(d, screen) as usize);
+            let times = (sw * 4 / 5 / w).min(sh * 4 / 5 / h).max(1);
+            // Więcej niż 32767 punktów okno w X11 mieć nie może.
+            self.room = ((w * times).min(32767), (h * times).min(32767));
+            let (rw, rh) = self.room;
+            let win = (a.create)(d, (a.root)(d, screen), 0, 0, rw as c_uint, rh as c_uint, 0, 0, 0);
+            // Klawisze, przyciski myszy, ruch z wciśniętym lewym, odsłonięcie, zmiana rozmiaru i aktywne okno.
+            (a.select)(d, win, 0b1111 | 1 << 8 | 1 << 15 | 1 << 17 | 1 << 21);
+            self.delete = (a.atom)(d, c"WM_DELETE_WINDOW".as_ptr(), 0);
+            (a.protocols)(d, win, &mut self.delete, 1);
+            // Przytrzymany klawisz nie udaje, że ktoś go w kółko puszcza.
+            (a.repeat)(d, 1, std::ptr::null_mut());
+            (self.display, self.window) = (d, win);
+            self.show_title(a);
+            (a.map)(d, win);
+            Ok(())
+        }
+        unsafe fn show_title(&self, a: &Api) {
+            let atom = |n: &CStr| (a.atom)(self.display, n.as_ptr(), 0);
+            let (name, utf8) = (atom(c"_NET_WM_NAME"), atom(c"UTF8_STRING"));
+            (a.property)(self.display, self.window, name, utf8, 8, 0, self.title.as_ptr(), self.title.len() as c_int);
+        }
+
+        // shortcut: powiększa procesor, a cały obraz idzie do X11 przez gniazdo; gdy gra rysuje 60 nowych obrazów na sekundę na dużym ekranie, przejść na XRender.
+        unsafe fn draw(&mut self, a: &Api) {
+            let (left, top, w, h) = self.place();
+            let (iw, ih) = (self.width, self.pixels.len() / self.width);
+            self.big.clear();
+            let mut before = usize::MAX;
+            for y in 0..h {
+                let from = y * ih / h;
+                if from == before {
+                    self.big.extend_from_within((y - 1) * w..);
+                } else {
+                    let row = &self.pixels[from * iw..][..iw];
+                    self.big.extend((0..w).map(|x| row[x * iw / w]));
+                }
+                before = from;
+            }
+            let d = self.display;
+            let screen = (a.screen)(d);
+            // 2 to ZPixmap. XImage tylko wskazuje na `big`, więc XFree zwalnia sam opis.
+            let image = (a.image)(d, (a.visual)(d, screen), (a.depth)(d, screen) as c_uint, 2, 0, self.big.as_ptr(), w as c_uint, h as c_uint, 32, 4 * w as c_int);
+            if !image.is_null() {
+                (a.put)(d, self.window, (a.gc)(d, screen), image, 0, 0, left as c_int, top as c_int, w as c_uint, h as c_uint);
+                (a.free)(image);
+            }
+            self.dirty = false;
+        }
+
+        unsafe fn events(&mut self, a: &Api) {
+            while !self.closed && (a.pending)(self.display) > 0 {
+                let mut e = Event { whole: [0; 24] };
+                (a.next)(self.display, &mut e);
+                match e.kind {
+                    // Klawisz wciśnięty. Przytrzymany wysyła to samo zdarzenie wiele razy, a `pressed` podaje go raz.
+                    2 => {
+                        let code = e.input.code;
+                        if let Some(name) = key_name((a.keysym)(&mut e, 0)) {
+                            if !self.held.iter().any(|k| k.0 == code) {
+                                self.pressed.push(name.clone());
+                                self.held.push((code, name));
+                            }
+                        }
+                    }
+                    3 => self.held.retain(|k| k.0 != e.input.code),
+                    // Lewy przycisk wciśnięty i puszczony, a potem ruch: kursor to jeden palec.
+                    4 if e.input.code == 1 => {
+                        self.finger = self.point(e.input.x, e.input.y);
+                        self.touched.extend(self.finger);
+                    }
+                    5 if e.input.code == 1 => self.finger = None,
+                    6 if self.finger.is_some() => self.finger = self.point(e.input.x, e.input.y),
+                    // Gdy pisze się już w innym oknie, o puszczeniu klawisza nikt tu nie powie.
+                    10 => self.held.clear(),
+                    12 => self.dirty = true,
+                    22 => {
+                        let room = (e.size.w.max(1) as usize, e.size.h.max(1) as usize);
+                        self.clear |= room != self.room;
+                        self.room = room;
+                    }
+                    33 if e.message.data[0] == self.delete => {
+                        (a.destroy)(self.display, self.window);
+                        (a.flush)(self.display);
+                        self.closed = true;
+                        self.held.clear();
+                        self.finger = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    const FRAME: f64 = 1.0 / 60.0;
+    impl WindowApi for X11 {
+        fn is_open(&self) -> bool {
+            !self.0.borrow().closed
+        }
+        fn show(&self, pixels: Vec<u32>, width: usize) -> Result<(), Ctl> {
+            out_flush();
+            let Some(a) = api() else { return terr(tr("Window: the libX11 library is missing", "Window: nie ma biblioteki libX11")) };
+            let s = &mut *self.0.borrow_mut();
+            s.clear |= (width, pixels.len()) != (s.width, s.pixels.len());
+            s.dirty |= s.clear || pixels != s.pixels;
+            (s.pixels, s.width) = (pixels, width);
+            // SAFETY: funkcje Xlib woła tylko ten wątek, a okno żyje, dopóki nie ma `closed`.
+            unsafe {
+                if s.display.is_null() {
+                    s.create(a)?;
+                }
+                if !s.closed {
+                    if std::mem::take(&mut s.clear) {
+                        (a.clear)(s.display, s.window);
+                    }
+                    if s.dirty {
+                        s.draw(a);
+                    }
+                    (a.flush)(s.display);
+                }
+                // Stałe tempo, tak jak na macOS: następny obraz 1/60 s po poprzednim, bez nadrabiania zaległych.
+                let t = now();
+                let next = s.last + FRAME;
+                s.last = if next < t || next > t + FRAME { t } else { next };
+                std::thread::sleep(std::time::Duration::from_secs_f64((s.last - t).max(0.0)));
+                s.events(a);
+            }
+            Ok(())
+        }
+        fn set_title(&self, title: &str) -> Result<(), Ctl> {
+            let s = &mut *self.0.borrow_mut();
+            if s.title != title {
+                s.title = title.to_string();
+                if let (Some(a), false, false) = (api(), s.display.is_null(), s.closed) {
+                    // SAFETY: okno jest otwarte.
+                    unsafe { s.show_title(a) }
+                }
+            }
+            Ok(())
+        }
+        // Klawisze zbiera show, więc te metody niczego nie pytają systemu.
+        fn pressed(&self) -> Vec<String> {
+            std::mem::take(&mut self.0.borrow_mut().pressed)
+        }
+        fn held(&self) -> Vec<String> {
+            let mut out: Vec<String> = vec![];
+            for (_, k) in &self.0.borrow().held {
+                if !out.contains(k) {
+                    out.push(k.clone());
+                }
+            }
+            out
+        }
+        fn touched(&self) -> Vec<i64> {
+            std::mem::take(&mut self.0.borrow_mut().touched)
+        }
+        fn fingers(&self) -> Vec<i64> {
+            self.0.borrow().finger.into_iter().collect()
+        }
     }
 }
 

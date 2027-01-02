@@ -1,6 +1,6 @@
 # Przykładowy projekt: tetris
 
-Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą.
+Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, Linuksie, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą.
 
 ![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek, a pod planszą pięć przycisków](screenshot.png)
 
@@ -21,9 +21,11 @@ cargo build --release --manifest-path compiler/Cargo.toml
 compiler/target/release/sowa run examples/tetris
 ```
 
+Na Linuksie okno potrzebuje biblioteki libX11, a na Waylandzie także XWayland. Zwykle są już w systemie.
+
 Strzałki przesuwają i obracają klocek, spacja go upuszcza, Enter zaczyna nową grę po końcu, a Esc zamyka okno.
 
-`sowa build examples/tetris` tworzy zwykły program `examples/tetris/.sowa/app_rs`, a z `--native` program `examples/tetris/.sowa/app`, bez rustc i w ok. 7 ms. Ile trwa jedna klatka, opisuje [docs/compilation.md](../../docs/compilation.md#okno-gra-tetris).
+`sowa build examples/tetris` tworzy zwykły program `examples/tetris/.sowa/app_rs`, a z `--native` (tylko macOS na Apple Silicon) program `examples/tetris/.sowa/app`, bez rustc i w ok. 7 ms. Ile trwa jedna klatka, opisuje [docs/compilation.md](../../docs/compilation.md#okno-gra-tetris).
 
 Ta sama gra w przeglądarce ([szczegóły](../../docs/browser.md#gra-w-oknie-i-na-stronie)). `strona` to [mały serwer w Sowie](../../docs/browser.md#serwer-strony-w-sowie), trzy krótkie pliki:
 
@@ -51,7 +53,7 @@ compiler/target/release/sowa check examples/tetris
 compiler/target/release/sowa test examples/tetris
 ```
 
-W testach okna nie ma, więc działają też na Linuksie.
+W testach okna nie ma, więc działają też bez ekranu, np. na serwerze.
 
 ## Czego nie ma
 
