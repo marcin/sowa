@@ -5,3 +5,6 @@ type Price = Money(value > 0 && value <= 100000)
 type Quantity = Int(value > 0 && value <= 1000)
 
 type Percent = Int(value >= 0 && value <= 100)
+
+type Product = catalog.Product
+  desc Krótka nazwa: wszędzie można pisać Product zamiast catalog.Product.

@@ -173,7 +173,7 @@ fn type_decl(s: syntax.lexer.Source, start: Int) -> ItemAt | Diag
     return type_rhs(s, name, line)
   var pos = try line_end_at(s, name.pos)
   if kind(s, pos) is not syntax.lexer.Indent
-    return ItemAt(item: TypeDecl(name: name.name, line: line, body: RecordBody(fields: []), directives: []), pos: pos)
+    return ItemAt(item: TypeDecl(name: name.name, line: line, short: false, body: RecordBody(fields: []), directives: []), pos: pos)
   notes = try notes(s, skip_lines(s, pos + 1))
   pos = notes.pos
   var fields = []
@@ -181,21 +181,28 @@ fn type_decl(s: syntax.lexer.Source, start: Int) -> ItemAt | Diag
     field = try field(s, pos)
     fields = fields + [field.field]
     pos = skip_lines(s, try line_end_at(s, field.pos))
-  return ItemAt(item: TypeDecl(name: name.name, line: line, body: RecordBody(fields: fields), directives: notes.notes), pos: pos + 1)
+  done = TypeDecl(name: name.name, line: line, short: false, body: RecordBody(fields: fields), directives: notes.notes)
+  return ItemAt(item: done, pos: pos + 1)
 
 fn type_rhs(s: syntax.lexer.Source, name: NameAt, line: Int) -> ItemAt | Diag
   shape = try type_expr(s, name.pos + 1)
-  body = Rhs(alts: names.text.alts(shape.shape))
+  plain = TypeDecl(name: name.name, line: line, short: is_short(shape.shape), body: Rhs(alts: names.text.alts(shape.shape)), directives: [])
   pos = try line_end_at(s, shape.pos)
   if kind(s, pos) is not syntax.lexer.Indent
-    return ItemAt(item: TypeDecl(name: name.name, line: line, body: body, directives: []), pos: pos)
+    return ItemAt(item: plain, pos: pos)
   notes = try notes(s, skip_lines(s, pos + 1))
   if kind(s, notes.pos) is not syntax.lexer.Dedent
     return fail(s, notes.pos, Text(
       en: "only desc, doc and why can stand under a type",
       pl: "pod typem mogą stać tylko desc, doc i why",
     ))
-  return ItemAt(item: TypeDecl(name: name.name, line: line, body: body, directives: notes.notes), pos: notes.pos + 1)
+  return ItemAt(item: (plain with directives: notes.notes), pos: notes.pos + 1)
+
+// Po `=` stoi sama nazwa z innego miejsca, np. `soweb.Form`.
+fn is_short(shape: TypeExpr) -> Bool
+  match shape
+    NamedType t => return contains(t.name, ".") && len(t.args) == 0 && t.cond is NoExpr && t.fields is NoFields
+    UnionType => return false
 
 fn field(s: syntax.lexer.Source, pos: Int) -> FieldAt | Diag
   name = try name_at(s, pos)

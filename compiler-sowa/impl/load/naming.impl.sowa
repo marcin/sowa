@@ -21,6 +21,8 @@ fn names_of(files: List<SourceFile>, public: Public, own: String) -> load.nodes.
                 variants = put(variants, name, load.nodes.OwnVariant(public: shown, owner: t.decl.name))
             NoKey => _ = name
       RecordBody => _ = shown
+  for t in env.short_list
+    types = put(types, t.decl.name, file_public(t.file, public))
   return load.nodes.Names(fns: fns, types: types, variants: variants, own: own, dir: NoName, inside: [], short: empty_map())
 
 fn term_name(term: TypeExpr) -> String
@@ -243,7 +245,8 @@ fn foreign_variants(known: load.nodes.Known, file: SourceFile) -> List<Diag>
         match t.body
           Rhs r =>
             for a in r.alts
-              out = out + foreign_variant(known, file.path, a)
+              if not t.short
+                out = out + foreign_variant(known, file.path, a)
           RecordBody => out = out
       FnDecl => out = out
   return out
@@ -259,7 +262,10 @@ fn foreign_variant(known: load.nodes.Known, path: String, term: TypeExpr) -> Lis
       variant = get(there.variants, drop_prefix(t.name, place + ".")) as load.nodes.OwnVariant or return []
       if not variant.public
         return []
-      return [Diag(file: path, line: t.line, message: Text(
-        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + load.nodes.full_name(there, place, variant.owner),
-        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + load.nodes.full_name(there, place, variant.owner),
-      ))]
+      return [Diag(file: path, line: t.line, message: foreign_text(t.name, load.nodes.full_name(there, place, variant.owner)))]
+
+fn foreign_text(name: String, owner: String) -> Text
+  return Text(
+    en: name + " is a variant from elsewhere; for your own type write the whole type " + owner,
+    pl: name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + owner,
+  )

@@ -1,17 +1,17 @@
 desc Pozycja zamówienia i jej wartość.
 
 type Line
-  product: catalog.Product
+  product: Product
   quantity: Quantity
 
 fn total(line: Line) -> Money(value >= 0)
   desc Wartość pozycji po rabacie z {sales.discount.percent}, zaokrąglona do grosza.
   example
-    mug = catalog.Product(code: "kubek", name: "Kubek", price: 24.99)
+    mug = Product(code: "kubek", name: "Kubek", price: 24.99)
     total(Line(product: mug, quantity: 10)) == 237.41
 
 fn describe(line: Line) -> String
   desc Pozycja na paragonie: opis produktu z {catalog.product.describe}, liczba sztuk i wartość.
   example
-    mug = catalog.Product(code: "kubek", name: "Kubek", price: 25)
+    mug = Product(code: "kubek", name: "Kubek", price: 25)
     describe(Line(product: mug, quantity: 2)) == "Kubek, 25.00 zł x 2 = 50.00 zł"

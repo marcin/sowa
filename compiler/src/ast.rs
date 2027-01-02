@@ -76,8 +76,25 @@ pub enum TypeBody {
 pub struct TypeDecl {
     pub name: String,
     pub line: usize,
+    // `type Form = soweb.Form`: krótka nazwa typu albo wariantu z innego miejsca, a nie nowy typ (short.rs).
+    pub short: bool,
     pub body: TypeBody,
     pub directives: Vec<Directive>,
+}
+
+impl TypeDecl {
+    // Typ albo wariant, który ma tę krótką nazwę; None, gdy to zwykła definicja.
+    pub fn target(&self) -> Option<&str> {
+        match &self.body {
+            TypeBody::Rhs(ts) if self.short => ts.iter().find_map(|t| if let TypeExpr::Name { name, .. } = t { Some(name.as_str()) } else { None }),
+            _ => None,
+        }
+    }
+
+    // `type Form = forms.Form` w publicznym pliku biblioteki: typ nazywa się już Form, a ta linia tylko to mówi.
+    pub fn is_published(&self) -> bool {
+        self.target() == Some(&self.name)
+    }
 }
 
 #[derive(Debug, Clone)]

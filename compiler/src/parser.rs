@@ -283,9 +283,11 @@ impl Parser {
                 }
                 self.pos += 1;
             }
+            let short = matches!(&terms[..], [TypeExpr::Name { name, args, cond: None, fields: None, .. }] if name.contains('.') && args.is_empty());
             return Ok(TypeDecl {
                 name,
                 line,
+                short,
                 body: TypeBody::Rhs(terms),
                 directives,
             });
@@ -310,6 +312,7 @@ impl Parser {
         Ok(TypeDecl {
             name,
             line,
+            short: false,
             body: TypeBody::Record(fields),
             directives,
         })

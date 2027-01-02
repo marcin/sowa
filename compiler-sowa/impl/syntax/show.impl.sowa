@@ -41,7 +41,13 @@ fn show_item(item: Item) -> String
     FnDecl f => return "Fn(" + show_fn(f) + ")"
 
 fn show_type_decl(t: TypeDecl) -> String
-  return record("TypeDecl", ["name: " + debug(t.name), line_field(t.line), "body: " + show_type_body(t.body), notes_field(t.directives)])
+  return record("TypeDecl", [
+    "name: " + debug(t.name),
+    line_field(t.line),
+    "short: " + to_string(t.short),
+    "body: " + show_type_body(t.body),
+    notes_field(t.directives),
+  ])
 
 fn show_type_body(body: TypeBody) -> String
   match body

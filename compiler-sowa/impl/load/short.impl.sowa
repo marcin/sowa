@@ -1,0 +1,121 @@
+fn short_types(files: List<SourceFile>) -> List<ShortType>
+  var out = []
+  for f in files
+    for item in f.items
+      match item
+        TypeDecl t =>
+          match names.env.target(t)
+            String to => out = out + [ShortType(place: names.env.file_place(f), name: t.name, to: to)]
+            NoKey => _ = t
+        FnDecl => _ = item
+  return out
+
+fn ends(direct: Map<String, String>) -> Map<String, String>
+  short = keys(direct)
+  var out = empty_map()
+  for name in short
+    var last = end_of(direct, name)
+    var left = len(short)
+    while left > 0 && has_key(direct, last)
+      last = end_of(direct, last)
+      left = left - 1
+    out = put(out, name, last)
+  return out
+
+fn end_of(all: Map<String, String>, name: String) -> String
+  return get(all, name) as String or name
+
+fn attach(project: load.Project) -> load.Project | load.project.LoadError
+  var direct = empty_map()
+  for s in short_types(project.files)
+    if not has_key(direct, s.name)
+      direct = put(direct, s.name, s.to)
+  if len(keys(direct)) == 0
+    return project
+  env = names.env.build(project.files + project.lib_files)
+  found = ends(direct)
+  // Powtórzoną nazwę i nazwę typu wbudowanego zgłosi names.env.
+  var all = empty_map()
+  for t in env.short_list
+    all = put(all, t.decl.name, end_of(found, t.decl.name))
+  diags = unknown_types(env, all) + foreign_terms(project, env, all)
+  if len(diags) > 0
+    return load.project.NotLoaded(diags: sort_by(sort_by(diags, d => d.line), d => d.file))
+  public = published(project, env, all)
+  var short = empty_map()
+  for name in keys(all) + keys(public)
+    full = end_of(all, name)
+    short = put(short, name, load.nodes.ShortName(to: end_of(public, full), variant: not names.env.is_type(env, full)))
+  return shortened(project, short, public)
+
+fn unknown_types(env: names.Env, all: Map<String, String>) -> List<Diag>
+  var out = []
+  for t in env.short_list
+    to = end_of(all, t.decl.name)
+    if not names.env.is_type(env, to) && not has_key(env.variants, to)
+      written = names.env.target(t.decl) as String or to
+      hint = checking.shapes.dir_hint(env, written)
+      message = Text(en: "unknown type " + written + hint.en, pl: "nieznany typ " + written + hint.pl)
+      out = out + [Diag(file: t.file.path, line: t.decl.line, message: message)]
+  return out
+
+// Człon unii, który nie jest typem, definiuje nowy wariant, więc nie może nim być cudzy.
+fn foreign_terms(project: load.Project, env: names.Env, all: Map<String, String>) -> List<Diag>
+  var out = []
+  for f in project.files
+    for item in f.items
+      match item
+        TypeDecl t =>
+          if not t.short
+            out = out + foreign_in(f.path, t.body, env, all)
+        FnDecl => _ = item
+  return out
+
+fn foreign_in(path: String, body: TypeBody, env: names.Env, all: Map<String, String>) -> List<Diag>
+  var out = []
+  match body
+    Rhs r =>
+      for a in r.alts
+        match a
+          NamedType n =>
+            to = end_of(all, n.name)
+            if has_key(all, n.name) && not names.env.is_type(env, to)
+              match names.env.owner(env, to)
+                String owner => out = out + [Diag(file: path, line: n.line, message: load.naming.foreign_text(n.name, owner))]
+                NoKey => _ = n
+          UnionType => _ = a
+    RecordBody => _ = path
+  return out
+
+// Typy i warianty z katalogów biblioteki, które mają nazwę w jej publicznym pliku: forms.Form → Form. Gdy mają dwie,
+// zostaje pierwsza.
+fn published(project: load.Project, env: names.Env, all: Map<String, String>) -> Map<String, String>
+  var out = empty_map()
+  if not load.project.is_library(project)
+    return out
+  for s in short_types(project.files.filter(f => load.project.is_main_file(project, f)))
+    match get(all, s.name)
+      String to =>
+        if is_own(env, to) && not has_key(out, to)
+          out = put(out, to, s.name)
+      NoKey => _ = s
+  return out
+
+// Czy typ albo wariant jest z tego projektu, a nie z biblioteki.
+fn is_own(env: names.Env, name: String) -> Bool
+  match names.env.find_type(env, name)
+    names.env.TypeEntry t => return not t.file.is_lib
+    NoKey => _ = name
+  owner = names.env.owner(env, name) as String or return false
+  match names.env.find_type(env, owner)
+    names.env.TypeEntry t => return not t.file.is_lib
+    NoKey => return false
+
+fn shortened(project: load.Project, short: Map<String, load.nodes.ShortName>, public: Map<String, String>) -> load.Project
+  pass = load.nodes.Shorten(names: short, public: public)
+  docs = load.project.change_docs(pass, project.docs).map(d => d with refs: d.refs.map(r => r with name: kept_name(short, r.name)))
+  return project with files: project.files.map(f => load.nodes.change_file(pass, f)), tests: project.tests.map(f => load.nodes.change_file(pass, f)), docs: docs, public: public
+
+fn kept_name(short: Map<String, load.nodes.ShortName>, name: String) -> String
+  found = get(short, name) as load.nodes.ShortName or return name
+  return found.to

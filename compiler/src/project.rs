@@ -6,6 +6,7 @@ use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file, parse_tests};
 use crate::{gitlib, rustlib};
 use crate::toml;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -45,6 +46,8 @@ pub struct Project {
     pub rust: bool,
     // Katalogi w src/ i impl/, czyli przedrostki nazw (dirs.rs).
     pub dirs: Vec<String>,
+    // W bibliotece typy z katalogów, które dostały nazwę w jej publicznym pliku: forms.Form → Form (short.rs).
+    pub public: BTreeMap<String, String>,
     // Na ilu losowych danych sowa test sprawdza każdy warunek wyniku: [test] cases albo --cases.
     pub cases: usize,
 }
@@ -231,15 +234,19 @@ pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, V
     if !diags.is_empty() {
         return Err(diags);
     }
-    finish(&mut p, reals);
-    Ok(p)
+    let diags = finish(&mut p, reals);
+    if diags.is_empty() { Ok(p) } else { Err(diags) }
 }
 
 // Ostatni krok wczytania: dopiero z podpiętymi bibliotekami wiadomo, jaki typ ma `0.5` w argumencie ich funkcji.
-pub fn finish(p: &mut Project, reals: bool) {
-    let reals = reals || !p.libs.is_empty();
-    literals(p, reals);
-    rust_bodies(p);
+pub fn finish(p: &mut Project, reals: bool) -> Vec<Diag> {
+    let diags = crate::short::attach(p);
+    if diags.is_empty() {
+        let reals = reals || !p.libs.is_empty();
+        literals(p, reals);
+        rust_bodies(p);
+    }
+    diags
 }
 
 // Po literals: dopisane funkcje powtarzają typy ze specyfikacji, więc `0.5` musi w nich już być Float.
@@ -353,6 +360,7 @@ pub fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         lib_files: vec![],
         rust: false,
         dirs: vec![],
+        public: BTreeMap::new(),
         cases,
     };
     let diags = crate::dirs::attach(&mut p);

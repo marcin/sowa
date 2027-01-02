@@ -271,6 +271,8 @@ impl<'a> FnInfo<'a> {
 
 pub struct Env<'a> {
     pub types: BTreeMap<String, (&'a TypeDecl, &'a SourceFile)>,
+    // Krótkie nazwy, np. `type Form = soweb.Form`. W kodzie short.rs zamienił je już na pełne.
+    pub short: BTreeMap<String, (&'a TypeDecl, &'a SourceFile)>,
     pub variants: BTreeMap<String, VariantInfo<'a>>,
     pub fns: BTreeMap<String, FnInfo<'a>>,
     pub diags: Vec<Diag>,
@@ -297,6 +299,7 @@ impl<'a> Env<'a> {
         let files: Vec<&'a SourceFile> = files.into_iter().collect();
         let mut env = Env {
             types: BTreeMap::new(),
+            short: BTreeMap::new(),
             variants: BTreeMap::new(),
             fns: BTreeMap::new(),
             diags: vec![],
@@ -327,13 +330,17 @@ impl<'a> Env<'a> {
         for &f in &files {
             for it in &f.items {
                 if let Item::Type(t) = it {
+                    if t.is_published() {
+                        continue;
+                    }
                     if env.is_builtin_type(&t.name) {
                         env.diags.push(Diag::new(&f.path, t.line, t!("type {} is built in", "typ {} jest wbudowany", t.name)));
-                    } else if let Some((_, pf)) = env.types.get(&t.name) {
+                    } else if let Some((_, pf)) = env.types.get(&t.name).or_else(|| env.short.get(&t.name)) {
                         env.diags
                             .push(Diag::new(&f.path, t.line, t!("type {} is already defined in {}", "typ {} jest już zdefiniowany w {}", t.name, pf.path)));
                     } else {
-                        env.types.insert(t.name.clone(), (t, f));
+                        let all = if t.short { &mut env.short } else { &mut env.types };
+                        all.insert(t.name.clone(), (t, f));
                     }
                 }
             }
@@ -342,7 +349,7 @@ impl<'a> Env<'a> {
             for it in &f.items {
                 match it {
                     Item::Type(t) => {
-                        if let TypeBody::Rhs(terms) = &t.body {
+                        if let (false, TypeBody::Rhs(terms)) = (t.short, &t.body) {
                             for term in terms {
                                 if let TypeExpr::Name {
                                     name,
@@ -352,7 +359,7 @@ impl<'a> Env<'a> {
                                     cond,
                                 } = term
                                 {
-                                    if env.is_type(name) {
+                                    if env.is_type(name) || env.short.contains_key(name) {
                                         continue;
                                     }
                                     if !args.is_empty() || cond.is_some() {
@@ -414,6 +421,17 @@ impl<'a> Env<'a> {
 
     pub fn is_type(&self, n: &str) -> bool {
         self.is_builtin_type(n) || self.types.contains_key(n)
+    }
+
+    // Czy to krótka nazwa wariantu, a nie typu.
+    pub fn is_short_variant(&self, n: &str) -> bool {
+        self.short.get(n).and_then(|(t, _)| t.target()).is_some_and(|to| self.variants.contains_key(to))
+    }
+
+    // Typ, w którym zapisano ten wariant.
+    pub fn owner(&self, variant: &str) -> Option<&String> {
+        let has = |d: &TypeDecl| matches!(&d.body, TypeBody::Rhs(ts) if ts.iter().any(|t| matches!(t, TypeExpr::Name { name, .. } if name == variant)));
+        self.types.iter().find(|(_, (d, _))| has(d)).map(|(n, _)| n)
     }
 
     // Pola rekordu (użytkownika albo wbudowanego) jako (nazwa, tekst typu) do komunikatów i sprawdzeń.
