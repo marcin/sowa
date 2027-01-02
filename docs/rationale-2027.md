@@ -117,7 +117,7 @@ Odrzucone:
 
 ### Następne kroki
 
-1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. Zwykłe zapytania też korzystałyby wtedy z wielu rdzeni. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
+1. **Kilka procesów serwera z `Db`.** Z bazą za `Tcp` już działają ([`processes`](#kilka-procesów-serwera-2027-01-02)). Trudność: pilnowanie kluczy musi wtedy działać między procesami.
 2. **Zadania w tle zapisane w bazie.** Zrobione: w jednym serwerze wystarczy [`background`](#praca-w-tle-obok-serwera-2027-01-02), a przy kilku robi to biblioteka [`sojob`](#biblioteka-sojob-2027-01-02). Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
 
 ### Otwarte pytania
@@ -509,6 +509,43 @@ Pytanie brzmiało: czy jeden wątek nie jest problemem? Przy zwykłych zapytania
 - **Nowe słowo, np. `background`:** `threads.map` robi to samo i jest już znane.
 - **Jeden rodzaj runtime dla wszystkich serwerów:** zwolniłby też te, które niczego długo nie liczą.
 - **Sprawdzanie czasu w pętlach `for`:** zwolniłoby każdą pętlę. Gdy jeden element z samymi pętlami `for` trwa ponad dwa razy dłużej niż limit, program kończy się z kodem 124.
+
+## Kilka procesów serwera (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#kilka-procesów-serwera).
+
+### Problem
+
+Serwer w Sowie ma jeden wątek, więc na komputerze z 16 rdzeniami używał jednego. Program, który odpowiada pustą stroną, dawał 120 tys. odpowiedzi na sekundę, a Elysia na Bunie, która ma proces na każdym rdzeniu, 720 tys.
+
+### Decyzja
+
+`processes = 8` przy serwerze w `sowa.toml`. Program z `sowa build` dzieli się na samym początku, przed pierwszym wątkiem i otwarciem czegokolwiek. Proces nadrzędny tylko pilnuje pozostałych. Tyle odpowiedzi na `GET /` na sekundę daje ten sam program (Linux w Dockerze na Apple M3 Ultra, 16 rdzeni razem z klientem, środek z czterech pomiarów, które różnią się od niego zwykle o 10–20%):
+
+| | 64 połączenia | 512 połączeń |
+|---|---|---|
+| jeden proces | 120 tys. | 120 tys. |
+| `processes = 4` | 530 tys. | 750 tys. |
+| `processes = 8` | 740 tys. | 1040 tys. |
+| `processes = 12` | 830 tys. | 1060 tys. |
+| `processes = 16` | 800 tys. | 970 tys. |
+| Elysia na Bunie, proces na każdym rdzeniu | 720 tys. | 970 tys. |
+
+Powyżej 8 procesów zysk jest mały, bo na tych samych 16 rdzeniach działa też klient. Wiersze z `processes` mają `log = false`, ale log wysłany do `/dev/null` nie zmienia wyniku.
+
+- **Włącza się to wpisem w `sowa.toml`**, więc człowiek widzi to i zatwierdza. Bez wpisu nic się nie zmienia: zapytania idą po jednym.
+- **Z `Db` i z plikami to błąd.** Kod w Sowie jest pisany tak, jakby między `get` a `save` nic nie mogło wejść. Przy kilku procesach nie byłoby to prawdą, a w kodzie nic by tego nie pokazało. Baza za `Tcp` pilnuje danych sama i program od początku musi się z tym liczyć.
+- **Pierwszy proces dochodzi do `web.serve` sam.** Dzięki temu tabele tworzy jeden proces, a zajęty port to jeden komunikat, a nie osiem.
+- **Pracę w tle ma tylko pierwszy proces.** Kto dopisze `processes` do działającego programu, nie zacznie wysyłać każdej faktury osiem razy.
+- **O zatrzymaniu mówi procesom tylko nadrzędny.** Ctrl+C i systemd dają sygnał wszystkim naraz. Proces, który słuchałby też ich, dostałby dwa i przerwał to, co zaczął.
+
+### Odrzucone
+
+- **Tyle procesów, ile rdzeni, bez wpisu:** program, który działał poprawnie, po aktualizacji Sowy mógłby zacząć gubić zapisy.
+- **`processes = "auto"`:** ten sam program miałby na każdym komputerze inne zużycie pamięci i inną liczbę połączeń z bazą. Liczbę widać w `sowa review`.
+- **Podział dopiero w `web.serve`:** `main` wykonałoby się raz, ale wszystkie procesy miałyby wspólne połączenie z bazą i mieszałyby w nim odpowiedzi. Na macOS program padałby też przy pierwszym zapytaniu HTTPS, bo biblioteki systemu nie działają po podziale programu, który ma już wątki. Z tego samego powodu `sowa run`, także z `--native`, ma jeden proces: wykonuje program w kompilatorze.
+- **Osobne gniazdo w każdym procesie (`SO_REUSEPORT`):** na Linuksie przy 64 połączeniach o ok. 15% szybciej, a przy 512 o ok. 4%, ale system dzieli połączenia bez patrzenia, kto jest zajęty, więc zapytanie mogłoby czekać na długie liczenie, choć inne procesy nic nie robią. Na macOS nie dzieli ich wcale.
+- **Ponowne uruchamianie procesu, który się skończył:** ukrywałoby błąd. Robi to system (systemd, Docker), jak przy jednym procesie.
 
 ## Kto może zatwierdzać (2027-01-01)
 

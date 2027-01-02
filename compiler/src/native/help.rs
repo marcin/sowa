@@ -1172,16 +1172,20 @@ impl Drop for Guard {
     }
 }
 
-// Uruchamia program: main dostaje tablicę zasobów w kolejności parametrów.
-pub unsafe fn start(data: *const u8, code: usize, ones: usize) {
+// Uruchamia program: main dostaje tablicę zasobów w kolejności parametrów. `own`: to gotowy program, a nie
+// `sowa run --native` w pamięci kompilatora, więc może się podzielić na procesy (runtime/server.rs).
+pub unsafe fn start(data: *const u8, code: usize, ones: usize, own: bool) {
     let mut r = load(data, code, ones);
     let main = code + r.n() as usize;
-    let mut count = r.n();
+    let count = r.n();
     if count >> 31 != 0 {
-        count &= !(1 << 31);
         program_limits(r.n(), r.n(), r.n());
     }
-    let params: Vec<&'static str> = (0..count).map(|_| r.s()).collect();
+    if count >> 30 & 1 != 0 {
+        let processes = r.n();
+        server_setup(if own { processes } else { 0 }, r.n() != 0);
+    }
+    let params: Vec<&'static str> = (0..count & !(3 << 30)).map(|_| r.s()).collect();
     let specs: Vec<(&'static str, Spec)> = (0..r.n()).map(|_| spec(&mut r)).collect();
     let go = |res_: &Res| -> R {
         let vs: Result<Vec<V>, Ctl> = params.iter().map(|n| res(res_, n)).collect();

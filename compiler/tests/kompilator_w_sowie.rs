@@ -302,6 +302,8 @@ mod bootstrap {
     const RUST_ENTRIES: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib/\" }\nlib = { rust = \"lib\" }\nq = { path = \"lib\", name = \"lib\" }\ns = { rust = \"s\" }\nx = { rust = \"lib\" }\ny = { rust = \"lib\", path = \"lib\" }\n";
 
     const TOKEN_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nrnd = { type = \"Random\" }\n";
+    const WEB_MAIN: &str = "fn main(terminal: Terminal, web: Server)\n";
+    const WEB_MAIN_CODE: &str = "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n";
     const LIMITS: &[(&str, &[(&str, &str)])] = &[
         ("lambda-dobre", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::RIGHT)]),
         (
@@ -318,6 +320,17 @@ mod bootstrap {
                 ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\" }\n\n[program]\nmax_request_seconds = 3\n"),
                 ("src/main.sowa", "fn main(terminal: Terminal, web: Server)\n"),
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n"),
+            ],
+        ),
+        // processes i log = false też idą do nagłówka, za limitami.
+        ("procesy", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 4, log = false }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
+        ("jeden-proces", &[("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", processes = 1, log = true }\n"), ("src/main.sowa", WEB_MAIN), ("impl/main.impl.sowa", WEB_MAIN_CODE)]),
+        (
+            "bez-logu-z-limitem",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\", log = false }\n\n[program]\nmax_seconds = 10\n"),
+                ("src/main.sowa", WEB_MAIN),
+                ("impl/main.impl.sowa", WEB_MAIN_CODE),
             ],
         ),
         (
@@ -574,6 +587,47 @@ fn poprawna(k: Kolor, n: Int) -> Int
     const RETURN_TEST: &str = "fn helper(n: Int) -> Int\n  if n > 0\n    return wartosc(n)\n\ntest Pomocnicza\n  helper(1) == 2\n";
 
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        // Pola processes i log przy serwerze.
+        (
+            "procesy-zero",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = 0, log = 1 }\n"),
+                ("src/main.sowa", "fn main(web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(web: Server)\n  return\n"),
+            ],
+        ),
+        (
+            "procesy-tekst",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\", processes = \"auto\", log = \"no\", proceses = 2 }\n"),
+                ("src/main.sowa", "fn main(web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(web: Server)\n  return\n"),
+            ],
+        ),
+        (
+            "procesy-z-db",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\" }\nweb = { type = \"Server\", processes = 2 }\n"),
+                ("src/main.sowa", "fn main(db: Db, web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(db: Db, web: Server)\n  return\n"),
+            ],
+        ),
+        (
+            "procesy-z-plikami",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndisk = { type = \"Files\", dir = \"data\" }\ntools = { type = \"ExecutableFiles\", dir = \"data\" }\nweb = { type = \"Server\", processes = 2 }\n"),
+                ("src/main.sowa", "fn main(disk: Files, tools: ExecutableFiles, web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(disk: Files, tools: ExecutableFiles, web: Server)\n  return\n"),
+            ],
+        ),
+        (
+            "procesy-z-oknem",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nwindow = { type = \"Window\" }\nweb = { type = \"Server\", processes = 2 }\n"),
+                ("src/main.sowa", "fn main(window: Window, web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(window: Window, web: Server)\n  return\n"),
+            ],
+        ),
         ("lambda-zle", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::WRONG)]),
         (
             "droga-bez-return",

@@ -204,12 +204,12 @@ fn check_servers(s: checking.State, project: load.Project, part: String) -> chec
   var out = s
   for e in of_type(project, part, "Server")
     for f in fields_in(e)
-      problem = server_problem(project, f)
+      problem = server_problem(project, part, f)
       if problem.en != ""
         out = toml_err(out, e.line, names.text.with_start("[" + part + "] " + e.key + ": " + f.name + " ", problem))
   return out
 
-fn server_problem(project: load.Project, f: load.toml.TomlField) -> Text
+fn server_problem(project: load.Project, part: String, f: load.toml.TomlField) -> Text
   value = text_in(f.value)
   match f.name
     "type" => return names.text.no_text()
@@ -235,10 +235,53 @@ fn server_problem(project: load.Project, f: load.toml.TomlField) -> Text
         en: "must be a directory with the page files, e.g. \"" + project.impl_dir + "/public\"",
         pl: "musi być katalogiem z plikami strony, np. \"" + project.impl_dir + "/public\"",
       )
+    "processes" => return processes_problem(project, part, f.value)
+    "log" =>
+      if f.value is load.toml.TomlBool
+        return names.text.no_text()
+      return Text(en: "must be true or false", pl: "musi być true albo false")
     _ => return Text(
-      en: "is not a field of Server (the fields are listen, cors, static and only)",
-      pl: "nie jest polem Server (są listen, cors, static i only)",
+      en: "is not a field of Server (the fields are listen, cors, static, processes, log and only)",
+      pl: "nie jest polem Server (są listen, cors, static, processes, log i only)",
     )
+
+fn processes_problem(project: load.Project, part: String, value: load.toml.TomlValue) -> Text
+  match value
+    load.toml.TomlInt n =>
+      if n.value > 1 && n.value <= 256 && part == "resources"
+        return shared_problem(project)
+      if n.value >= 1 && n.value <= 256
+        return names.text.no_text()
+    _ => _ = value
+  return Text(en: "must be a whole number from 1 to 256", pl: "musi być liczbą całkowitą od 1 do 256")
+
+// Dlaczego serwer nie może działać w kilku procesach. Program jest pisany tak, jakby zapytania szły po jednym, a tego
+// pilnuje tylko jeden proces. Baza za Tcp sama pilnuje swoich danych.
+fn shared_problem(project: load.Project) -> Text
+  for e in load.toml.section(project.toml, "resources")
+    shape = kind_text(e)
+    reason = sharing_problem(shape, load.toml.toml_field(e.value, "dir") is not NoKey)
+    if reason.en != ""
+      return Text(
+        en: "cannot be used with " + e.key + " (" + shape + "): " + reason.en,
+        pl: "nie działa razem z " + e.key + " (" + shape + "): " + reason.pl,
+      )
+  return names.text.no_text()
+
+fn sharing_problem(shape: String, has_dir: Bool) -> Text
+  if shape == "Db"
+    return Text(
+      en: "another process could change the data between get and save",
+      pl: "między get a save mógłby wejść inny proces",
+    )
+  if has_dir && contains(["Files", "ExecutableFiles"], shape)
+    return Text(
+      en: "another process could change a file between read and write",
+      pl: "między read a write mógłby wejść inny proces",
+    )
+  if shape == "Window"
+    return Text(en: "a window belongs to one process", pl: "okno należy do jednego procesu")
+  return names.text.no_text()
 
 fn text_in(value: load.toml.TomlValue) -> String
   match value
