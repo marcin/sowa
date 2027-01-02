@@ -154,8 +154,8 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
 // po kolei z większych kawałków. Małe bloki nie wracają więc do systemu. O większych: patrz BIG_MAX.
 //
 // Program działa w jednym wątku, a kompilator czasem w kilku i listy przepadałyby razem z wątkiem. Włącza
-// je więc dopiero start programu: blok wzięty wcześniej z System może potem trafić na listę, bo ma pełny
-// rozmiar z tej listy.
+// je więc dopiero start programu, a w kompilatorze krótkie `sowa check`: blok wzięty wcześniej z System może
+// potem trafić na listę, bo ma pełny rozmiar z tej listy.
 
 // Kontrola pamięci w testach (RUSTFLAGS="--cfg sowa_guard"): ile bloków jest w użyciu.
 #[cfg(sowa_guard)]
@@ -263,7 +263,7 @@ fn pooled() -> bool {
     #[cfg(sowa_mini)]
     true
 }
-fn pools_on() {
+pub fn pools_on() {
     #[cfg(not(sowa_mini))]
     POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
