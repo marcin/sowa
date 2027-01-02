@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   # Jedyne sprawdzenie, którego wymaga gałąź main. Przechodzi, gdy przeszły wszystkie zadania niżej.
+  # Gdy GitHub nie ma wolnego Maca, po 15 minutach porzuca zadanie z wynikiem `abandoned`. Dlatego warunek
+  # wymaga `success`, a nie tylko braku błędu. Takie zadanie trzeba uruchomić jeszcze raz.
   sowa:
     needs: [tests, macos, speed]
     if: always()
@@ -31,7 +33,7 @@ jobs:
     steps:
       - run: |
           echo "tests: ${{ needs.tests.result }}, macos: ${{ needs.macos.result }}, speed: ${{ needs.speed.result }}"
-          ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+          ${{ needs.tests.result == 'success' && needs.macos.result == 'success' && (needs.speed.result == 'success' || github.event_name == 'push') }}
 
   # Te same programy zbudowane kompilatorem z main i z PR. Gdy któryś wykonuje ponad 3% więcej instrukcji
   # procesora, zadanie nie przechodzi.
