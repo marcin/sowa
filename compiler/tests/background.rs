@@ -152,7 +152,10 @@ fn w_kolko_z_przerwa() {
         wait_for("następne wywołanie", || number(&srv, "GET /get/runs") > runs);
         assert_eq!((number(&srv, "GET /get/sent"), far.count(&path)), (1, 1), "{engine}");
 
-        // W przerwie nie ma czego kończyć.
+        // W przerwie nie ma czego kończyć, także gdy klient dostał odpowiedź, a jeszcze nie zamknął połączenia.
+        let mut answered = srv.open();
+        answered.send(request("GET /get/sent", "").replacen("\r\n", "\r\nConnection: close\r\n", 1));
+        assert!(answered.answer("GET").code == 200 && answered.closed(), "{engine}");
         kill("-TERM", &srv.p);
         assert_eq!(ended(engine, &mut srv.p, Duration::from_secs(2)), Some(15), "{engine}");
         let (log, err) = srv.stop();
