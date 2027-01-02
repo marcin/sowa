@@ -637,21 +637,25 @@ fn check_or(s: checking.State, value: Expr, shape: TypeExpr, line: Int) -> check
 fn check_with(s: checking.State, e: Expr, w: WithFields) -> checking.State
   var out = check_expr(s, w.value)
   owner = checking.infer.type_of(out, w.value)
+  places = w.fields.map(x => checking.shapes.with_place(out.env, owner, x.name))
+  var i = 0
   for x in w.fields
     out = check_expr(out, x.value)
-    match owner
-      TypeExpr t =>
-        match checking.shapes.field_type(out.env, t, x.name)
-          TypeExpr want_shape => out = checking.wants.want(out, x.value, want_shape)
-          NoType => out = out
-      NoType => out = out
+    match at(places, i)
+      checking.shapes.Place p =>
+        if p.literals
+          out = checking.wants.want(out, x.value, p.shape)
+      checking.shapes.NoPlace => out = out
+    i = i + 1
   for x in w.fields
     out = check_has_field(out, owner, FieldOf(object: w.value, name: x.name), false, e.line)
-  shape = owner as TypeExpr or return out
-  kinds = checking.shapes.flat(out.env, shape)
-  if len(kinds) != 1
-    return out
-  return checking.calls.check_fields(out, checking.shapes.name_of(at(kinds, 0)), w.fields, e.line)
+  i = 0
+  for x in w.fields
+    match at(places, i)
+      checking.shapes.Place p => out = checking.calls.check_field(out, p.name, p.shape, x.value, e.line)
+      checking.shapes.NoPlace => out = out
+    i = i + 1
+  return out
 
 // Argument funkcji albo metody name: lambda z parametrem typu item albo zwykłe wyrażenie.
 fn check_lambda(s: checking.State, name: String, e: Expr, item: MaybeType) -> checking.State
@@ -699,7 +703,10 @@ fn check_call(s: checking.State, e: Expr, c: Call) -> checking.State
     names.env.FnEntry f => return checking.calls.check_function(out, f.decl, c.args, e.line)
     NoKey => out = out
   // Typ może się nazywać jak funkcja wbudowana: wtedy obowiązują obie grupy reguł.
-  out = checking.calls.check_fields(out, c.name, named_args(c.args), e.line)
+  for g in named_args(c.args)
+    match checking.shapes.field_type(out.env, names.text.named(c.name), g.name)
+      TypeExpr t => out = checking.calls.check_field(out, c.name + "." + g.name, t, g.value, e.line)
+      NoType => out = out
   if c.name == "run_main"
     return checking.calls.check_run_main(out, c.args, e.line)
   return checking.calls.check_builtin(out, e, c.name, c.args)

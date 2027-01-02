@@ -119,6 +119,49 @@ fn field_type(env: names.Env, shape: TypeExpr, name: String) -> MaybeType
     Fields f => return find_field(f.list, name)
     NoFields => return NoType
 
+fn with_place(env: names.Env, owner: MaybeType, name: String) -> MaybePlace
+  shape = owner as TypeExpr or return NoPlace
+  var owners = []
+  var kinds = []
+  for x in flat(env, shape)
+    match field_type(env, x, name)
+      TypeExpr t =>
+        if not contains(owners, name_of(x))
+          owners = owners + [name_of(x)]
+        kinds = add_kind(kinds, t)
+      NoType => _ = x
+  if len(owners) == 0
+    return NoPlace
+  place = owner_text(shape, owners) + "." + name
+  if len(kinds) == 1
+    return Place(name: place, shape: at(kinds, 0), literals: true)
+  var alts = []
+  for k in kinds
+    for x in names.text.alts(k)
+      alts = add_kind(alts, x)
+  // `[1, 2]` zamienione na List<Float> nie pasowałoby już do wariantu, w którym pole ma typ List<Int>.
+  merged = UnionType(alts: alts)
+  lists = flat(env, merged).filter(x => has_inner_numbers(env, x))
+  return Place(name: place, shape: merged, literals: len(lists) < 2)
+
+fn owner_text(shape: TypeExpr, owners: List<String>) -> String
+  if len(owners) == 1
+    return at(owners, 0)
+  match shape
+    NamedType t => return t.name
+    UnionType => return "(" + names.text.type_text(shape) + ")"
+
+fn add_kind(kinds: List<TypeExpr>, shape: TypeExpr) -> List<TypeExpr>
+  text = names.text.type_text(shape)
+  if contains(kinds.map(x => names.text.type_text(x)), text)
+    return kinds
+  return kinds + [shape]
+
+// Lista albo słownik, w których są liczby, także głębiej.
+fn has_inner_numbers(env: names.Env, shape: TypeExpr) -> Bool
+  found = nums(env, shape)
+  return found.path != "" && (found.int || found.real)
+
 fn find_field(fields: List<Field>, name: String) -> MaybeType
   for x in fields
     if x.name == name

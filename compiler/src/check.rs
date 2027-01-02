@@ -273,6 +273,13 @@ pub fn header_types(p: &Project, env: &Env) -> Vec<String> {
     ck.sent
 }
 
+// Pole w `x with pole: wartość`: nazwa do komunikatu, typ i czy literał może ten typ przyjąć.
+struct Place {
+    name: String,
+    ty: TypeExpr,
+    literals: bool,
+}
+
 struct Var {
     name: String,
     is_var: bool,
@@ -2292,6 +2299,48 @@ impl<'a> Ck<'a> {
         fs.iter().find(|x| x.name == name).map(|x| x.ty.clone())
     }
 
+    // Pole w `x with name: wartość`, gdy x ma typ t. Gdy ma je kilka możliwości typu, wartość może pasować do
+    // którejkolwiek: checker nie śledzi, co już sprawdziło `is`.
+    fn with_field(&self, t: &TypeExpr, name: &str) -> Option<Place> {
+        let mut owners: Vec<String> = vec![];
+        let mut types: Vec<TypeExpr> = vec![];
+        for x in self.flat(t) {
+            let (TypeExpr::Name { name: owner, .. }, Some(ty)) = (&x, self.field_ty(&x, name)) else { continue };
+            if !owners.contains(owner) {
+                owners.push(owner.clone());
+            }
+            if types.iter().all(|t| t.to_string() != ty.to_string()) {
+                types.push(ty);
+            }
+        }
+        let owner = match (owners.as_slice(), t) {
+            ([], _) => return None,
+            ([one], _) => one,
+            (_, TypeExpr::Name { name, .. }) => name,
+            _ => &format!("({})", t),
+        };
+        let name = format!("{}.{}", owner, name);
+        if types.len() == 1 {
+            return Some(Place { name, ty: types.remove(0), literals: true });
+        }
+        let mut alts: Vec<TypeExpr> = vec![];
+        for x in types.iter().flat_map(|t| t.alts()) {
+            if alts.iter().all(|a| a.to_string() != x.to_string()) {
+                alts.push(x.clone());
+            }
+        }
+        let ty = TypeExpr::Union(alts);
+        // `[1, 2]` zamienione na List<Float> nie pasowałoby już do wariantu, w którym pole ma typ List<Int>.
+        let lists = self.flat(&ty).iter().filter(|x| self.inner_numbers(x)).count();
+        Some(Place { name, ty, literals: lists < 2 })
+    }
+
+    // Lista albo słownik, w których są liczby, także głębiej.
+    fn inner_numbers(&self, t: &TypeExpr) -> bool {
+        let (path, int, real) = self.nums(t);
+        !path.is_empty() && (int || real)
+    }
+
     // Komunikat o polu, którego nie ma żadna z możliwości typu obj. Gdy ma je choć jedna, o resztę dba
     // program: checker nie śledzi, co już sprawdziło `is`. read: to odczyt `obj.name`, a nie `with`, więc
     // ktoś mógł chcieć wywołać funkcję.
@@ -2420,9 +2469,12 @@ impl<'a> Ck<'a> {
                 self.want_args(name, args, sc);
                 self.constructor(name, args, e.line, f);
                 if !self.env.fns.contains_key(name) {
-                    let given: Vec<(&str, &Expr)> =
-                        args.iter().filter_map(|a| a.name.as_deref().map(|n| (n, &a.value))).collect();
-                    self.field_types(name, &given, e.line, sc, f);
+                    for a in args {
+                        let Some(n) = a.name.as_deref() else { continue };
+                        if let Some(ty) = self.field_ty(&named(name), n) {
+                            self.field_fits(&format!("{}.{}", name, n), &ty, &a.value, e.line, sc, f);
+                        }
+                    }
                 }
                 if let Some(info) = self.env.fns.get(name) {
                     self.cap_args(info.decl(), args, sc, e.line, f);
@@ -2592,10 +2644,11 @@ impl<'a> Ck<'a> {
             ExprKind::With { e: x, fields } => {
                 self.expr(x, sc, f, d);
                 let t = self.ty(x, sc);
-                for (n, v) in fields {
+                let places: Vec<_> = fields.iter().map(|(n, _)| self.with_field(t.as_ref()?, n)).collect();
+                for ((_, v), place) in fields.iter().zip(&places) {
                     self.expr(v, sc, f, d);
-                    if let Some(ft) = t.as_ref().and_then(|t| self.field_ty(t, n)) {
-                        self.want(v, &ft, sc);
+                    if let Some(p) = place.as_ref().filter(|p| p.literals) {
+                        self.want(v, &p.ty, sc);
                     }
                 }
                 for (n, _) in fields {
@@ -2603,9 +2656,10 @@ impl<'a> Ck<'a> {
                         self.err(&f.path, e.line, m);
                     }
                 }
-                if let Some([TypeExpr::Name { name, .. }]) = t.map(|t| self.flat(&t)).as_deref() {
-                    let given: Vec<(&str, &Expr)> = fields.iter().map(|(n, v)| (n.as_str(), v)).collect();
-                    self.field_types(name, &given, e.line, sc, f);
+                for ((_, v), place) in fields.iter().zip(&places) {
+                    if let Some(p) = place {
+                        self.field_fits(&p.name, &p.ty, v, e.line, sc, f);
+                    }
                 }
             }
             ExprKind::Lambda { .. } => self.lambda("", e, None, sc, f, d),
@@ -3044,18 +3098,14 @@ impl<'a> Ck<'a> {
         self.ty(e, sc).and_then(|t| self.base(&t, 0))
     }
 
-    // Pola rekordu albo wariantu r w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej
-    // podstawie typu musi pasować do pola. Int pasuje też do Money. O polu, którego nie ma, mówią
-    // constructor i no_field.
-    fn field_types(&mut self, r: &str, given: &[(&str, &Expr)], line: usize, sc: &mut Scopes, f: &SourceFile) {
-        for (n, v) in given {
-            let Some(ty) = self.field_ty(&named(r), n) else { continue };
-            if self.unhandled(v, Some(&ty), &t!("field {}.{}", "pole {}.{}", r, n), line, sc, f) {
-                continue;
-            }
-            if let Some((have, hint)) = self.misfit(&ty, v, sc) {
-                self.err(&f.path, line, t!("field {}.{} has type {}, but it gets {}{}", "pole {}.{} ma typ {}, a dostaje {}{}", r, n, ty, have, hint));
-            }
+    // Pole name typu ty w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej podstawie typu musi do
+    // niego pasować. Int pasuje też do Money. O polu, którego nie ma, mówią constructor i no_field.
+    fn field_fits(&mut self, name: &str, ty: &TypeExpr, v: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if self.unhandled(v, Some(ty), &t!("field {}", "pole {}", name), line, sc, f) {
+            return;
+        }
+        if let Some((have, hint)) = self.misfit(ty, v, sc) {
+            self.err(&f.path, line, t!("field {} has type {}, but it gets {}{}", "pole {} ma typ {}, a dostaje {}{}", name, ty, have, hint));
         }
     }
 
