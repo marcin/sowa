@@ -7,7 +7,7 @@ fn is_branch(lib: GitLibrary) -> Bool
 fn git_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
   if load.toml.toml_field(entry.value, "branch") is not NoKey
     return branch_library(entry)
-  sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"sha384-…\" }"
+  sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", hash = \"sha384-…\" }"
   form = BadLibrary(message: Text(
     en: "a git library has the entry " + sample + "; sowa add ADDRESS writes it",
     pl: "biblioteka z gita ma wpis " + sample + "; dopisuje go sowa add ADRES",
@@ -15,6 +15,7 @@ fn git_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
   url = load.toml.toml_text(entry.value, "git") as String or return form
   version = load.toml.toml_text(entry.value, "version") as String or return form
   hash = load.toml.toml_text(entry.value, "hash") as String or return form
+  // Wpisy do 2027-01-02 mają też pole commit. Nic już nie znaczy.
   if not only_fields(entry, 3, ["name", "commit"])
     return form
   wrong = wrong_source_text(entry.key, url)
@@ -27,17 +28,7 @@ fn git_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
       en: "unknown kind of hash; this compiler knows only sha384-…",
       pl: "nieznany rodzaj hasha; ten kompilator zna tylko sha384-…",
     ))
-  commit = load.toml.toml_text(entry.value, "commit") as String or return BadLibrary(message: Text(
-    en: "the entry has no commit; sowa add " + url + " " + version + " writes it",
-    pl: "wpis nie ma pola commit; dopisze je sowa add " + url + " " + version,
-  ))
-  // Skrócony skrót może kiedyś wskazać dwa commity, a nazwa gałęzi wskazuje co chwila inny.
-  if not matches(commit, "^[0-9a-f]{40}$")
-    return BadLibrary(message: Text(
-      en: "commit is the full commit hash: 40 digits 0-9 and letters a-f",
-      pl: "commit to pełny skrót commita: 40 cyfr 0-9 i liter a-f",
-    ))
-  return GitLibrary(url: url, version: version, commit: commit, hash: hash)
+  return GitLibrary(url: url, version: version, hash: hash)
 
 // Wpis z gałęzią zamiast wersji.
 fn branch_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
@@ -59,7 +50,7 @@ fn branch_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
       en: "bad branch name " + names.text.quote(branch) + "; it can have only letters a-z, digits and _ . / -, and it cannot be a version number",
       pl: "zła nazwa gałęzi " + names.text.quote(branch) + "; może mieć tylko litery a-z, cyfry i _ . / -, a nie może być numerem wersji",
     ))
-  return GitLibrary(url: url, version: branch, commit: "", hash: "")
+  return GitLibrary(url: url, version: branch, hash: "")
 
 // Czy wpis ma tylko count wymaganych pól i te z optional, które są tekstem.
 fn only_fields(entry: load.toml.TomlEntry, count: Int, optional: List<String>) -> Bool
@@ -108,7 +99,7 @@ fn enough(have: String, need: String) -> Bool
 fn git_text(lib: GitLibrary) -> String
   if is_branch(lib)
     return "git = " + names.text.quote(lib.url) + ", branch = " + names.text.quote(lib.version)
-  return "git = " + names.text.quote(lib.url) + ", version = " + names.text.quote(lib.version) + ", commit = " + names.text.quote(lib.commit) + ", hash = " + names.text.quote(lib.hash)
+  return "git = " + names.text.quote(lib.url) + ", version = " + names.text.quote(lib.version) + ", hash = " + names.text.quote(lib.hash)
 
 fn git_place(entry: load.toml.TomlEntry) -> String
   match git_library(entry)
