@@ -33,11 +33,11 @@ Wyjście `sowa build` porównano z `bmd --html`:
 
 ## Sprawdzanie, testy i budowanie
 
-Mediana czasu całego polecenia na Apple M3 Ultra, 2026-12-27. „Po zmianie” znaczy: zmieniona jedna funkcja czytająca tekst akapitu (9 prób). „Od zera” znaczy: usunięty cache Blooda i katalog `.sowa` (5 prób). Sowa i Blood działały na przemian, a Blood bez demona w tle.
+Mediana czasu całego polecenia na Apple M3 Ultra, 2026-12-27. „Po zmianie” znaczy: zmieniona jedna funkcja czytająca tekst akapitu (9 prób). „Od zera” znaczy: usunięty cache Blooda i katalog `.sowa` (5 prób). Sowa i Blood działały na przemian, a Blood bez demona w tle. Tylko czas `sowa check` jest z 2027-01-02, bo Sowa sprawdza teraz więcej: próbuje też udowodnić warunki w typach.
 
 | | Sowa, po zmianie | Blood, po zmianie | Sowa, od zera | Blood, od zera |
 |---|---|---|---|---|
-| sprawdzenie: `sowa check`, `blood check` | **0,02 s** | 0,06 s | **0,02 s** | 0,97 s |
+| sprawdzenie: `sowa check`, `blood check` | **0,03 s** | 0,06 s | **0,03 s** | 0,97 s |
 | testy: `sowa test`, `blood test` | **0,03 s** | 0,76 s | **0,03 s** | 1,93 s |
 | szybki program: `sowa run`, `blood build --dev` | **0,02 s** | 0,31 s | **0,02 s** | 1,34 s |
 | testy po rustc: `sowa test --release` | 0,61 s | – | 2,95 s | – |
