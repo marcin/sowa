@@ -8858,6 +8858,16 @@ mod files {
                     }
                     Ok(FilesDir::Mem(RefCell::new(m), Some(d)))
                 }
+                // Aplikacja na iPhonie może pisać tylko w swoich danych, a katalogu nikt by jej tam nie założył.
+                #[cfg(target_os = "macos")]
+                Some(d) if on_iphone() => {
+                    let home = std::env::var_os("HOME").unwrap_or_default();
+                    let all = std::path::Path::new(&home).join("Library/Application Support").join(d);
+                    match std::fs::create_dir_all(&all).and_then(|()| all.canonicalize()) {
+                        Ok(p) => Ok(FilesDir::Disk(p)),
+                        Err(e) => terr(t!("{}: cannot create directory {}: {}", "{}: nie można utworzyć katalogu {}: {}", sp.ty, d, e)),
+                    }
+                }
                 #[cfg(not(target_family = "wasm"))]
                 Some(d) => match std::fs::canonicalize(d) {
                     Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
@@ -9823,6 +9833,27 @@ pub mod main_thread {
         #[cfg(sowa_mini)]
         false
     }
+}
+
+// Ten sam kod działa na macOS i na iPhonie, a różni je platforma zapisana w pliku programu (1 to macOS).
+#[cfg(all(target_os = "macos", not(sowa_mini)))]
+fn on_iphone() -> bool {
+    unsafe extern "C" {
+        fn _dyld_get_image_header(i: u32) -> *const u32;
+    }
+    const LC_BUILD_VERSION: u32 = 0x32;
+    // SAFETY: nagłówek programu leży w pamięci do końca, a każde polecenie zaczyna się od numeru i swojej długości.
+    unsafe {
+        let head = _dyld_get_image_header(0);
+        let mut at = head.add(8);
+        for _ in 0..*head.add(4) {
+            if *at == LC_BUILD_VERSION {
+                return *at.add(2) != 1;
+            }
+            at = at.byte_add(*at.add(1) as usize);
+        }
+    }
+    false
 }
 
 // Okno na Linuksie: Xlib z dlopen, tak jak AppKit w `mac`. Na Waylandzie okno idzie przez XWayland.
@@ -10831,12 +10862,12 @@ mod mac {
             let (all, dots) = room(a);
             Size(all.w * dots, all.h * dots)
         }
-        // Powiększenie jest całkowite, w prawdziwych punktach ekranu, więc wszystkie piksele są równe.
+        // Obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe. Na gęstym ekranie telefonu nie
+        // widać, że jedne piksele są o punkt szersze od innych, a czarne pasy widać.
         unsafe fn place(a: &Api, s: &State) -> Rect {
             let (Rect { x: left, y: top, w, h }, dots) = room(a);
             let (wide, high) = (s.touch.size.0.max(1) as f64, s.touch.size.1.max(1) as f64);
-            let fits = (w / wide).min(h / high) * dots;
-            let times = if fits < 1.0 { fits } else { fits.floor() } / dots;
+            let times = (w / wide).min(h / high);
             let size = (wide * times, high * times);
             let round = |x: f64| (x * dots + 0.5).floor() / dots;
             Rect { x: round(left + (w - size.0) / 2.0), y: round(top + (h - size.1) / 2.0), w: size.0, h: size.1 }
@@ -15128,6 +15159,12 @@ fn on_thread(go: impl FnOnce() + Send + 'static) -> bool {
         overflow::catch();
         go()
     };
+    // Na iPhonie główny wątek prowadzi system (moduł phone), więc program działa w nim. Duży stos daje mu linker.
+    #[cfg(target_os = "macos")]
+    if on_iphone() {
+        go();
+        return true;
+    }
     // Okno potrzebuje głównego wątku, więc czeka on w main_thread::serve, a nie od razu w join.
     #[cfg(target_os = "macos")]
     if let Some(work) = main_thread::work() {

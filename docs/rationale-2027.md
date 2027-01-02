@@ -1521,7 +1521,7 @@ Człowiek wybrał liczbę zamiast `Point`: nie dodaje pojęcia, a tych samych nu
 
 ### Rozmiar ekranu
 
-Obraz o stałym rozmiarze zostawia na telefonie czarne pasy, bo jest powiększany całkowitą liczbę razy. `window.size()` podaje, ile miejsca ma program, więc sam dobiera rozmiar obrazu:
+Obraz o stałym rozmiarze zostawia na telefonie czarne pasy, bo ma inne proporcje niż ekran. `window.size()` podaje, ile miejsca ma program, więc sam dobiera rozmiar obrazu:
 
 ```
 fn columns(size: WindowSize) -> Int
@@ -1536,6 +1536,17 @@ Rozmiar jest w tych samych punktach, w których okno powiększa obraz: obraz tej
 | osobne `width()` i `height()` | między dwoma pytaniami telefon mógł się obrócić |
 | typ o nazwie `Size` | zająłby nazwę, której programy chcą dla siebie |
 
+Na telefonie obraz wypełnia całą szerokość albo wysokość, więc powiększenie bywa ułamkowe, np. 4,9 raza. Przy całkowitym gra o szerokości 246 punktów zajmowałaby na iPhonie 82% szerokości. Jedne piksele są przez to o punkt szersze od innych, ale na gęstym ekranie telefonu tego nie widać. Na komputerze okno ma od razu rozmiar obrazu, więc powiększenie zostaje całkowite.
+
+### Pliki na iPhonie
+
+`Files` z `dir = "data"` zapisuje w danych aplikacji, w `Library/Application Support/data`. System nie pozwala pisać nigdzie indziej, a katalogu nikt nie mógłby tam założyć, więc program zakłada go sam. Katalog z projektu nie trafia do aplikacji. Pliki, które mają w niej być od początku, wbudowuje `static`.
+
+| Inny sposób | Dlaczego nie |
+|---|---|
+| osobny zasób na ustawienia i postęp gry | drugi sposób na to samo, a `to_json` i `as` już zapisują i czytają dowolny typ |
+| katalog `Documents` | jest na pliki, które człowiek sam ogląda i przenosi |
+
 ### Ikona i `assets/`
 
 Ikona leży w `assets/icon.png`, a `--target ios` i `--target android` same ją znajdują i zmniejszają programem `sips` z macOS. Wpis w `sowa.toml` byłby drugim miejscem z tą samą informacją.
@@ -1546,7 +1557,7 @@ Ikona leży w `assets/icon.png`, a `--target ios` i `--target android` same ją 
 
 ### Czego jeszcze nie ma
 
-- **`Files`, `ExecutableFiles`, `Server` i `Tcp` na iPhonie.** Te programy działają poza głównym wątkiem, a okno na iOS musi być w głównym. `--target ios` odrzuca je z komunikatem.
+- **`ExecutableFiles`, `Server` i `Tcp` na iPhonie.** `--target ios` odrzuca je z komunikatem. Programów do uruchomienia aplikacja na iPhonie tworzyć nie może.
 - **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu.
 - **Próby w App Store.**
 - **Nazwy aplikacji.** Pod ikoną stoi nazwa projektu, a identyfikator to na razie `app.sowa.NAZWA`.

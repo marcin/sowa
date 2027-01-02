@@ -19,15 +19,21 @@ pub fn build(_: &Project, _: &Env, _: &[String], _: &[String], _: &Path, _: Wher
 
 #[cfg(sowa_native)]
 pub fn build(proj: &Project, env: &Env, res: &[String], fakes: &[String], out: &Path, at: Where) -> Result<PathBuf, String> {
-    use crate::runtime::tr;
+    use crate::runtime::{pl, tr};
     let window = proj.toml.get("resources").is_some_and(|all| all.iter().any(|e| crate::kind_of(e) == "Window"));
     if !window {
         return Err(tr("--target ios: an app needs the Window resource", "--target ios: aplikacja potrzebuje zasobu Window").into());
     }
-    // Te programy działają poza głównym wątkiem, a na iPhonie okno musi być w głównym.
-    if crate::native::build::kind(proj) == crate::native::image::Kind::Full {
-        return Err(tr("--target ios: Files, ExecutableFiles, Server and Tcp do not work on the iPhone yet",
-            "--target ios: Files, ExecutableFiles, Server i Tcp jeszcze nie działają na iPhonie").into());
+    let all = proj.toml.get("resources").into_iter().flatten();
+    for (e, kind) in all.map(|e| (e, crate::kind_of(e))) {
+        if ["ExecutableFiles", "Server", "Tcp"].contains(&kind) {
+            return Err(t!("--target ios: {} does not work on the iPhone yet", "--target ios: {} jeszcze nie działa na iPhonie", kind));
+        }
+        // Katalog leży w danych aplikacji, a nie na dysku telefonu.
+        let outside = |d: &str| Path::new(d).components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+        if kind == "Files" && e.value.str("dir").is_some_and(outside) {
+            return Err(t!("--target ios: dir of {} must lie inside the app, e.g. dir = \"data\"", "--target ios: dir zasobu {} musi leżeć w aplikacji, np. dir = \"dane\"", e.key));
+        }
     }
     let app = out.join("ios").join(format!("{}.app", proj.name));
     let say = |p: &Path, e: std::io::Error| format!("{}: {}", p.display(), e);
