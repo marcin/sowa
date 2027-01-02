@@ -1930,6 +1930,15 @@ pub(super) mod processes {
         fn recvmsg(fd: c_int, m: *mut Msg, flags: c_int) -> isize;
         fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
         fn _exit(code: c_int) -> !;
+        #[cfg(target_os = "macos")]
+        fn sigaltstack(new: *const AltStack, old: *mut AltStack) -> c_int;
+    }
+    #[cfg(target_os = "macos")]
+    #[repr(C)]
+    struct AltStack {
+        at: *mut u8,
+        size: usize,
+        flags: c_int,
     }
 
     // Tyle najwyżej przyjmuje sowa.toml (check.rs).
@@ -1988,6 +1997,14 @@ pub(super) mod processes {
             }
             (sig, before)
         });
+        // Stos, na którym działa obsługa przepełnionego stosu.
+        #[cfg(target_os = "macos")]
+        let spare = {
+            let mut spare = AltStack { at: std::ptr::null_mut(), size: 0, flags: 0 };
+            // SAFETY: tylko odczyt.
+            unsafe { sigaltstack(std::ptr::null(), &mut spare) };
+            spare
+        };
         // Koniec nadrzędnego zamyka te połączenia, po czym kończą się procesy (child).
         let mut links = vec![];
         let mut failed = None;
@@ -2008,6 +2025,9 @@ pub(super) mod processes {
                 pthread_sigmask(block, &all, &mut before);
                 let pid = if ASKED.load(SeqCst) == 0 { Some(fork()) } else { None };
                 if pid == Some(0) {
+                    // Na macOS nowy proces go nie ma, więc za głęboka rekurencja kończyłaby go bez komunikatu.
+                    #[cfg(target_os = "macos")]
+                    sigaltstack(&spare, std::ptr::null_mut());
                     for (sig, before) in stops {
                         signal(sig, before);
                     }
