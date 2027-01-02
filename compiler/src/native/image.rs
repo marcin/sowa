@@ -211,6 +211,17 @@ pub fn link(kind: Kind, code: &[u8], data: &[u8], ident: &str) -> Result<Vec<u8>
     Ok(b)
 }
 
+// Platforma w LC_BUILD_VERSION. Podpis trzeba potem zrobić od nowa.
+pub fn for_phone(b: &mut [u8], simulator: bool) -> Result<(), String> {
+    const LC_BUILD_VERSION: u32 = 0x32;
+    let at = commands(b).find(|c| c.0 == LC_BUILD_VERSION).ok_or(tr("the template has no platform", "szablon bez platformy"))?.1;
+    // Platforma (2 to iOS, 7 to symulator), najstarszy iOS 17.0 i SDK 26.2.
+    for (i, x) in [if simulator { 7 } else { 2 }, 17 << 16, 26 << 16 | 2 << 8].into_iter().enumerate() {
+        put32(b, at + 8 + 4 * i, x);
+    }
+    Ok(())
+}
+
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     crate::runtime::write_executable(path, bytes).map_err(|e| format!("{}: {}", path.display(), e))
 }

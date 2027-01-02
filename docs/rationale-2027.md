@@ -117,7 +117,7 @@ Odrzucone:
 
 ### Następne kroki
 
-1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. Zwykłe zapytania też korzystałyby wtedy z wielu rdzeni. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
+1. **Kilka procesów serwera z `Db`.** Z bazą za `Tcp` już działają ([`processes`](#kilka-procesów-serwera-2027-01-02)). Trudność: pilnowanie kluczy musi wtedy działać między procesami.
 2. **Zadania w tle zapisane w bazie.** Zrobione: w jednym serwerze wystarczy [`background`](#praca-w-tle-obok-serwera-2027-01-02), a przy kilku robi to biblioteka [`sojob`](#biblioteka-sojob-2027-01-02). Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
 
 ### Otwarte pytania
@@ -509,6 +509,43 @@ Pytanie brzmiało: czy jeden wątek nie jest problemem? Przy zwykłych zapytania
 - **Nowe słowo, np. `background`:** `threads.map` robi to samo i jest już znane.
 - **Jeden rodzaj runtime dla wszystkich serwerów:** zwolniłby też te, które niczego długo nie liczą.
 - **Sprawdzanie czasu w pętlach `for`:** zwolniłoby każdą pętlę. Gdy jeden element z samymi pętlami `for` trwa ponad dwa razy dłużej niż limit, program kończy się z kodem 124.
+
+## Kilka procesów serwera (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#kilka-procesów-serwera).
+
+### Problem
+
+Serwer w Sowie ma jeden wątek, więc na komputerze z 16 rdzeniami używał jednego. Program, który odpowiada pustą stroną, dawał 120 tys. odpowiedzi na sekundę, a Elysia na Bunie, która ma proces na każdym rdzeniu, 720 tys.
+
+### Decyzja
+
+`processes = 8` przy serwerze w `sowa.toml`. Program z `sowa build` dzieli się na samym początku, przed pierwszym wątkiem i otwarciem czegokolwiek. Proces nadrzędny tylko pilnuje pozostałych. Tyle odpowiedzi na `GET /` na sekundę daje ten sam program (Linux w Dockerze na Apple M3 Ultra, 16 rdzeni razem z klientem, środek z czterech pomiarów, które różnią się od niego zwykle o 10–20%):
+
+| | 64 połączenia | 512 połączeń |
+|---|---|---|
+| jeden proces | 120 tys. | 120 tys. |
+| `processes = 4` | 530 tys. | 750 tys. |
+| `processes = 8` | 740 tys. | 1040 tys. |
+| `processes = 12` | 830 tys. | 1060 tys. |
+| `processes = 16` | 800 tys. | 970 tys. |
+| Elysia na Bunie, proces na każdym rdzeniu | 720 tys. | 970 tys. |
+
+Powyżej 8 procesów zysk jest mały, bo na tych samych 16 rdzeniach działa też klient. Wiersze z `processes` mają `log = false`, ale log wysłany do `/dev/null` nie zmienia wyniku.
+
+- **Włącza się to wpisem w `sowa.toml`**, więc człowiek widzi to i zatwierdza. Bez wpisu nic się nie zmienia: zapytania idą po jednym.
+- **Z `Db` i z plikami to błąd.** Kod w Sowie jest pisany tak, jakby między `get` a `save` nic nie mogło wejść. Przy kilku procesach nie byłoby to prawdą, a w kodzie nic by tego nie pokazało. Baza za `Tcp` pilnuje danych sama i program od początku musi się z tym liczyć.
+- **Pierwszy proces dochodzi do `web.serve` sam.** Dzięki temu tabele tworzy jeden proces, a zajęty port to jeden komunikat, a nie osiem.
+- **Pracę w tle ma tylko pierwszy proces.** Kto dopisze `processes` do działającego programu, nie zacznie wysyłać każdej faktury osiem razy.
+- **O zatrzymaniu mówi procesom tylko nadrzędny.** Ctrl+C i systemd dają sygnał wszystkim naraz. Proces, który słuchałby też ich, dostałby dwa i przerwał to, co zaczął.
+
+### Odrzucone
+
+- **Tyle procesów, ile rdzeni, bez wpisu:** program, który działał poprawnie, po aktualizacji Sowy mógłby zacząć gubić zapisy.
+- **`processes = "auto"`:** ten sam program miałby na każdym komputerze inne zużycie pamięci i inną liczbę połączeń z bazą. Liczbę widać w `sowa review`.
+- **Podział dopiero w `web.serve`:** `main` wykonałoby się raz, ale wszystkie procesy miałyby wspólne połączenie z bazą i mieszałyby w nim odpowiedzi. Na macOS program padałby też przy pierwszym zapytaniu HTTPS, bo biblioteki systemu nie działają po podziale programu, który ma już wątki. Z tego samego powodu `sowa run`, także z `--native`, ma jeden proces: wykonuje program w kompilatorze.
+- **Osobne gniazdo w każdym procesie (`SO_REUSEPORT`):** na Linuksie przy 64 połączeniach o ok. 15% szybciej, a przy 512 o ok. 4%, ale system dzieli połączenia bez patrzenia, kto jest zajęty, więc zapytanie mogłoby czekać na długie liczenie, choć inne procesy nic nie robią. Na macOS nie dzieli ich wcale.
+- **Ponowne uruchamianie procesu, który się skończył:** ukrywałoby błąd. Robi to system (systemd, Docker), jak przy jednym procesie.
 
 ## Kto może zatwierdzać (2027-01-01)
 
@@ -1404,3 +1441,49 @@ Odczyty nie czekają w żadnym wariancie. Ostatni wiersz to [examples/outbox](..
 - **Uwaga z `sowa check`**, gdy praca w tle czyta kolekcję przez `all`, a zapisuje w niej po wysyłce. Dziś o tym, że wstrzyma to innych, mówi tylko dokumentacja.
 - **Kilka prac w jednym serwerze.** Dziś funkcja w `background` woła je po kolei, więc wolna opóźnia następne.
 - **Test zatrzymania.** W `tests/` nie da się go zapisać. Zatrzymanie sprawdzają tylko testy kompilatora.
+
+## Sowa na iPhonie i dotyk (2027-01-02)
+
+**Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).
+
+Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'a, bez HTML-a, JavaScriptu i WebAssembly? Może. Tetris to jeden plik z kodem maszynowym (0,7 MB), a cały jego kod jest w Sowie.
+
+### Jak powstaje aplikacja
+
+Kod maszynowy na iOS i na macOS jest ten sam, bo procesor jest ten sam. `--target ios` robi więc zwykły program z `--native`, zmienia w nim zapisaną platformę, dokłada `Info.plist` i podpisuje. Okno w runtime samo rozpoznaje iPhone'a i zamiast okna macOS otwiera obraz na całym ekranie. Nie trzeba rustc ani projektu w Xcode, ale `codesign` z macOS tak.
+
+### Propozycja: dotyk
+
+| `Window` | Wynik |
+|---|---|
+| `touched()` | `List<Int>`: punkty obrazu dotknięte od ostatniego pytania |
+| `fingers()` | `List<Int>`: punkty obrazu, na których palce są teraz |
+
+To ta sama para co `pressed()` i `held()`. Liczba jest numerem punktu w liście `pixels`, którą program podał w `show`. Kolumna to `point % width`, a wiersz `point / width`:
+
+```
+for point in window.touched()
+  pixels = replace_at(pixels, point, 16777215)
+```
+
+Mysz z wciśniętym przyciskiem jest jednym palcem, więc ten sam program działa na komputerze, na stronie i na telefonie. Dotknięcie obok obrazu się nie liczy.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| typ `Point(x, y)` | czytelniejszy przy rysowaniu w dwóch wymiarach, ale to nowy typ wbudowany, a `show` i tak liczy punkty po kolei |
+| dotyk jako klawisze (`left`, `space`) | runtime musiałby wiedzieć, gdzie program narysował przyciski |
+| zdarzenia „początek, ruch, koniec” | trzeba znać ich kolejność i pilnować, który palec jest który |
+
+### Otwarte pytania
+
+- **Liczba czy `Point`?** Liczba nie dodaje pojęć, a `Point` nie wymaga dzielenia i reszty.
+- **Rozmiar ekranu.** Obraz ma dziś stały rozmiar i jest powiększany całkowitą liczbę razy, więc na telefonie zostają czarne pasy. Gra na cały ekran musiałaby go znać, np. przez `window.size()`.
+- **Palce bez tożsamości.** `fingers()` nie mówi, który palec jest który. Przyciskom to wystarcza, a rysowaniu dwoma palcami naraz nie.
+
+### Czego jeszcze nie ma
+
+- **`Files`, `ExecutableFiles`, `Server` i `Tcp` na iPhonie.** Te programy działają poza głównym wątkiem, a okno na iOS musi być w głównym. `--target ios` odrzuca je z komunikatem.
+- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu. Sprawdzony jest symulator: obraz, dotyk, dźwięk i 60 klatek na sekundę.
+- **Próby w App Store.**
+- **Ikony i nazwy aplikacji.** Identyfikator to na razie `app.sowa.NAZWA`.
+- **Androida.** Procesor jest ten sam, ale system i format programu inne.

@@ -35,18 +35,18 @@ fn picture(game: Game) -> List<Int>
   out = draw_board(out, game)
   if not game.over
     out = draw_piece(out, game)
-  out = draw_text(out, "PUNKTY", panel(), 14, rgb(130, 138, 170))
+  out = draw_text(out, "SCORE", panel(), 14, rgb(130, 138, 170))
   out = draw_text(out, to_string(game.score), panel(), 26, rgb(240, 242, 250))
-  out = draw_text(out, "LINIE", panel(), 50, rgb(130, 138, 170))
+  out = draw_text(out, "LINES", panel(), 50, rgb(130, 138, 170))
   out = draw_text(out, to_string(game.lines), panel(), 62, rgb(240, 242, 250))
-  out = draw_text(out, "POZIOM", panel(), 86, rgb(130, 138, 170))
+  out = draw_text(out, "LEVEL", panel(), 86, rgb(130, 138, 170))
   out = draw_text(out, to_string(level(game.lines)), panel(), 98, rgb(240, 242, 250))
-  out = draw_text(out, "NASTĘPNY", panel(), 122, rgb(130, 138, 170))
+  out = draw_text(out, "NEXT", panel(), 122, rgb(130, 138, 170))
   for spot in spots(Piece(shape: game.next, turn: 0, x: 0, y: 0))
     out = draw_block(out, panel() + spot.x * cell_size(), 138 + spot.y * cell_size(), color_of(game.next))
   if game.over
-    out = draw_text(out, "KONIEC GRY", panel(), 214, rgb(236, 88, 88))
-    out = draw_text(out, "ENTER: NOWA", panel(), 228, rgb(240, 242, 250))
+    out = draw_text(out, "GAME OVER", panel(), 214, rgb(236, 88, 88))
+    out = draw_text(out, "ENTER: NEW", panel(), 228, rgb(240, 242, 250))
   return out
 
 fn draw_board(pixels: List<Int>, game: Game) -> List<Int>
@@ -121,4 +121,50 @@ fn draw_text(pixels: List<Int>, text: String, left: Int, top: Int, color: Int) -
         i = i + 1
       y = y + 1
     x = x + 7
+  return out
+
+fn with_buttons(pixels: List<Int>, over: Bool) -> List<Int>
+  var out = pixels
+  while len(out) < picture_width() * (picture_height() + 52)
+    out = out + [rgb(14, 16, 28)]
+  // Ten przycisk nie sięga pod „upuść”, żeby szybkie stukanie nie zaczęło od razu nowej gry.
+  if over
+    out = fill(out, margin(), picture_height(), 120, 40, rgb(44, 49, 78))
+    return draw_text(out, "NEW GAME", 45, picture_height() + 17, rgb(240, 242, 250))
+  var left = margin()
+  for icon in ["←", "→", "↓", "⤓", "↻"]
+    out = fill(out, left, picture_height(), 36, 40, rgb(44, 49, 78))
+    out = draw_icon(out, icon, left + 11, picture_height() + 10)
+    left = left + 42
+  return out
+
+fn keys_at(points: List<Int>, over: Bool) -> List<String>
+  var out = []
+  for point in points
+    button = button_at(point % picture_width())
+    if point / picture_width() >= picture_height()
+      if not over
+        out = out + [at(["left", "right", "down", "space", "up"], button)]
+      else if button < 3
+        out = out + ["enter"]
+  return out
+
+// Przyciski stoją co 42 punkty, a granica jest w środku odstępu między nimi.
+fn button_at(x: Int) -> Int
+  button = (x - 9) / 42
+  if button > 4
+    return 4
+  return button
+
+// Znak z czcionki powiększony trzy razy.
+fn draw_icon(pixels: List<Int>, icon: String, left: Int, top: Int) -> List<Int>
+  var out = pixels
+  var y = top
+  for row in letter_rows(icon)
+    var x = left
+    for dot in chars(row)
+      if dot == "#"
+        out = fill(out, x, y, 3, 3, rgb(240, 242, 250))
+      x = x + 3
+    y = y + 3
   return out

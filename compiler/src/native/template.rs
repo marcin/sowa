@@ -26,7 +26,7 @@ pub fn run() {
         #[cfg(not(sowa_mini))]
         help::overflow::catch();
         let code = slot.add(2) as *const u8;
-        help::start(code.add(data as usize), code as usize, &raw mut SHARED as usize);
+        help::start(code.add(data as usize), code as usize, &raw mut SHARED as usize, true);
     }
 }
 

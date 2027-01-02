@@ -732,9 +732,9 @@ fn handle(req: Request, db: Db) -> Response
 - **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo działają w jednym wątku. Przenieś je do [`threads.map`](#wątki), a policzą je inne rdzenie. Skróty haseł robią to same. Przed zapomnianym liczeniem chroni [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
-- **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
+- **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody. Log wyłącza [`log = false`](#kilka-procesów-serwera).
 
-W `sowa.toml` serwer ma trzy pola, wszystkie do wyboru:
+W `sowa.toml` serwer ma pięć pól, wszystkie do wyboru. Trzy opisujemy tutaj, a `processes` i `log` [niżej](#kilka-procesów-serwera):
 
 ```toml
 [resources]
@@ -747,6 +747,28 @@ web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example"
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
+
+##### Kilka procesów serwera
+
+Serwer odpowiada z jednego rdzenia. Gdy to za mało, włącz kilka procesów:
+
+```toml
+[resources]
+web = { type = "Server", processes = 8, log = false }
+```
+
+- **`processes` to liczba procesów**, od 1 do 256. Bez tego pola jest jeden. Każdy wykonuje całe `main`, ma własne połączenia z bazą i odpowiada na tym samym porcie, a nowe połączenie bierze ten, który akurat jest wolny.
+- **Zapytania w różnych procesach idą naraz.** Dlatego `processes` większe niż 1 obok `Db`, `Files` albo `ExecutableFiles` z `dir` to błąd `sowa check`: między `get` a `save` mógłby wejść inny proces. Dane trzymaj wtedy w bazie za `Tcp`, np. w Postgresie, która [sama ich pilnuje](#zapytanie-które-czeka-na-sieć). Z `Window` też się nie da, bo okno należy do jednego procesu.
+- **To, co `main` robi przed `web.serve`, dzieje się w każdym procesie**, np. tworzenie tabel. Pierwszy proces robi to sam, a pozostałe ruszają dopiero, gdy on już odpowiada. Zmianę w bazie zapisz więc tak, żeby można ją było powtórzyć: `create table if not exists`.
+- **[Pracę w tle](#praca-w-tle-background) wykonuje jeden z nich**, więc dwa wywołania `background` dalej nie trwają naraz.
+- **[Zatrzymanie](#zatrzymanie-serwera) działa tak samo jak przy jednym**: każdy proces kończy to, co zaczął, a drugi sygnał kończy wszystkie od razu.
+- **Gdy jeden proces padnie, kończą się wszystkie**, z tym samym kodem. Nie zostaje więc serwer, który działa w połowie.
+- **Limity z [`[program]`](#limity-programu-program-w-sowatoml) dotyczą każdego procesu osobno**: `max_memory_mb = 200` przy 8 procesach to razem do 1600 MB.
+- **Kilka procesów ma program z `sowa build`**, także z `--native`, i z `run --release`. `sowa run` ma zawsze jeden. `SOWA_THREADS=1` też zostawia jeden.
+- **`log = false` wyłącza wiersz o każdym zapytaniu.** Przydaje się, gdy log pisze już serwer przed programem, np. nginx. Błędy programu dalej trafiają na stderr.
+- **`sowa review` pokazuje oba pola**: `procesy: 8, bez logu zapytań`.
+
+Ile to daje i co odrzuciliśmy: [rationale-2027.md](rationale-2027.md#kilka-procesów-serwera-2027-01-02).
 
 ##### Plik w odpowiedzi
 
@@ -879,7 +901,7 @@ fn main(db: Db, ksef: Http, web: Server)
 - **Wyniku nikt nie czyta.** `return` z wartością to błąd kompilacji, tak samo jak pominięty błąd, np. samo `() => ksef.post("/a", "x")`. Co się nie udało, zapisz w bazie albo w logu.
 - **Po wysyłce nie zapisuj w kolekcji, którą przed wysyłką czytało `all`.** Dane, które wywołanie przeczytało i potem zapisze, są do jego końca jego. Przy `all` to cała kolekcja, więc każda strona, która chce w niej coś zapisać, czekałaby na KSeF. Trzymaj osobno listę numerów do wysłania i skreślaj z niej na początku następnego wywołania, jak w [examples/outbox](../examples/outbox/impl/outbox.impl.sowa).
 - **Po awarii wysyłka może się powtórzyć.** Gdy faktura wyszła, a program padł przed `save`, następne wywołanie wyśle ją drugi raz. Druga strona musi rozpoznać powtórkę, np. po numerze.
-- **Każdy uruchomiony serwer ma swoją pracę w tle.** Dwa serwery z jedną bazą wysłałyby więc to samo dwa razy. Wtedy zadania trzyma [`sojob`](https://github.com/sowalang/sojob): każde bierze tylko jeden proces. `sojob` ponawia też z coraz dłuższą przerwą. W `background` wołaj `sojob.try_next`, które oddaje `NoJob`, gdy nic nie czeka. `sojob.next` jest dla osobnego procesu, bo samo czeka na zadanie.
+- **Każdy uruchomiony serwer ma swoją pracę w tle**, jedną także przy [kilku procesach](#kilka-procesów-serwera). Dwa serwery z jedną bazą wysłałyby więc to samo dwa razy. Wtedy zadania trzyma [`sojob`](https://github.com/sowalang/sojob): każde bierze tylko jeden proces. `sojob` ponawia też z coraz dłuższą przerwą. W `background` wołaj `sojob.try_next`, które oddaje `NoJob`, gdy nic nie czeka. `sojob.next` jest dla osobnego procesu, bo samo czeka na zadanie.
 
 W testach woła się tę funkcję wprost. Jedno wywołanie w teście to jedno wywołanie w serwerze, a atrapy pochodzą z `[resources.test]`:
 

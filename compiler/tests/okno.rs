@@ -29,7 +29,7 @@ fn w_testach_petla_przechodzi_raz() {
   while window.is_open()
     window.show([255, 0, 16777215, 1, 2, 3], 3)
     frames = frames + 1
-    terminal.write(join(window.pressed() + window.held(), ",") + to_string(frames))
+    terminal.write(join(window.pressed() + window.held(), ",") + to_string(frames + len(window.touched() + window.fingers())))
   terminal.write(" koniec")
 "#;
     let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec\"\n";
@@ -39,6 +39,37 @@ fn w_testach_petla_przechodzi_raz() {
         let out = sowa(&dir, args, b"");
         assert_eq!(out.code, Some(0), "{:?}: {}{}", args, out.text(), out.stderr);
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Sama budowa: uruchamia ją dopiero symulator albo telefon.
+#[cfg(sowa_native)]
+#[test]
+fn aplikacja_na_iphone() {
+    let dir = project_with("okno-ios", TOML, "  window.show([0], 1)\n  terminal.write(\"x\")\n", "");
+    for (target, platform) in [("ios", 2), ("ios-simulator", 7)] {
+        let out = sowa(&dir, &["build", "--target", target], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        let app = dir.join(".sowa/ios/okno.app");
+        assert!(fs::read_to_string(app.join("Info.plist")).unwrap().contains("<string>app.sowa.okno</string>"));
+        // LC_BUILD_VERSION: numer polecenia, jego długość i platforma.
+        let exe = fs::read(app.join("okno")).unwrap();
+        let wanted: Vec<u8> = [0x32u32, 32, platform].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert!(exe[..4096].windows(12).any(|w| w == wanted), "{}", target);
+        let sign = std::process::Command::new("codesign").arg("--verify").arg(&app).output().unwrap();
+        assert!(sign.status.success(), "{}", String::from_utf8_lossy(&sign.stderr));
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    let dir = files("okno-ios-bez", &[("sowa.toml", TOML), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"x\")\n"), ("docs/README.md", "# O\n")]);
+    let out = sowa(&dir, &["build", "--target", "ios"], b"");
+    assert_eq!((out.code, out.stderr.contains("--target ios: aplikacja potrzebuje zasobu Window")), (Some(1), true), "{}", out.stderr);
+    fs::remove_dir_all(dir).unwrap();
+    let toml = format!("{}\n[resources]\nown = {{ type = \"Files\", dir = \"dane\" }}\n", TOML);
+    let main = "fn main(window: Window, own: Files)\n";
+    let code = format!("{}  window.show([len(own.list(\"\") as List<String> or [])], 1)\n", main);
+    let dir = files("okno-ios-pliki", &[("sowa.toml", &toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")]);
+    let out = sowa(&dir, &["build", "--target", "ios"], b"");
+    assert_eq!((out.code, out.stderr.contains("jeszcze nie działają na iPhonie")), (Some(1), true), "{}", out.stderr);
     fs::remove_dir_all(dir).unwrap();
 }
 

@@ -1,12 +1,12 @@
 # Przykładowy projekt: tetris
 
-Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS i w przeglądarce.
+Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS, w przeglądarce i na iPhonie. Gra się klawiszami, a palcem albo myszą przyciskami pod planszą.
 
-![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek](screenshot.png)
+![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek, a pod planszą pięć przycisków](screenshot.png)
 
 Przykład pokazuje:
 
-- uprawnienie `Window`: obraz to zwykła lista kolorów, a klawisze to teksty ([impl/main.impl.sowa](impl/main.impl.sowa), cała pętla gry ma 8 wierszy),
+- uprawnienie `Window`: obraz to zwykła lista kolorów, klawisze to teksty, a dotknięte miejsca to numery punktów obrazu ([impl/main.impl.sowa](impl/main.impl.sowa), cała pętla gry ma 9 wierszy),
 - grę jako czystą funkcję `step`: stan, klawisze i wylosowany klocek na wejściu, nowy stan na wyjściu. Dzięki temu całą grę sprawdzają zwykłe przykłady, bez okna ([src/game.sowa](src/game.sowa)),
 - rysowanie przez `replace_at`: obraz ma 60 tys. punktów i powstaje od nowa w każdej klatce ([impl/picture.impl.sowa](impl/picture.impl.sowa)),
 - litery zapisane w kodzie jako rysunki z kropek ([impl/font.impl.sowa](impl/font.impl.sowa)),
@@ -35,6 +35,14 @@ compiler/target/release/sowa run strona
 ```
 
 Adres: http://localhost:7777.
+
+Na iPhonie (macOS na Apple Silicon z Xcode, bez rustc). Gdy symulator jest włączony:
+
+```sh
+compiler/target/release/sowa build --target ios-simulator examples/tetris
+xcrun simctl install booted examples/tetris/.sowa/ios/tetris.app
+xcrun simctl launch booted app.sowa.tetris
+```
 
 Sprawdzenie:
 

@@ -23,6 +23,7 @@ mod dirs;
 mod docslock;
 mod dump;
 mod env;
+mod ios;
 mod lexer;
 mod fuse;
 mod gitlib;
@@ -124,6 +125,8 @@ check --ci also checks that the spec has not changed since the PR was approved a
   rustup target add wasm32-wasip1.
 --target js with build makes a JavaScript module .sowa/app.js with the functions from src/ that take no
   permissions, so that a web page can call them. --only total,discount picks the functions. It does not need rustc.
+--target ios with build makes an iPhone app .sowa/ios/NAME.app, and --target ios-simulator one for the simulator.
+  The program needs the Window resource and cannot use Files, ExecutableFiles, Server or Tcp yet. This works only on macOS on Apple Silicon and does not need rustc.
 --panic-abort (through rustc) is for a program with the Server resource: it is about 2% faster and about 10% smaller,
   but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
 --lang pl prints messages in Polish. To keep it that way, set SOWA_LANG=pl. Programs written in Sowa read
@@ -185,6 +188,8 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   rustup target add wasm32-wasip1.
 --target js przy build tworzy moduł JavaScriptu .sowa/app.js z funkcjami z src/ bez uprawnień, żeby mogła je
   wołać strona. --only total,discount wybiera funkcje. Nie potrzebuje rustc.
+--target ios przy build tworzy aplikację na iPhone'a .sowa/ios/NAZWA.app, a --target ios-simulator taką dla
+  symulatora. Program musi mieć zasób Window, a Files, ExecutableFiles, Server i Tcp jeszcze nie działają. Działa tylko na macOS na Apple Silicon i nie potrzebuje rustc.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 --version wypisuje wersję sowa.
@@ -311,8 +316,11 @@ fn main() -> ExitCode {
                 match t {
                     Some("wasm") => (o.wasm, o.js) = (true, false),
                     Some("js") => (o.wasm, o.js) = (false, true),
+                    Some("ios") => o.ios = Some(ios::Where::Phone),
+                    Some("ios-simulator") => o.ios = Some(ios::Where::Simulator),
                     _ => {
-                        eprintln!("{}", tr("--target: expected wasm or js, e.g. sowa build --target wasm", "--target: oczekiwano: wasm albo js, np. sowa build --target wasm"));
+                        eprintln!("{}", tr("--target: expected wasm, js, ios or ios-simulator, e.g. sowa build --target wasm",
+                            "--target: oczekiwano: wasm, js, ios albo ios-simulator, np. sowa build --target wasm"));
                         return ExitCode::from(2);
                     }
                 }
@@ -409,7 +417,7 @@ fn main() -> ExitCode {
             "--native działa z sowa run i sowa build (bez --release i --panic-abort)"));
         return ExitCode::from(2);
     }
-    if (o.wasm || o.js) && (o.native || panic_abort || cmd != "build") {
+    if (o.wasm || o.js || o.ios.is_some()) && (o.native || panic_abort || cmd != "build") {
         eprintln!("{}", tr("--target works with sowa build (without --native and --panic-abort)",
             "--target działa z sowa build (bez --native i --panic-abort)"));
         return ExitCode::from(2);
@@ -561,6 +569,8 @@ struct Opts {
     wasm: bool,
     // Moduł JavaScriptu z funkcjami bez uprawnień.
     js: bool,
+    // Aplikacja na iPhone'a albo do symulatora.
+    ios: Option<ios::Where>,
     // --only przy --target js: funkcje, które woła strona. Puste: wszystkie.
     only: Vec<String>,
     // Argumenty programu po `--`.
@@ -573,7 +583,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> 
     if cmd == "check" {
         runtime::pools_on();
     }
-    let rustc = (cmd == "build" && !o.native || o.release).then(rust::Rustc::find);
+    let rustc = (cmd == "build" && !o.native && o.ios.is_none() || o.release).then(rust::Rustc::find);
     let mut proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
@@ -751,6 +761,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> 
             vm::run_main(&proj, &env, &check::resource_names(&proj, "resources"), fakes)
         };
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
+    }
+    if let Some(at) = o.ios {
+        check_fakes(&proj, fakes)?;
+        let app = ios::build(&proj, &env, &check::resource_names(&proj, "resources"), fakes, &out_dir, at)?;
+        println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, app.display()));
+        return Ok(ExitCode::SUCCESS);
     }
     #[cfg(sowa_native)]
     if cmd == "build" && o.native {

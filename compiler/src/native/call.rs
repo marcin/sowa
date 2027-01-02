@@ -408,6 +408,7 @@ impl<'a> Low<'a> {
             ("read" | "read_line" | "url" | "token", 0) => Kt::Str,
             ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
+            ("touched" | "fingers", 0) => Kt::list(Kt::Int),
             ("chunks", 0) => Kt::list(Kt::Bytes),
             ("is_open" | "needs_tls", 0) => Kt::Bool,
             ("choice", 1) => vs[1].t.elem(),

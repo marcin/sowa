@@ -107,13 +107,13 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]),
     ("ExecutableFiles", &["write"]),
-    ("Window", &["is_open", "show", "set_title", "pressed", "held"]),
+    ("Window", &["is_open", "show", "set_title", "pressed", "held", "touched", "fingers"]),
     ("Speaker", &["play"]),
     ("Threads", &["map"]),
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 42] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 44] = [
     ("Clock", "utc", &[], &["DateTime"]),
     ("Clock", "sleep", &["ms"], &[]),
     ("Random", "token", &[], &["String"]),
@@ -142,6 +142,8 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 42] = [
     ("Window", "set_title", &["text"], &[]),
     ("Window", "pressed", &[], &["List<String>"]),
     ("Window", "held", &[], &["List<String>"]),
+    ("Window", "touched", &[], &["List<Int>"]),
+    ("Window", "fingers", &[], &["List<Int>"]),
     ("Speaker", "play", &["samples"], &[]),
     ("Tcp", "url", &[], &["String"]),
     ("Tcp", "needs_tls", &[], &["Bool"]),

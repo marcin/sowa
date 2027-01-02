@@ -26,6 +26,7 @@ sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --relea
 sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app, bez rustc (macOS, Apple Silicon)
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
+sowa build --target ios [KATALOG]  # aplikacja na iPhone'a KATALOG/.sowa/ios/NAZWA.app, bez rustc; ios-simulator: dla symulatora
 sowa build --target js [KATALOG]   # moduł JavaScriptu KATALOG/.sowa/app.js z funkcjami z src/ bez uprawnień, bez rustc; --only a,b wybiera funkcje
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
@@ -282,7 +283,7 @@ Kawałek ze złym przypuszczeniem może trafić na pętlę, która prawie nigdy 
 Pętla nie jest dzielona, gdy przechodzi w niej z obrotu do obrotu numer, który zmienia się zawsze i nigdzie nie wraca do zera, np. `i = i + 1` w pętli wewnętrznej. Nie da się go zgadnąć, więc praca kawałków zawsze by przepadała.
 
 - `SOWA_PAR=1` przy `sowa build` wypisuje wiersz dla każdej pętli, którą generator próbował podzielić: `convolve: pętla równoległa` albo `rank: pętla zwykła, bo w wątkach nie działa jeszcze: sort_by (w funkcji lowest)`. Pętli, której podzielić się nie da, bo każdy obrót zależy od poprzednich, tu nie ma.
-- `SOWA_THREADS=1` przy uruchomieniu programu wyłącza wątki, a `SOWA_THREADS=n` ustawia ich liczbę.
+- `SOWA_THREADS=1` przy uruchomieniu programu wyłącza wątki, a `SOWA_THREADS=n` ustawia ich liczbę. Serwer z `processes` ma przy `SOWA_THREADS=1` jeden proces.
 - `SOWA_THREADS=test` dzieli na bardzo małe kawałki każdą pętlę, którą się da. `tests/petle.rs` porównuje tak wynik z `sowa run`, przy 1, 2, 7 i 20 wątkach także. Wszystkie małe programy sprawdza `SOWA_THREADS=test python3 tests/natywny/run.py target/release/sowa --tryb release`.
 
 Duża lista w stanie pętli ogranicza podział. Lista jest wspólna tylko do pierwszej zmiany, więc kawałek, który robi na niej `replace_at`, kopiuje ją całą. Kopie ze wszystkich kawałków mogą mieć razem najwyżej 256 MB (`COPIES` w `mod par` w `src/runtime.rs`), a kopiowanie może trwać najwyżej połowę tego co praca kawałka. Gdy stan jest duży, kawałki są większe i jest ich mniej, a gdy wyszłoby ich mniej niż 4, pętla idzie po kolei, w miejscu i bez kopii. Listy, które pętla tylko wydłuża i zarazem czyta, kawałek oddaje od razu po pracy, więc mogą zająć razem 512 MB. Ile bajtów ma wartość, mówi `Val::weight`. Pilnuje tego test `duza_lista_nie_mnozy_pamieci` w `tests/petle.rs`.

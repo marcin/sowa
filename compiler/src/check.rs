@@ -840,7 +840,16 @@ impl<'a> Ck<'a> {
                             None => continue,
                         },
                         ("static", _) => t!("must be a directory with the page files, e.g. \"{}/public\"", "musi być katalogiem z plikami strony, np. \"{}/public\"", self.p.impl_dir),
-                        _ => tr("is not a field of Server (the fields are listen, cors, static and only)", "nie jest polem Server (są listen, cors, static i only)").into(),
+                        ("processes", Value::Int(1)) => continue,
+                        ("processes", Value::Int(2..=256)) if sec == "resources" => match self.shared() {
+                            Some(m) => m,
+                            None => continue,
+                        },
+                        ("processes", Value::Int(2..=256)) => continue,
+                        ("processes", _) => tr("must be a whole number from 1 to 256", "musi być liczbą całkowitą od 1 do 256").into(),
+                        ("log", Value::Bool(_)) => continue,
+                        ("log", _) => tr("must be true or false", "musi być true albo false").into(),
+                        _ => tr("is not a field of Server (the fields are listen, cors, static, processes, log and only)", "nie jest polem Server (są listen, cors, static, processes, log i only)").into(),
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
@@ -904,6 +913,23 @@ impl<'a> Ck<'a> {
                 );
             }
         }
+    }
+
+    // Dlaczego serwer nie może działać w kilku procesach. Program jest pisany tak, jakby zapytania szły po jednym, a tego
+    // pilnuje tylko jeden proces. Baza za Tcp sama pilnuje swoich danych.
+    fn shared(&self) -> Option<String> {
+        self.p.toml.get("resources")?.iter().find_map(|e| {
+            let ty = e.value.str("type")?;
+            let why = match ty {
+                "Db" => tr("another process could change the data between get and save", "między get a save mógłby wejść inny proces"),
+                "Files" | "ExecutableFiles" if e.value.get("dir").is_some() => {
+                    tr("another process could change a file between read and write", "między read a write mógłby wejść inny proces")
+                }
+                "Window" => tr("a window belongs to one process", "okno należy do jednego procesu"),
+                _ => return None,
+            };
+            Some(t!("cannot be used with {} ({}): {}", "nie działa razem z {} ({}): {}", e.key, ty, why))
+        })
     }
 
     // Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program,

@@ -26,7 +26,7 @@ pub fn run(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> Re
             // SAFETY: pamięć zostaje do końca procesu, a dane i kod opisują ten sam program.
             unsafe {
                 help::overflow::catch();
-                help::start(data, code, ones);
+                help::start(data, code, ones, false);
             }
             Ok(())
         });
