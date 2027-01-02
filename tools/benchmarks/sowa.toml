@@ -1,0 +1,3 @@
+# Sowa na tle innych języków w publicznych benchmarkach. Uruchamia go run.sh.
+[project]
+name = "benchmarks"

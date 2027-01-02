@@ -1,0 +1,34 @@
+type Result
+  desc Jeden pomiar: co było mierzone, w jakim języku i ile milisekund trwało.
+
+  column: String
+  language: String
+  ms: Float(value >= 0)
+
+type BadLine
+  line: String
+
+fn read_results(text: String) -> List<Result> | BadLine
+  desc Czyta linie z run.sh: kolumna, język i czas z jednostką, czyli s, ms albo µs.
+
+  example read_results("5 tys.;Rust;8.3ms\n5 tys.;Ruby;1.5s\n") == [
+    Result(column: "5 tys.", language: "Rust", ms: 8.3),
+    Result(column: "5 tys.", language: "Ruby", ms: 1500.0),
+  ]
+  example read_results("5 tys.;Rust;szybko\n") == BadLine(line: "5 tys.;Rust;szybko")
+
+fn table(results: List<Result>(len(value) > 0)) -> String
+  desc
+    Tabela w Markdownie: w wierszach języki od najszybszego w ostatniej kolumnie, w kolumnach mediany.
+    Sowa jest pogrubiona.
+
+  example
+    rust = Result(column: "5 tys.", language: "Rust", ms: 8.3)
+    sowa = Result(column: "5 tys.", language: "Sowa", ms: 11.42)
+    table([sowa, rust]) == "| Język | 5 tys. |\n|---|---:|\n| Rust | 8,3 ms |\n| **Sowa** | **11,4 ms** |\n"
+
+fn median(values: List<Float>(len(value) > 0)) -> Float
+  desc Środkowa wartość, a przy parzystej liczbie wartości średnia z dwóch środkowych.
+
+  example median([3.0, 1.0, 2.0]) == 2.0
+  example median([4.0, 1.0, 2.0, 3.0]) == 2.5

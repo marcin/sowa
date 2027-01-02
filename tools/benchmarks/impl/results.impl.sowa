@@ -1,0 +1,78 @@
+fn read_results(text: String) -> List<Result> | BadLine
+  var out = []
+  for raw in split(text, "\n").filter(x => x != "")
+    words = split(raw, ";")
+    if len(words) != 3
+      return BadLine(line: raw)
+    ms = milliseconds(at(words, 2)) as Float(value >= 0) or return BadLine(line: raw)
+    out = out + [Result(column: at(words, 0), language: at(words, 1), ms: ms)]
+  return out
+
+// Jednostki są w tej kolejności, bo ms i µs też kończą się na s.
+fn milliseconds(text: String) -> Float | NotANumber
+  for unit in [Unit(name: "ms", ms: 1.0), Unit(name: "µs", ms: 0.001), Unit(name: "s", ms: 1000.0)]
+    parts = split(text, unit.name)
+    if len(parts) == 2 && at(parts, 1) == ""
+      number = try parse_float(at(parts, 0))
+      return number * unit.ms
+  return NotANumber
+
+type Unit
+  name: String
+  ms: Float
+
+type Row
+  language: String
+  times: List<Time>
+
+type Time = Median(ms: Float) | Missing
+
+fn table(results: List<Result>(len(value) > 0)) -> String
+  columns = distinct(results.map(r => r.column))
+  languages = distinct(results.map(r => r.language))
+  var rows = languages.map(l => Row(language: l, times: columns.map(c => time(l, c, results))))
+  var i = 0
+  while i < len(columns)
+    column = i
+    rows = sort_by(rows, r => order(at(r.times, column)))
+    i = i + 1
+  return "| Język | " + join(columns, " | ") + " |\n|---|" + join(columns.map(_ => "---:|"), "") + "\n" + join(rows.map(r => line(r)), "")
+
+fn time(language: String, column: String, results: List<Result>) -> Time
+  times = results.filter(r => r.language == language && r.column == column).map(r => r.ms)
+  some = times as List<Float>(len(value) > 0) or return Missing
+  return Median(ms: median(some))
+
+// Brak pomiaru jest na końcu.
+fn order(time: Time) -> Float
+  match time
+    Median m => return m.ms
+    Missing => return 1000000000.0
+
+fn line(row: Row) -> String
+  var mark = ""
+  if starts_with(row.language, "Sowa")
+    mark = "**"
+  bold = mark
+  return "| " + join([bold + row.language + bold] + row.times.map(t => cell(t, bold)), " | ") + " |\n"
+
+fn cell(time: Time, mark: String) -> String
+  match time
+    Median m => return mark + to_text_ms(m.ms) + mark
+    Missing => return "–"
+
+// Jedno miejsce po przecinku do 100 ms, całe milisekundy do 10 s, a dalej sekundy.
+fn to_text_ms(ms: Float) -> String
+  if ms < 100
+    tenths = floor(ms * 10 + 0.5)
+    return to_string(tenths / 10) + "," + to_string(tenths % 10) + " ms"
+  if ms < 10000
+    return to_string(round(ms, 0)) + " ms"
+  return to_string(round(ms / 1000, 0)) + " s"
+
+fn median(values: List<Float>(len(value) > 0)) -> Float
+  sorted = sort_by(values, v => v)
+  half = len(sorted) / 2
+  if len(sorted) % 2 == 1
+    return at(sorted, half)
+  return (at(sorted, half - 1) + at(sorted, half)) / 2

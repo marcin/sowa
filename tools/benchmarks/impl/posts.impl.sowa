@@ -1,0 +1,21 @@
+fn posts(count: Int(value >= 0)) -> List<Post>(len(value) == count)
+  names = split("docker python javascript golang rust java kafka redis postgres mongodb mysql cassandra react vue angular svelte flask django asp.net spring express flutter unreal godot wasm tutorial course game", " ")
+  var out = []
+  var random = 1
+  var i = 0
+  while i < count
+    var tags = []
+    random = next_random(random)
+    size = 4 + random % 2
+    while len(tags) < size
+      random = next_random(random)
+      tag = at(names, random % len(names))
+      if not contains(tags, tag)
+        tags = tags + [tag]
+    out = out + [Post(_id: "post" + to_string(i), title: "Post number " + to_string(i), tags: tags)]
+    i = i + 1
+  return out
+
+// Generator Lehmera: z tej samej liczby zawsze wychodzi ten sam ciąg.
+fn next_random(random: Int) -> Int
+  return random * 48271 % 2147483647

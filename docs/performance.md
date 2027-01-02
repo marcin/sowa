@@ -1,6 +1,6 @@
 # Szybkość
 
-Pomiary Sowy na tle Blooda i Rusta. Jak od razu pisać szybkie programy, mówi [optimizing-programs.md](optimizing-programs.md).
+Pomiary Sowy na tle Blooda, Rusta i innych języków. Jak od razu pisać szybkie programy, mówi [optimizing-programs.md](optimizing-programs.md).
 
 ## Sowa i Blood
 
@@ -73,6 +73,52 @@ Odpowiedzi na sekundę. Każdy serwer ma 4 rdzenie i odpowiada pustą treścią:
 - **Programy innych frameworków są z tego rankingu**, z ich ustawieniami. Tylko wiersze „4 procesy po jednym wątku” to nasza zmiana: ten sam program uruchomiony cztery razy na jednym porcie.
 - **Pomiar jest z 2 stycznia 2027**, w układzie jak w rankingu: Linux w Dockerze na Apple M3 Ultra, serwer na 4 rdzeniach, a klient `zrk` na 12 innych. W tabeli jest środkowy wynik z 3 prób po 2 sekundy. Ten sam serwer daje w kolejnych próbach wyniki różne najwyżej o 15%.
 - **To tylko koszt samego serwera.** Program, który pyta bazę, zależy głównie od bazy ([pomiar z SQLite](#sowa-i-blood)).
+
+## Sowa i inne języki
+
+Dwa programy z publicznych benchmarków, napisane w Sowie tak, żeby robiły to samo co ich odpowiedniki. **Na jednym wątku Sowa jest trochę wolniejsza od Rusta: o 4% przy liczeniu π, a przy podobnych wpisach o 9% na dużych danych i o 40% na małych.** Podobne wpisy znajduje 2–3 razy szybciej niż Swift, ponad 3 razy szybciej niż Bun i ok. 7–11 razy szybciej niż Node.
+
+**Liczenie π ze wzoru Leibniza**, z benchmarku [speed-comparison](https://github.com/niklas-heer/speed-comparison). Jedna pętla na liczbach `Float`, czas całego programu od startu do końca:
+
+| Język | 1 mld kroków |
+|---|---:|
+| C | 257 ms |
+| Java | 637 ms |
+| Rust | 736 ms |
+| **Sowa** | **762 ms** |
+| Node | 953 ms |
+| Bun | 1064 ms |
+| Python | 30 s |
+| Ruby | 46 s |
+
+**Pięć najbardziej podobnych wpisów dla każdego wpisu**, z benchmarku [related_post_gen](https://github.com/zupat/related_post_gen). Listy, słownik i pętle w pętli, samo liczenie bez czytania i zapisu JSON-a, na jednym wątku:
+
+| Język | 5 tys. | 20 tys. | 60 tys. |
+|---|---:|---:|---:|
+| Rust | 8,7 ms | 110 ms | 952 ms |
+| C | 9,0 ms | 114 ms | 982 ms |
+| **Sowa** | **12,2 ms** | **127 ms** | **1038 ms** |
+| Swift | 23,7 ms | 372 ms | 2918 ms |
+| Bun | 40,0 ms | 545 ms | 5050 ms |
+| Node | 82,0 ms | 873 ms | 11 s |
+| Python | 617 ms | 9570 ms | – |
+| Ruby | 1495 ms | 24 s | – |
+
+Te same dane na wszystkich rdzeniach. Program w Sowie jest ten sam, a w Ruście to osobna wersja, `rust_con`:
+
+| Język | 5 tys. | 20 tys. | 60 tys. |
+|---|---:|---:|---:|
+| Rust | 2,3 ms | 8,0 ms | 48,3 ms |
+| **Sowa** | **4,2 ms** | **15,8 ms** | **76,9 ms** |
+
+- **C liczy π szybciej, bo ma w ustawieniach benchmarku `-fassociative-math`.** Kompilator może wtedy zmienić kolejność dodawania i liczyć kilka wyrazów naraz. Rust i Sowa dodają dokładnie w tej kolejności, co w kodzie.
+- **Na wszystkich rdzeniach Rust jest 1,6–2 razy szybszy.** Sowa przygotowuje dane na jednym wątku, a pętlę dzieli tylko na 20 szybkich rdzeni z 28.
+- **Swift nie ma wyniku w pierwszej tabeli**, bo jego program liczy π inaczej niż pozostałe.
+- **Programy w innych językach są z tych benchmarków, bez zmian i z ich ustawieniami.** Wynik Sowy w drugim programie jest taki sam jak wynik Rusta, bajt w bajt. Dane generujemy sami, według tego samego opisu.
+- **Pomiar jest z 2 stycznia 2027**, z Apple M3 Ultra (28 rdzeni), po `sowa build`. W tabelach są mediany: z 3 prób dla π, a dla wpisów z 5 (Sowa, C, Rust) albo 3 (Swift, Node, Bun). Python, Ruby i największe dane w Swifcie, Node i Bunie to jedna próba. Trzy pełne pomiary po kolei różniły się zwykle o mniej niż 5%, a najwięcej, o 11–17%, w C przy π, w Rubym i Pythonie oraz w Ruście przy 2 ms.
+- **Wersje:** Rust 1.100.0, clang 17, Java 24.0.2, Swift 6.2.4, Node 22.23.5, Bun 1.4.3, Python 3.15.2, Ruby 3.4.7.
+
+Programy są w [examples/benchmarks](../examples/benchmarks/), a pomiar powtarza `tools/benchmarks/run.sh`. Pobiera programy w innych językach i pomija te języki, których nie ma na komputerze.
 
 ## Sowa i Rust pisany ręcznie
 

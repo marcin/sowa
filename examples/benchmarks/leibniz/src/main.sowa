@@ -1,0 +1,8 @@
+fn main(terminal: Terminal, files: Files)
+  desc Liczy π ze wzoru Leibniza. Liczbę kroków czyta z rounds.txt.
+
+fn pi(rounds: Int(value >= 0)) -> Float
+  desc Przybliżenie π z rounds + 1 pierwszych wyrazów: 4 · (1 − 1/3 + 1/5 − 1/7 + …).
+
+  example pi(0) == 4.0
+  example round(pi(1000), 2) == 3.14

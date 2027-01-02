@@ -1,0 +1,134 @@
+fn main(terminal: Terminal, files: Files, clock: Clock)
+  text = files.read("posts.json") as String or
+    terminal.write_error("cannot read posts.json\n")
+    terminal.exit(1)
+    return
+  posts = text as List<Post> or
+    terminal.write_error("posts.json has an unexpected format\n")
+    terminal.exit(1)
+    return
+  start = clock.elapsed_ms()
+  related = related_posts(posts)
+  took = clock.elapsed_ms() - start
+  terminal.write("Processing time (w/o IO): " + to_string(round(took, 3)) + "ms\n")
+  match files.write("related_posts_sowa.json", to_json(related))
+    FileSaved => return
+    FileError =>
+      terminal.write_error("cannot write related_posts_sowa.json\n")
+      terminal.exit(1)
+
+fn related_posts(posts: List<Post>) -> List<RelatedPosts>(len(value) == len(posts))
+  tags = tag_numbers(posts)
+  by_tag = posts_by_tag(tags)
+  none = same_bytes(0, len(posts))
+  var out = []
+  var i = 0
+  while i < len(posts)
+    out = out + [related_to(i, posts, at(tags, i), by_tag, none)]
+    i = i + 1
+  return out
+
+fn related_to(i: Int, posts: List<Post>, tags: List<Int>, by_tag: List<List<Int>>, none: Bytes) -> RelatedPosts
+  post = at(posts, i)
+  return RelatedPosts(_id: post._id, tags: post.tags, related: closest(i, tags, by_tag, none).map(p => at(posts, p)))
+
+// Numery pięciu wpisów, które mają najwięcej wspólnych tagów z wpisem i. Przy równej liczbie wygrywa wcześniejszy.
+// Wolne miejsce na liście to sam wpis i, bo on dostaje zero wspólnych tagów.
+fn closest(i: Int, tags: List<Int>, by_tag: List<List<Int>>, none: Bytes) -> List<Int>
+  shared = replace_at(shared_tags(tags, by_tag, none), i, 0)
+  var best = [i, i, i, i, i]
+  var least = 0
+  var post = next_above(least, shared, 0)
+  while post < len(shared)
+    best = sorted_in(replace_at(best, 4, post), shared)
+    least = at(shared, at(best, 4))
+    post = next_above(least, shared, post + 1)
+  if least == 0
+    return filled(best.filter(p => p != i), i, len(shared))
+  return best
+
+// Ile wspólnych tagów ma każdy wpis.
+fn shared_tags(tags: List<Int>, by_tag: List<List<Int>>, none: Bytes) -> Bytes
+  var shared = none
+  for tag in tags
+    shared = one_more(shared, at(by_tag, tag))
+  return shared
+
+fn one_more(counts: Bytes, posts: List<Int>) -> Bytes
+  var out = counts
+  for post in posts
+    out = replace_at(out, post, at(out, post) + 1)
+  return out
+
+// Pierwszy wpis od numeru from, który ma więcej niż least wspólnych tagów.
+fn next_above(least: Int, shared: Bytes, from: Int) -> Int
+  var post = from
+  while post < len(shared) && at(shared, post) <= least
+    post = post + 1
+  return post
+
+// Przesuwa ostatni wpis przed te, które mają mniej wspólnych tagów.
+fn sorted_in(posts: List<Int>, shared: Bytes) -> List<Int>
+  var out = posts
+  last = at(posts, len(posts) - 1)
+  var place = len(posts) - 1
+  while place > 0 && at(shared, at(out, place - 1)) < at(shared, last)
+    out = replace_at(out, place, at(out, place - 1))
+    place = place - 1
+  return replace_at(out, place, last)
+
+// Gdy za mało wpisów ma wspólny tag, listę uzupełniają pierwsze z pozostałych.
+fn filled(best: List<Int>, i: Int, count: Int) -> List<Int>
+  var out = best
+  var post = 0
+  while len(out) < 5 && post < count
+    if post != i && not contains(out, post)
+      out = out + [post]
+    post = post + 1
+  return out
+
+// Tagi każdego wpisu jako kolejne numery od 0.
+fn tag_numbers(posts: List<Post>) -> List<List<Int>>
+  var numbers = empty_map()
+  var out = []
+  for post in posts
+    var row = []
+    for tag in post.tags
+      number = get(numbers, tag) as Int or len(numbers)
+      numbers = put(numbers, tag, number)
+      row = row + [number]
+    out = out + [row]
+  return out
+
+// Pod numerem tagu: numery wpisów, które go mają.
+fn posts_by_tag(tags: List<List<Int>>) -> List<List<Int>>
+  count = tag_count(tags)
+  var out = []
+  var tag = 0
+  while tag < count
+    out = out + [posts_with(tag, tags)]
+    tag = tag + 1
+  return out
+
+fn tag_count(tags: List<List<Int>>) -> Int
+  var count = 0
+  for row in tags
+    for tag in row
+      count = max(count, tag + 1)
+  return count
+
+fn posts_with(tag: Int, tags: List<List<Int>>) -> List<Int>
+  var out = []
+  var post = 0
+  for row in tags
+    if contains(row, tag)
+      out = out + [post]
+    post = post + 1
+  return out
+
+fn same_bytes(byte: Int, count: Int) -> Bytes
+  var out = bytes([byte])
+  while len(out) < count
+    out = out + out
+  return slice(out, 0, count)
+

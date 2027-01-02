@@ -1,0 +1,19 @@
+fn main(terminal: Terminal, files: Files)
+  text = files.read("rounds.txt") as String or ""
+  rounds = parse_int(trim(text)) as Int(value >= 0) or
+    terminal.write_error("rounds.txt must contain a number\n")
+    terminal.exit(1)
+    return
+  terminal.write(to_string(pi(rounds)) + "\n")
+
+fn pi(rounds: Int(value >= 0)) -> Float
+  var sum = 1.0
+  var sign = 1.0
+  var divisor = 1.0
+  var i = 0
+  while i < rounds
+    sign = 0.0 - sign
+    divisor = divisor + 2.0
+    sum = sum + sign / divisor
+    i = i + 1
+  return sum * 4.0
