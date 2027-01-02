@@ -3798,7 +3798,7 @@ impl<'a> Gen<'a> {
                 | "char" | "to_hex" | "password_hash" => Rt::Str,
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Rt::Bool,
-                "bytes" | "to_bytes" | "slice" => Rt::Bytes,
+                "bytes" | "to_bytes" | "slice" | "sha256" => Rt::Bytes,
                 "replace_at" => match first {
                     Some(t @ (Rt::Bytes | Rt::List(_))) => t,
                     t => t.unwrap_or(Rt::Dyn).of_unknown(),

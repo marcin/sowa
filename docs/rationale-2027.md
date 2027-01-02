@@ -645,7 +645,7 @@ Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
 - **Wymaga uprawnienia.** `Server` z adresem w `sowa.toml` mówi człowiekowi, że program słucha w sieci. Biblioteka nie ma własnych uprawnień.
 - **Musi chronić każdy program.** Ustawień ciasteczek i odpowiedzi 403 dla obcej strony nie da się wyłączyć w nieczytanym `impl/`.
 - **Musi znać typy aplikacji.** `sowa check` zna pola `Request` i warianty `Response`, więc zła nazwa odpowiedzi to błąd kompilacji.
-- **Wolniejsza wersja w Sowie byłaby mniej bezpieczna**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01): kto wykradł bazę, zgaduje hasła szybkim programem, więc wolny skrót po naszej stronie oznacza słabszą ochronę przy tym samym czekaniu. Samo długie liczenie już nie wystarcza, bo przenosi je na inne rdzenie [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). Obrazki i PDF-y pisze się więc w Sowie, a gdy to za wolne, jako [biblioteki w Ruście](libraries.md#kod-w-ruście), które na razie nie mogą być z gita i liczą na miejscu.
+- **Wolniejsza wersja w Sowie byłaby mniej bezpieczna**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01): kto wykradł bazę, zgaduje hasła szybkim programem, więc wolny skrót po naszej stronie oznacza słabszą ochronę przy tym samym czekaniu. Samo długie liczenie już nie wystarcza, bo przenosi je na inne rdzenie [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). Obrazki i PDF-y pisze się więc w Sowie, a gdy to za wolne, jako [biblioteki w Ruście](libraries.md#kod-w-ruście), które na razie nie mogą być z gita i liczą na miejscu. Jedyny wyjątek to [`sha256`](#skrót-danych-sha256-2027-01-02).
 
 ### Odrzucone
 
@@ -1052,6 +1052,35 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 ### Otwarte pytania
 
 - **Osobny typ na chwilę w UTC.** Dziś kompilator nie wykryje porównania `clock.utc()` z `clock.now()`. Osobny typ by je wykrył, ale to jeszcze jedno pojęcie do poznania.
+
+## Skrót danych: `sha256` (2027-01-02)
+
+**Stan: zrobione.** Opis: [Bajty i bity](design.md#bajty-i-bity-bytes).
+
+### Problem
+
+SHA-256 liczyła biblioteka `crypto`, w samej Sowie ok. 120 MB/s. Serwer, który liczy skrót przesłanego pliku, spędzał na tym ok. 88% czasu i obsługiwał ok. 6 razy mniej zapytań niż program w Ruście (Axum).
+
+### Decyzja
+
+`sha256(b)` to funkcja w języku i liczy ją runtime. **To świadomy wyjątek od [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01)**, według której samo długie liczenie nie wystarcza. Powody:
+
+- **Runtime i tak ma SHA-256**, bo potrzebuje go `password_hash`. Dochodzi sama nazwa i użycie instrukcji procesora.
+- **Biblioteka tej szybkości nie osiągnie.** Procesory mają do SHA-256 osobne instrukcje, a Sowa do nich nie sięga. Z nimi program z `sowa build` liczy ok. 1,4 GB/s (Linux, x86-64), czyli ponad 10 razy szybciej.
+- **Algorytm jest jeden i się nie zmieni.** Wynik zależy tylko od bajtów, więc nie ma ustawień ani nowych wersji.
+
+Reszta kryptografii, także HMAC, SHA-384 i SHA-512, zostaje w `crypto`. Ta biblioteka traci własne `sha256` i używa wbudowanego, żeby nie było dwóch.
+
+Zalecenie dla haseł się nie zmienia: służy do nich `password_hash`, bo zwykły skrót da się zgadywać miliardami na sekundę.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| szybszy kod w bibliotece | dwie próby: jedna dała tyle samo, druga wychodziła poza zakres `Int` |
+| kod w Ruście w bibliotece z gita | kompilator go nie sprawdza, a dziś w ogóle na to [nie pozwala](libraries.md#kod-w-ruście) |
+| `sha256` także w `crypto` | dwie nazwy na to samo |
+| liczenie w osobnym wątku serwera, jak `password_hash` | 1 MB trwa poniżej 1 ms, a przekazanie pracy też kosztuje |
 
 ## Biblioteka `crypto` (2027-01-01)
 

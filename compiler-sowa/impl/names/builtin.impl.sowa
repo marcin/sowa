@@ -92,6 +92,7 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
     "to_text" => return BuiltinFn(arity: 1, lambda: false)
     "to_hex" => return BuiltinFn(arity: 1, lambda: false)
     "slice" => return BuiltinFn(arity: 3, lambda: false)
+    "sha256" => return BuiltinFn(arity: 1, lambda: false)
     "password_hash" => return BuiltinFn(arity: 2, lambda: false)
     "password_matches" => return BuiltinFn(arity: 2, lambda: false)
     "bit_and" => return BuiltinFn(arity: 2, lambda: false)

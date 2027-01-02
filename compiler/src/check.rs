@@ -1985,7 +1985,7 @@ impl<'a> Ck<'a> {
                         let el = arg(0, sc).and_then(|t| self.elem(&t))?;
                         self.base(&el, 0).filter(|k| is_num(k)).map(|k| named(&k))
                     }
-                    "bytes" | "to_bytes" | "slice" => n("Bytes"),
+                    "bytes" | "to_bytes" | "slice" | "sha256" => n("Bytes"),
                     "empty_map" => n("Map"),
                     "drop_key" => arg(0, sc),
                     "has_key" => n("Bool"),
@@ -2822,7 +2822,7 @@ impl<'a> Ck<'a> {
             "sqrt" => &[&["Int", "Float"]],
             "get" | "put" | "drop_key" | "has_key" | "keys" | "values" => &[&["Map"]],
             "group_by" | "sort_by" | "bytes" | "sum" | "distinct" => &[&["List"]],
-            "to_text" | "to_hex" => &[&["Bytes"]],
+            "to_text" | "to_hex" | "sha256" => &[&["Bytes"]],
             "slice" => &[&["Bytes"], &["Int"], &["Int"]],
             "len" => &[&["String", "List", "Map", "Bytes"]],
             "at" | "replace_at" => &[&["List", "Bytes"], &["Int"]],

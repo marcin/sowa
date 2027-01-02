@@ -407,12 +407,18 @@ mod bootstrap {
             ],
         ),
         ("pominiete", DROPPED),
+        ("sha256", SHA256),
     ];
     // Programy, które natywny.rs uruchamia.
     const DROPPED: &[(&str, &str)] = &[
         ("sowa.toml", include_str!("natywny/dropped_values/sowa.toml")),
         ("src/main.sowa", include_str!("natywny/dropped_values/src/main.sowa")),
         ("impl/main.impl.sowa", include_str!("natywny/dropped_values/impl/main.impl.sowa")),
+    ];
+    const SHA256: &[(&str, &str)] = &[
+        ("sowa.toml", include_str!("natywny/sha256/sowa.toml")),
+        ("src/main.sowa", include_str!("natywny/sha256/src/main.sowa")),
+        ("impl/main.impl.sowa", include_str!("natywny/sha256/impl/main.impl.sowa")),
     ];
     const MIN_MAX: &[(&str, &str)] = &[
         ("sowa.toml", include_str!("natywny/mniejsza_i_wieksza/sowa.toml")),
@@ -745,7 +751,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 (
                     "impl/main.impl.sowa",
                     "fn main(terminal: Terminal, rnd: Random)\n  a = password_hash(\"a\")\n  b = password_hash(1, rnd.token())\n  c = password_matches(\"a\", [b]) + 1\n  \
-                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d))\n",
+                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d) + to_hex(sha256(\"a\")) + sha256())\n",
                 ),
             ],
         ),
