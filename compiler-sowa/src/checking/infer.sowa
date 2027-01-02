@@ -14,34 +14,34 @@ type MaybeOperation = NoOperation
   | Operation(cap: String, params: List<String>, silent: Bool)
   desc Metoda Terminal, Files, ExecutableFiles, Window, Speaker, Tcp, Http albo bazy. silent: nie ma wyniku.
 
-fn type_of(s: State, e: Expr) -> MaybeType
+fn type_of(s: checking.State, e: Expr) -> MaybeType
   desc
     Stałe, zmienne, pola, wywołania, konstruktory, operatory, `as`, `with`, `try` i metody list.
     W innych razach NoType.
 
-fn local_type(s: State, e: Expr) -> MaybeType
+fn local_type(s: checking.State, e: Expr) -> MaybeType
   desc Typ nowej zmiennej. Uprawnienia idą dalej tylko przez nazwę parametru, więc zmienna go nie dostaje.
 
-fn lambda_type(s: State, lambda: Expr, item: MaybeType) -> MaybeType
+fn lambda_type(s: checking.State, lambda: Expr, item: MaybeType) -> MaybeType
   desc Typ wyniku lambdy `x => wyrażenie` dla elementu danego typu; blok i nieznane typy dają NoType.
 
-fn kind_of(s: State, e: Expr) -> String
+fn kind_of(s: checking.State, e: Expr) -> String
   desc Podstawa typu wyrażenia (Int, String, List, nazwa rekordu...), a gdy typ jest nieznany, pusty tekst.
 
-fn types_of(s: State, items: List<Expr>) -> List<Typed>
+fn types_of(s: checking.State, items: List<Expr>) -> List<Typed>
   desc Typy wyrażeń, każdy raz, z pierwszym wyrażeniem, które taki ma.
 
-fn misfit(s: State, want: TypeExpr, e: Expr) -> Misfit
+fn misfit(s: checking.State, want: TypeExpr, e: Expr) -> Misfit
 
-fn to_real(s: State, real: TypeExpr, e: Expr) -> Text
+fn to_real(s: checking.State, real: TypeExpr, e: Expr) -> Text
   desc Podpowiedź przy Int w miejscu na typ real. Gdy widać, która to liczba, jest w podpowiedzi.
 
-fn int_in(s: State, e: Expr) -> String
+fn int_in(s: checking.State, e: Expr) -> String
   desc Zapis pierwszego Int w wyrażeniu albo w liście, a gdy go nie ma, pusty tekst.
 
-fn unhandled(s: State, e: Expr, want: MaybeType, what: Text) -> Text
+fn unhandled(s: checking.State, e: Expr, want: MaybeType, what: Text) -> Text
   desc
     Komunikat o wywołaniu, które może zwrócić błąd, w miejscu, w którym ten błąd się nie mieści. Zmiennej to
     nie dotyczy: mógł ją wcześniej sprawdzić `is`. Z pól liczą się tylko te, które mogą mieć NoValue.
 
-fn operation(s: State, object: Expr, name: String) -> MaybeOperation
+fn operation(s: checking.State, object: Expr, name: String) -> MaybeOperation

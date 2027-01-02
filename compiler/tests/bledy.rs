@@ -11,6 +11,8 @@ mod lambdas;
 mod stored;
 #[path = "wspolne/lost.rs"]
 mod lost;
+#[path = "wspolne/variants.rs"]
+mod variants;
 mod wspolne;
 use std::collections::BTreeMap;
 use wspolne::*;
@@ -2097,6 +2099,13 @@ fn dlugosc_przykladu_bez_linii_po_nim() {
 fn lambda_w_miejscu_wartosci() {
     check("lambda-zle", lambdas::without_main(lambdas::WRONG));
     check("lambda-dobre", lambdas::without_main(lambdas::RIGHT));
+}
+
+// Pole wariantu pilnuje swojego typu tak samo jak pole rekordu, a `with` nie dopisze pola, którego nie ma.
+#[test]
+fn pola_wariantow() {
+    check("pola-wariantow-zle", variants::WRONG);
+    check("pola-wariantow-dobre", variants::RIGHT);
 }
 
 // Uprawnienie ma jedną nazwę: tę z parametru. Można wywołać jego metodę albo przekazać je w parametrze.

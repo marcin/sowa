@@ -1,16 +1,16 @@
 // W zwykłym przebiegu want ma co robić tylko wtedy, gdy jest co zdjąć z mixes.
-fn is_idle(s: State) -> Bool
+fn is_idle(s: checking.State) -> Bool
   return not s.literals.active && len(s.mixes) == 0
 
-fn want(s: State, e: Expr, shape: TypeExpr) -> State
+fn want(s: checking.State, e: Expr, shape: TypeExpr) -> checking.State
   if is_idle(s)
     return s
-  shapes = flat(s.env, shape)
+  shapes = checking.shapes.flat(s.env, shape)
   var out = s
-  if len(out.mixes) > 0 && len(shapes.filter(x => takes_both(out.env, x))) > 0
+  if len(out.mixes) > 0 && len(shapes.filter(x => checking.shapes.takes_both(out.env, x))) > 0
     out = out with mixes: out.mixes.filter(m => m.id != e.id)
-  money = has_name(shapes, "Money")
-  float = has_name(shapes, "Float")
+  money = checking.shapes.has_name(shapes, "Money")
+  float = checking.shapes.has_name(shapes, "Float")
   // Tekst, data ani Int nie zmieniają typu żadnego literału.
   if not money && not float && len(shapes.filter(x => len(args_of(x)) > 0)) == 0
     return out
@@ -21,7 +21,7 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
       return out
     IntLit =>
       // `as Float or 1`, `x = 1` dla zmiennej Float albo Money: bez tego dalsze `/ 2` dzieliłoby całkowicie.
-      if has_name(shapes, "Int") || money == float || has_key(out.literals.found.kept, e.id)
+      if checking.shapes.has_name(shapes, "Int") || money == float || has_key(out.literals.found.kept, e.id)
         return out
       return out with literals: found_int(out.literals, e.id, float)
     Negate n => return want(out, n.value, shape)
@@ -48,9 +48,9 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
     _ => return out
 
 // Działanie o numerze id na dwóch liczbach stoi w miejscu na typ shape: mają go obie strony.
-fn want_sides(s: State, id: Int, left: Expr, right: Expr, shape: TypeExpr) -> State
+fn want_sides(s: checking.State, id: Int, left: Expr, right: Expr, shape: TypeExpr) -> checking.State
   // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
-  key = to_string(id) + " " + names.type_text(shape)
+  key = to_string(id) + " " + names.text.type_text(shape)
   if has_key(s.literals.wanted, key) || is_float(s, left) || is_float(s, right)
     return s
   out = s with literals: add_wanted(s.literals, key)
@@ -60,17 +60,17 @@ fn want_sides(s: State, id: Int, left: Expr, right: Expr, shape: TypeExpr) -> St
 // i taki literał, i kwotę albo Float, literał zostaje sobą: `[1, price]` w List<Int | Money> zaczyna się
 // od Int. Wcześniej mógł dostać typ sąsiada (want_same), bo miejsca listy jeszcze nie było widać.
 // W `at([3, price], 0) / n` lista nie ma swojego typu, więc 3 to kwota i dzielenie nie ucina groszy.
-fn keep(s: State, e: Expr, shape: TypeExpr) -> State
+fn keep(s: checking.State, e: Expr, shape: TypeExpr) -> checking.State
   if not s.literals.active || s.literals.item || not is_literal(e)
     return s
-  shapes = flat(s.env, shape)
-  money = has_name(shapes, "Money")
-  float = has_name(shapes, "Float")
+  shapes = checking.shapes.flat(s.env, shape)
+  money = checking.shapes.has_name(shapes, "Money")
+  float = checking.shapes.has_name(shapes, "Float")
   match e.kind
     Negate n => return keep(s, n.value, shape)
     Binary b => return keep(keep(s, b.left, shape), b.right, shape)
     IntLit =>
-      if has_name(shapes, "Int") && (float || money)
+      if checking.shapes.has_name(shapes, "Int") && (float || money)
         return s with literals: kept_as_is(s.literals, e.id)
       return s
     DecLit =>
@@ -79,12 +79,12 @@ fn keep(s: State, e: Expr, shape: TypeExpr) -> State
       return s
     _ => return s
 
-fn in_item(l: LiteralPass, item: Bool) -> LiteralPass
+fn in_item(l: checking.state.LiteralPass, item: Bool) -> checking.state.LiteralPass
   return l with item: item
 
-fn kept_as_is(l: LiteralPass, id: Int) -> LiteralPass
+fn kept_as_is(l: checking.state.LiteralPass, id: Int) -> checking.state.LiteralPass
   f = l.found
-  return l with found: Literals(
+  return l with found: checking.Literals(
     money: drop_key(f.money, id), int_float: drop_key(f.int_float, id), int_money: drop_key(f.int_money, id),
     kept: put(f.kept, id, true)
   )
@@ -96,12 +96,12 @@ fn args_of(shape: TypeExpr) -> List<TypeExpr>
 
 // Argument o numerze place każdego typu o danej nazwie.
 fn args_at(shapes: List<TypeExpr>, name: String, place: Int) -> List<TypeExpr>
-  found = shapes.filter(x => has_name([x], name) && len(args_of(x)) > place)
+  found = shapes.filter(x => checking.shapes.has_name([x], name) && len(args_of(x)) > place)
   return found.map(x => at(args_of(x), place))
 
 // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
-fn is_float(s: State, e: Expr) -> Bool
-  return not is_literal(e) && kind_of(s, e) == "Float"
+fn is_float(s: checking.State, e: Expr) -> Bool
+  return not is_literal(e) && checking.infer.kind_of(s, e) == "Float"
 
 // Wyrażenie z samych liczb, np. `-0.5` albo `2 * 0.5`: jego typ zależy od miejsca.
 fn is_literal(e: Expr) -> Bool
@@ -113,33 +113,33 @@ fn is_literal(e: Expr) -> Bool
     Binary b => return contains(["+", "-", "*", "/"], b.op) && is_literal(b.left) && is_literal(b.right)
     _ => return false
 
-fn found_money(l: LiteralPass, id: Int) -> LiteralPass
+fn found_money(l: checking.state.LiteralPass, id: Int) -> checking.state.LiteralPass
   if not l.active
     return l
   return l with found: add_money(l.found, id)
 
-fn add_money(found: Literals, id: Int) -> Literals
+fn add_money(found: checking.Literals, id: Int) -> checking.Literals
   return found with money: put(found.money, id, true)
 
-fn found_int(l: LiteralPass, id: Int, float: Bool) -> LiteralPass
+fn found_int(l: checking.state.LiteralPass, id: Int, float: Bool) -> checking.state.LiteralPass
   if not l.active
     return l
   return l with found: add_int(l.found, id, float)
 
-fn add_int(found: Literals, id: Int, float: Bool) -> Literals
+fn add_int(found: checking.Literals, id: Int, float: Bool) -> checking.Literals
   if float
     return found with int_float: put(found.int_float, id, true)
   return found with int_money: put(found.int_money, id, true)
 
-fn add_wanted(l: LiteralPass, key: String) -> LiteralPass
+fn add_wanted(l: checking.state.LiteralPass, key: String) -> checking.state.LiteralPass
   return l with wanted: put(l.wanted, key, true)
 
-fn want_call(s: State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> State
+fn want_call(s: checking.State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> checking.State
   count = len(c.args)
   if (count == 2 && contains(["round", "sort_by", "drop_key"], c.name)) || (count == 1 && contains(["abs", "distinct"], c.name))
     return want(s, at(c.args, 0).value, shape)
   if (count == 1 && c.name == "sum") || (count == 2 && c.name == "at")
-    out = want(s with literals: in_item(s.literals, true), at(c.args, 0).value, list_of(shape))
+    out = want(s with literals: in_item(s.literals, true), at(c.args, 0).value, checking.shapes.list_of(shape))
     return out with literals: in_item(out.literals, s.literals.item)
   if count != 3 || not contains(["put", "replace_at"], c.name)
     return s
@@ -151,7 +151,7 @@ fn want_call(s: State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> Stat
     out = keep(want(out, at(c.args, 2).value, x), at(c.args, 2).value, x)
   return out
 
-fn want_method(s: State, m: MethodCall, shape: TypeExpr, shapes: List<TypeExpr>) -> State
+fn want_method(s: checking.State, m: MethodCall, shape: TypeExpr, shapes: List<TypeExpr>) -> checking.State
   if m.name == "filter" || m.name == "reverse"
     return want(s, m.object, shape)
   if m.name != "map" || len(m.args) == 0
@@ -165,7 +165,7 @@ fn want_method(s: State, m: MethodCall, shape: TypeExpr, shapes: List<TypeExpr>)
       BlockBody b => out = want_returns(out, b.steps, item)
   return out
 
-fn want_returns(s: State, steps: List<Stmt>, shape: TypeExpr) -> State
+fn want_returns(s: checking.State, steps: List<Stmt>, shape: TypeExpr) -> checking.State
   var out = s
   for step in steps
     match step
@@ -186,66 +186,66 @@ fn want_returns(s: State, steps: List<Stmt>, shape: TypeExpr) -> State
       _ => out = out
   return out
 
-fn want_result(s: State, e: Expr) -> State
+fn want_result(s: checking.State, e: Expr) -> checking.State
   shape = s.result as TypeExpr or return s
   if s.lambda.depth > 0
     return s
   return want(s, e, shape)
 
-fn want_same(s: State, items: List<Expr>) -> State
+fn want_same(s: checking.State, items: List<Expr>) -> checking.State
   if is_idle(s)
     return s
-  found = types_of(s, items.filter(x => not is_literal(x)))
+  found = checking.infer.types_of(s, items.filter(x => not is_literal(x)))
   var out = s
   for x in items
     for t in found
       out = want(out, x, t.shape)
   return out
 
-fn want_args(s: State, name: String, args: List<Arg>) -> State
+fn want_args(s: checking.State, name: String, args: List<Arg>) -> checking.State
   if is_idle(s)
     return s
-  match names.find_fn(s.env, name)
-    names.FnEntry f => return want_params(s, f.decl.params, args)
+  match names.env.find_fn(s.env, name)
+    names.env.FnEntry f => return want_params(s, f.decl.params, args)
     NoKey => _ = args
   var out = s
   for a in args
     match a.name
       Named n =>
-        match field_type(out.env, names.named(name), n.name)
+        match checking.shapes.field_type(out.env, names.text.named(name), n.name)
           TypeExpr t => out = want(out, a.value, t)
           NoType => out = out
       NoName => out = out
   if name == "put" && len(args) == 3
-    found = entry_in(out.env, type_of(out, at(args, 0).value)) as Entry or return out
+    found = checking.shapes.entry_in(out.env, checking.infer.type_of(out, at(args, 0).value)) as checking.shapes.Entry or return out
     return want(out, at(args, 2).value, found.value)
   if (name == "contains" && len(args) == 2) || (name == "replace_at" && len(args) == 3)
-    item = elem_in(out.env, type_of(out, at(args, 0).value)) as TypeExpr or return out
+    item = checking.shapes.elem_in(out.env, checking.infer.type_of(out, at(args, 0).value)) as TypeExpr or return out
     return want(out, at(args, len(args) - 1).value, item)
   if (name == "min" || name == "max") && len(args) == 2
     return want_same(out, [at(args, 0).value, at(args, 1).value])
   return out
 
-fn want_params(s: State, params: List<Param>, args: List<Arg>) -> State
+fn want_params(s: checking.State, params: List<Param>, args: List<Arg>) -> checking.State
   var out = s
   var place = 0
   for a in args
-    match param_for(params, a, place)
+    match checking.calls.param_for(params, a, place)
       Param p => out = want(out, a.value, p.shape)
-      NoParam => out = out
+      checking.calls.NoParam => out = out
     place = place + 1
   return out
 
-fn mix(s: State, e: Expr, what: Text, items: List<Expr>) -> State
+fn mix(s: checking.State, e: Expr, what: Text, items: List<Expr>) -> checking.State
   if s.literals.active
     return s
-  found = types_of(s, items)
+  found = checking.infer.types_of(s, items)
   for int in found
     for real in found
-      if blend(s.env, real.shape, int.shape)
+      if checking.shapes.blend(s.env, real.shape, int.shape)
         message = Text(
-          en: what.en + " mixes " + shown(s.env, int.shape) + " and " + shown(s.env, real.shape) + to_real(s, real.shape, int.source).en,
-          pl: what.pl + " łączy " + shown(s.env, int.shape) + " i " + shown(s.env, real.shape) + to_real(s, real.shape, int.source).pl,
+          en: what.en + " mixes " + checking.shapes.shown(s.env, int.shape) + " and " + checking.shapes.shown(s.env, real.shape) + checking.infer.to_real(s, real.shape, int.source).en,
+          pl: what.pl + " łączy " + checking.shapes.shown(s.env, int.shape) + " i " + checking.shapes.shown(s.env, real.shape) + checking.infer.to_real(s, real.shape, int.source).pl,
         )
-        return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, message))]
+        return s with mixes: s.mixes + [checking.state.Mix(id: e.id, diag: checking.state.diag(s.path, e.line, message))]
   return s

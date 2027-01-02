@@ -1,45 +1,45 @@
 desc Wywołania: funkcje programu, rekordy, metody, wbudowane i lambdy wklejone w pętle.
 
-fn call_expr(c: Ctx, s: Low, e: Expr, name: String, args: List<Arg>) -> MadeVal
+fn call_expr(c: lower.state.Ctx, s: lower.state.Low, e: Expr, name: String, args: List<Arg>) -> lower.state.MadeVal
   desc `name(args)`: funkcja programu, wariant, rekord albo funkcja wbudowana.
 
-fn el_kind(u: Kinds, k: Kind) -> Kind
+fn el_kind(u: lower.state.Kinds, k: lower.state.Kind) -> lower.state.Kind
   desc Element listy tego rodzaju: bardzo zagnieżdżone listy trzymają wartości dynamiczne.
 
-fn listed(c: Ctx, s: Low, v: Val) -> MadeVal
+fn listed(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc Wartość jako lista. Inna wartość to błąd.
 
-fn each_begin(s: Low, l: Val) -> MadeLoop
+fn each_begin(s: lower.state.Low, l: lower.state.Val) -> lower.state.MadeLoop
   desc
     Pętla po elementach listy, która w tym czasie się nie zmienia. Dalej idzie ciało: element leży w
     loop.item, jego numer w rejestrze loop.i. Kończy ją `each_end`.
 
-fn each_end(s: Low, l: Loop) -> Low
+fn each_end(s: lower.state.Low, l: lower.state.Loop) -> lower.state.Low
   desc Koniec ciała pętli z `each_begin`.
 
-fn taken_from(c: Ctx, s: Low, m: Memory, x: Val, only: Int) -> MadeAt
+fn taken_from(c: lower.state.Ctx, s: lower.state.Low, m: Memory, x: lower.state.Val, only: Int) -> lower.state.MadeAt
   desc Element na własność: z listy, która nie ma innych właścicieli (rejestr only = 1), znika. only = −1: zawsze kopia.
 
-fn sole(s: Low, l: Val) -> MadeInt
+fn sole(s: lower.state.Low, l: lower.state.Val) -> lower.state.MadeInt
   desc Rejestr z odpowiedzią, czy lista ma jednego właściciela i jest nim to wyrażenie, albo −1: na pewno nie.
 
-fn lambda_value(c: Ctx, s: Low, f: Expr) -> MadeVal
+fn lambda_value(c: lower.state.Ctx, s: lower.state.Low, f: Expr) -> lower.state.MadeVal
   desc Wynik lambdy wklejonej w kod: wyrażenie albo blok z własnym `return`.
 
-fn mapped(c: Ctx, s: Low, l: Val, f: Expr) -> MadeVal
+fn mapped(c: lower.state.Ctx, s: lower.state.Low, l: lower.state.Val, f: Expr) -> lower.state.MadeVal
   desc `map` po liście, której nikt w tym czasie nie zmienia.
 
-fn method(c: Ctx, s: Low, e: Expr, object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>) -> MadeVal
+fn method(c: lower.state.Ctx, s: lower.state.Low, e: Expr, object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>) -> lower.state.MadeVal
   desc `object.name<types>(args)`.
 
-fn call_desc(c: Ctx, s: Low, line: Int, name: String, vs: List<Val>, arg_names: List<MaybeName>, types: List<PlacedType>) -> MadeCallDesc
+fn call_desc(c: lower.state.Ctx, s: lower.state.Low, line: Int, name: String, vs: List<lower.state.Val>, arg_names: List<MaybeName>, types: List<lower.state.PlacedType>) -> lower.state.MadeCallDesc
   desc Opis wywołania dla runtime. Lista pusta w arg_names: żaden argument nie ma nazwy.
 
-fn all_done(s: Low, vs: List<Val>) -> Low
+fn all_done(s: lower.state.Low, vs: List<lower.state.Val>) -> lower.state.Low
   desc Zwalnia wartości od ostatniej.
 
-fn cell_at(s: Low, v: Val) -> MadeMemory
+fn cell_at(s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeMemory
   desc Miejsce z wartością w takiej postaci, jaką ma element listy.
 
-fn len_of(c: Ctx, s: Low, v: Val) -> MadeVal
+fn len_of(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc `len(v)`.

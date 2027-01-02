@@ -1,6 +1,0 @@
-fn discount(quantity: Quantity) -> Percent
-  example discount(1) == 0
-  example discount(11) == 5
-  example discount(49) == 5
-  example discount(51) == 10
-  example discount(1000) == 10

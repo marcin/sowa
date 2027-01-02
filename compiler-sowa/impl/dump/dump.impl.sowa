@@ -6,7 +6,7 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
     ["image", path, out] =>
       match write_image(files, templates, output, path, out)
         FileSaved => return
-        image.BadImage bad => fail(terminal, bad.message.pl, 1)
+        image.image.BadImage bad => fail(terminal, bad.message.pl, 1)
         FileError => fail(terminal, "nie można czytać " + path + " albo zapisać " + out, 1)
     _ =>
       if len(words) < 2
@@ -31,12 +31,12 @@ fn dump(stage: String, path: String, files: Files) -> String | DumpError
       _ => return "błąd: " + path + ": nie da się przeczytać\n"
   if not contains(project_stages + ir_stages, stage)
     return DumpError(message: "nieznany etap " + stage + "; są: " + join(file_stages + project_stages + ir_stages, ", ") + ", image")
-  match load.find_root(path, files)
+  match load.project.find_root(path, files)
     NoKey => return DumpError(message: "nie ma sowa.toml w " + path + " ani wyżej")
     String root =>
-      match load.load(root, files)
-        load.NotLoaded e => return lines("błąd", e.diags)
-        load.Project p => return try dump_project(stage, p, names.build(p.files + p.lib_files), files)
+      match load.project.load(root, files)
+        load.project.NotLoaded e => return lines("błąd", e.diags)
+        load.Project p => return try dump_project(stage, p, names.env.build(p.files + p.lib_files), files)
 
 fn drop_first(words: List<String>, count: Int) -> List<String>
   var rest = []
@@ -51,28 +51,28 @@ fn dump_file(stage: String, source: String, path: String) -> String
   dirs = split(path, "/")
   tests = contains(dirs, "tests") && not contains(path, "tests/natywny")
   if stage == "tokens"
-    match syntax.show_tokens(source, path, tests)
+    match syntax.show.show_tokens(source, path, tests)
       String text => return text
-      Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
+      Diag d => return "błąd: " + names.text.diag_text(d, true) + "\n"
   if contains(["ir", "tidy", "code"], stage)
-    match irtext.read_funcs(source)
-      irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
+    match irtext.read.read_funcs(source)
+      irtext.read.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
       List funcs => return ir_text(stage, funcs)
   if stage == "block"
-    match syntax.parse_block(source, path, 1, 0)
-      syntax.ParsedBlock b => return exprs_text(b.steps)
-      Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
+    match syntax.parser.parse_block(source, path, 1, 0)
+      syntax.parser.ParsedBlock b => return exprs_text(b.steps)
+      Diag d => return "błąd: " + names.text.diag_text(d, true) + "\n"
   match parse(source, path, tests, contains(dirs, "impl"))
-    syntax.ParsedFile p =>
+    syntax.parser.ParsedFile p =>
       if stage == "exprs"
         return file_exprs(p.file)
-      return syntax.show_tree(p.file)
-    Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
+      return syntax.show.show_tree(p.file)
+    Diag d => return "błąd: " + names.text.diag_text(d, true) + "\n"
 
-fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.ParsedFile | Diag
+fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.parser.ParsedFile | Diag
   if tests
-    return syntax.parse_tests(source, path, "m", 0)
-  return syntax.parse_file(source, path, "m", is_impl, 0)
+    return syntax.parser.parse_tests(source, path, "m", 0)
+  return syntax.parser.parse_file(source, path, "m", is_impl, 0)
 
 // Wyrażenia z przykładów, treści funkcji i testów, po jednym w linii.
 fn file_exprs(file: SourceFile) -> String
@@ -91,37 +91,37 @@ fn file_exprs(file: SourceFile) -> String
   return out
 
 fn exprs_text(steps: List<Stmt>) -> String
-  return join(syntax.exprs(steps).map(x => to_string(x.line) + " " + names.quote(names.expr_text(x)) + "\n"), "")
+  return join(syntax.walk.exprs(steps).map(x => to_string(x.line) + " " + names.text.quote(names.text.expr_text(x)) + "\n"), "")
 
 // Wynik etapu dla projektu, taki jak z `sowa dump`.
 fn dump_project(stage: String, p: load.Project, env: names.Env, files: Files) -> String | DumpError
   match stage
-    "project" => return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+    "project" => return join((p.files + p.tests + p.lib_files).map(f => syntax.show.show_tree(f)), "")
     "load" => return loaded(p)
     "names" => return lines("nazwy", env.diags)
     "types" => return types_text(p, env)
     "check" => return dump_check(p, env)
-    "uses" => return lines("błąd", checking.uses(env) + checking.test_uses(p, env, checking.resource_names(p, "resources.test")))
+    "uses" => return lines("błąd", checking.uses.uses(env) + checking.uses.test_uses(p, env, checking.tests.resource_names(p, "resources.test")))
     "errors" =>
-      match checking.problems(p, env, [], false)
-        checking.BrokenLibraries broken => return lines("błąd", broken.errors)
-        checking.Checked done => return lines("uwaga", done.warnings) + lines("błąd", done.errors)
-    "late" => return late_saves.dump(p, env)
-    "moves" => return moves.dump(env)
+      match checking.problems.problems(p, env, [], false)
+        checking.problems.BrokenLibraries broken => return lines("błąd", broken.errors)
+        checking.check.Checked done => return lines("uwaga", done.warnings) + lines("błąd", done.errors)
+    "late" => return late_saves.late_saves.dump(p, env)
+    "moves" => return moves.dump.dump(env)
     _ =>
-      match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
-        lower.CannotLower e => return DumpError(message: e.text.pl)
-        lower.Lowered l =>
+      match lower.program.lower_program(p, env, checking.tests.resource_names(p, "resources"), [], true, builder.builder.helper_names(), files)
+        lower.state.CannotLower e => return DumpError(message: e.text.pl)
+        lower.state.Lowered l =>
           match stage
             "data" => return data_text(l.program)
-            "code" => return ir_text(stage, tidy.tidy_funcs(l.program.funcs))
+            "code" => return ir_text(stage, tidy.tidy.tidy_funcs(l.program.funcs))
             _ => return ir_text(stage, l.program.funcs)
 
 fn ir_text(stage: String, funcs: List<MaybeFunc>) -> String
   match stage
-    "tidy" => return irtext.show_funcs(tidy.tidy_funcs(funcs))
-    "code" => return machine.code_text(machine.assemble(funcs, builder.helpers()))
-    _ => return irtext.show_funcs(funcs)
+    "tidy" => return irtext.write.show_funcs(tidy.tidy.tidy_funcs(funcs))
+    "code" => return machine.code.code_text(machine.code.assemble(funcs, builder.builder.helpers()))
+    _ => return irtext.write.show_funcs(funcs)
 
 fn data_text(p: Program) -> String
   places = p.places.map(f => "(" + to_string(f.offset) + ", " + to_string(f.id) + ")")
@@ -141,67 +141,67 @@ fn hex_lines(b: Bytes) -> String
   return out
 
 fn dump_check(p: load.Project, env: names.Env) -> String
-  done = checking.check(p, env)
-  libs = join(p.libs.map(l => lines("biblioteka", checking.library_errors(l))), "")
+  done = checking.check.check(p, env)
+  libs = join(p.libs.map(l => lines("biblioteka", checking.problems.library_errors(l))), "")
   return libs + lines("nazwy", env.diags) + lines("uwaga", done.warnings) + lines("błąd", done.errors)
 
 fn lines(kind: String, found: List<Diag>) -> String
-  return join(found.map(d => kind + ": " + names.diag_text(d, true) + "\n"), "")
+  return join(found.map(d => kind + ": " + names.text.diag_text(d, true) + "\n"), "")
 
 // To, czego nie ma w `project`: sowa.toml, docs/, CODEOWNERS i biblioteki.
 fn loaded(p: load.Project) -> String
-  var out = ["projekt " + p.name + " przypadki " + to_string(p.cases) + " biblioteka " + to_string(load.is_library(p))]
+  var out = ["projekt " + p.name + " przypadki " + to_string(p.cases) + " biblioteka " + to_string(load.project.is_library(p))]
   out = out + ([p.src_dir, p.impl_dir, p.docs_dir, p.tests_dir] + p.dirs).map(d => "katalog " + d)
   for name in keys(p.toml)
-    out = out + ["[" + name + "]"] + load.section(p.toml, name).map(e => to_string(e.line) + " " + e.key + " " + value_text(e.value))
+    out = out + ["[" + name + "]"] + load.toml.section(p.toml, name).map(e => to_string(e.line) + " " + e.key + " " + value_text(e.value))
   out = out + p.codeowners.map(r => "właściciele " + r.pattern + " " + join(r.words, "|"))
   for d in p.docs
     out = out + ["dokument " + d.rel, "kotwice " + join(d.anchors, "|")]
     out = out + d.headings.map(h => "nagłówek " + to_string(h.line) + " " + h.name) + d.refs.map(r => "odnośnik " + to_string(r.line) + " " + r.name)
     for b in d.blocks
       out = out + ["blok " + to_string(b.line), b.code, steps_text(d.rel, b)]
-  text = join(out.map(line => line + "\n"), "") + join(load.library_rules(p).map(d => "zasada: " + names.diag_text(d, true) + "\n"), "")
+  text = join(out.map(line => line + "\n"), "") + join(load.project.library_rules(p).map(d => "zasada: " + names.text.diag_text(d, true) + "\n"), "")
   return text + join(p.libs.map(l => library_text(l)), "")
 
-fn library_text(l: load.Library) -> String
-  trees = (l.proj.files + l.proj.tests).map(f => syntax.show_tree(f))
+fn library_text(l: load.project.Library) -> String
+  trees = (l.proj.files + l.proj.tests).map(f => syntax.show.show_tree(f))
   return "biblioteka " + l.name + " " + l.path + "\n" + loaded(l.proj) + join(trees, "")
 
 // Bez ostatniego końca linii.
-fn steps_text(path: String, block: load.DocBlock) -> String
+fn steps_text(path: String, block: load.project.DocBlock) -> String
   match block.steps
-    load.DocError e => return "błąd: " + names.diag_text(e.diag, true)
-    load.DocBody b =>
+    load.project.DocError e => return "błąd: " + names.text.diag_text(e.diag, true)
+    load.project.DocBody b =>
       test = TestDecl(name: "", line: block.line, steps: b.steps, lines: 0)
       file = SourceFile(path: path, module: "", is_impl: false, is_test: false, is_lib: false, header: [], items: [], tests: [test], stray: [])
-      parts = split(syntax.show_tree(file), "\n")
+      parts = split(syntax.show.show_tree(file), "\n")
       return at(parts, 0) + "\n" + at(parts, 1)
 
-fn value_text(value: load.TomlValue) -> String
+fn value_text(value: load.toml.TomlValue) -> String
   match value
-    load.TomlText t => return "\"" + t.text + "\""
-    load.TomlInt n => return to_string(n.value)
-    load.TomlBool b => return to_string(b.value)
-    load.TomlList l => return "[" + join(l.items.map(v => value_text(v)), ", ") + "]"
-    load.TomlTable t => return "{" + join(t.fields.map(f => f.name + " = " + value_text(f.value)), ", ") + "}"
+    load.toml.TomlText t => return "\"" + t.text + "\""
+    load.toml.TomlInt n => return to_string(n.value)
+    load.toml.TomlBool b => return to_string(b.value)
+    load.toml.TomlList l => return "[" + join(l.items.map(v => value_text(v)), ", ") + "]"
+    load.toml.TomlTable t => return "{" + join(t.fields.map(f => f.name + " = " + value_text(f.value)), ", ") + "}"
 
 // Nazwy z Env i typy z sygnatur po rozwinięciu.
 fn types_text(p: load.Project, env: names.Env) -> String
   var out = []
   for n in sorted(keys(env.types))
-    match names.find_type(env, n)
-      names.TypeEntry t => out = out + ["typ " + n + " " + t.file.path + ":" + to_string(t.decl.line) + " " + fields_text(names.record_fields(env, n))]
+    match names.env.find_type(env, n)
+      names.env.TypeEntry t => out = out + ["typ " + n + " " + t.file.path + ":" + to_string(t.decl.line) + " " + fields_text(names.env.record_fields(env, n))]
       NoKey => out = out + ["typ " + n + " ?"]
   for n in sorted(keys(env.variants))
-    match names.find_variant(env, n)
-      names.VariantEntry v => out = out + ["wariant " + n + " " + v.file + ":" + to_string(v.line) + " " + fields_text(names.variant_fields(env, n))]
+    match names.env.find_variant(env, n)
+      names.env.VariantEntry v => out = out + ["wariant " + n + " " + v.file + ":" + to_string(v.line) + " " + fields_text(names.env.variant_fields(env, n))]
       NoKey => out = out + ["wariant " + n + " ?"]
   all = sorted(keys(env.fns))
   for f in env.fn_list
     parts = split(f.decl.name, ".")
-    marks = [f.file.is_lib, f.spec is names.NoFn, f.body is Body].map(b => to_string(b))
-    hint = names.hint(at(parts, len(parts) - 1), all).pl
-    out = out + ["funkcja " + f.decl.name + " " + f.file.module + " " + join(marks, " ") + hint, names.signature(f.decl)]
+    marks = [f.file.is_lib, f.spec is names.env.NoFn, f.body is Body].map(b => to_string(b))
+    hint = names.env.hint(at(parts, len(parts) - 1), all).pl
+    out = out + ["funkcja " + f.decl.name + " " + f.file.module + " " + join(marks, " ") + hint, names.text.signature(f.decl)]
   var lines = []
   for f in p.files + p.tests + p.lib_files
     for item in f.items
@@ -215,11 +215,11 @@ fn types_text(p: load.Project, env: names.Env) -> String
           match d.result
             TypeExpr t => lines = lines + [type_line(env, t)]
             _ => _ = d
-    for n in load.file_nodes(f)
+    for n in load.nodes.file_nodes(f)
       match n
-        load.ExprNode e =>
-          rest = join(names.try_rest(env, e.expr).map(t => names.type_text(t)), "|")
-          lines = lines + [to_string(e.expr.line) + " " + names.expr_text(e.expr) + " -> " + rest]
+        load.nodes.ExprNode e =>
+          rest = join(names.env.try_rest(env, e.expr).map(t => names.text.type_text(t)), "|")
+          lines = lines + [to_string(e.expr.line) + " " + names.text.expr_text(e.expr) + " -> " + rest]
         _ => lines = lines
   return join((out + sorted(lines)).map(line => line + "\n"), "")
 
@@ -232,13 +232,13 @@ fn fields_text(fields: List<String> | NoKey) -> String
     List fs => return "(" + join(fs, ", ") + ")"
 
 fn type_line(env: names.Env, shape: TypeExpr) -> String
-  flat = names.flatten(env, shape)
-  conds = join(flat.conds.map(c => names.expr_text(c)), "; ")
-  return names.type_text(shape) + ": " + join(names.leaves(env, shape), "|") + " " + to_string(names.is_refine(env, shape)) + " " + flat.base + " " + conds
+  flat = names.env.flatten(env, shape)
+  conds = join(flat.conds.map(c => names.text.expr_text(c)), "; ")
+  return names.text.type_text(shape) + ": " + join(names.env.leaves(env, shape), "|") + " " + to_string(names.env.is_refine(env, shape)) + " " + flat.base + " " + conds
 
 // Plik z `sowa dump image`: rodzaj szablonu, miejsca na funkcje, dane, pusta linia i rozkazy.
-fn write_image(files: Files, templates: Files, output: ExecutableFiles, path: String, out: String) -> FileSaved | FileError | image.BadImage
-  var kind = image.Mini as image.Kind
+fn write_image(files: Files, templates: Files, output: ExecutableFiles, path: String, out: String) -> FileSaved | FileError | image.image.BadImage
+  var kind = image.image.Mini as image.image.Kind
   var places = []
   var starts = empty_map()
   var data = []
@@ -249,7 +249,7 @@ fn write_image(files: Files, templates: Files, output: ExecutableFiles, path: St
   for t in try files.lines(path)
     if line == 0
       if t == "Full"
-        kind = image.Full
+        kind = image.image.Full
     else if line == 1
       count = int(t)
     else if line < 2 + count
@@ -270,9 +270,9 @@ fn write_image(files: Files, templates: Files, output: ExecutableFiles, path: St
       else
         data = data + more
     line = line + 1
-  template = try image.read_template(templates, ".", kind)
-  ready = image.placed(bytes(data), places, starts)
-  return try output.write(out, try image.linked(template, words, ready, at(split(out, "/").reverse(), 0)))
+  template = try image.image.read_template(templates, ".", kind)
+  ready = image.image.placed(bytes(data), places, starts)
+  return try output.write(out, try image.image.linked(template, words, ready, at(split(out, "/").reverse(), 0)))
 
 fn int(t: String) -> Int
   match parse_int(t)

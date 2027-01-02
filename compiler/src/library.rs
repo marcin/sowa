@@ -13,6 +13,7 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
+use crate::dirs;
 use crate::env::{Env, is_cap};
 use crate::gitlib;
 use crate::names;
@@ -20,7 +21,7 @@ use crate::parser::KEYWORDS;
 use crate::project::{self, Project};
 use crate::rustlib;
 use crate::toml::{Entry, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -86,14 +87,18 @@ fn fns(p: &Project) -> impl Iterator<Item = (&SourceFile, &FnDecl)> {
 }
 
 // Co definiuje biblioteka, a pod kluczem: czy to publiczne, czyli stoi w src/<nazwa>.sowa.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Names {
     fns: BTreeMap<String, bool>,
     types: BTreeMap<String, bool>,
     // Nazwa biblioteki z jej sowa.toml: w aplikacji może mieć inną, a plik nazywa się po staremu.
     own: String,
-    // Katalog projektu, np. src/orders (dirs.rs); None, gdy to biblioteka.
+    // Plik albo katalog projektu, np. src/orders (dirs.rs); None, gdy to biblioteka.
     pub dir: Option<String>,
+    // Pliki i katalogi w tym katalogu.
+    pub inside: BTreeSet<String>,
+    // Typy, które nazywają się jak plik, i ich nazwa bez powtórzenia: Invoice to billing.Invoice.
+    short: BTreeMap<String, String>,
     // Wariant → także typ, w którym go zapisano.
     pub variants: BTreeMap<String, (bool, String)>,
 }
@@ -126,12 +131,36 @@ impl Names {
         out
     }
 
-    // Zostawia to, co jest w `own`, bez typów z `root`, które stoją tam w uniach.
-    pub fn keep(&mut self, own: &Names, root: &Names) {
-        self.fns.retain(|n, _| own.fns.contains_key(n));
-        self.types.retain(|n, _| own.types.contains_key(n));
-        // Nazwa z kropką w unii to typ z innego katalogu albo biblioteki.
-        self.variants.retain(|n, _| own.variants.contains_key(n) && !root.types.contains_key(n) && !n.contains('.'));
+    // Nazwa w unii to nowy wariant, chyba że jest typem z `root` albo ma kropkę, czyli jest z innego pliku albo biblioteki.
+    pub fn only_new_variants(&mut self, root: &Names) {
+        self.variants.retain(|n, _| !root.types.contains_key(n) && !n.contains('.'));
+    }
+
+    // Nazwa `n` z tego miejsca tak, jak widzi ją reszta programu.
+    pub fn full(&self, place: &str, n: &str) -> String {
+        self.short.get(n).cloned().unwrap_or_else(|| format!("{}.{}", place, n))
+    }
+
+    // Zapamiętuje typy, które nazywają się jak plik `place`.
+    pub fn shorten(&mut self, place: &str) {
+        let named = self.types.keys().chain(self.variants.keys()).map(|n| (n.clone(), dirs::joined(place, n)));
+        self.short = named.filter(|(n, full)| *full != format!("{}.{}", place, n)).collect();
+    }
+
+    pub fn main(&self) -> impl Iterator<Item = &String> {
+        self.short.keys()
+    }
+
+    // Dopisuje do katalogu typ, który nazywa się jak plik `file`. false, gdy ta nazwa jest już zajęta.
+    pub fn add_main(&mut self, name: &str, file: &str, from: &Names) -> bool {
+        if self.ty(name).is_some() {
+            return false;
+        }
+        match from.variants.get(name) {
+            Some((public, ty)) => _ = self.variants.insert(name.into(), (*public, format!("{}.{}", file, ty))),
+            None => _ = self.types.insert(name.into(), true),
+        }
+        true
     }
 
     pub fn is_public(&self, n: &str) -> bool {
@@ -144,8 +173,9 @@ impl Names {
     }
 
     // Błąd, gdy aplikacja nie może użyć nazwy `n` z biblioteki `lib`.
-    fn denied(&self, lib: &str, n: &str) -> Option<String> {
-        let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && n.starts_with(char::is_uppercase));
+    fn denied(&self, lib: &str, n: &str, all: &BTreeMap<String, Names>) -> Option<String> {
+        let last = n.rsplit('.').next().unwrap();
+        let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && last.starts_with(char::is_uppercase));
         let found = if is_type { self.ty(n) } else { self.fns.get(n).copied() };
         let (what, internal, only) = if is_type { (tr("type", "typu"), tr("internal", "wewnętrzny"), tr("types", "typy")) } else { (tr("function", "funkcji"), tr("internal", "wewnętrzna"), tr("functions", "funkcje")) };
         match found {
@@ -155,7 +185,25 @@ impl Names {
                 let of = if is_type { &self.types } else { &self.fns };
                 let has: Vec<&str> = of.iter().filter(|(_, p)| **p).map(|(n, _)| n.as_str()).collect();
                 if let Some(dir) = &self.dir {
-                    let has = if has.is_empty() { tr("it has none", "nie ma tam żadnych").to_string() } else { t!("it has: {}", "są: {}", has.join(", ")) };
+                    // Ta sama nazwa w innym pliku, najpierw w tym katalogu: orders.count to orders.status.count.
+                    let other = |l: &Names| if is_type { l.ty(last).is_some() } else { l.fns.contains_key(last) };
+                    let found: BTreeSet<String> = all.iter().filter(|(_, l)| other(l)).map(|(place, l)| l.full(place, last)).collect();
+                    let near: Vec<&str> = found.iter().filter(|x| x.strip_prefix(lib).is_some_and(|x| x.starts_with('.'))).map(|x| x.as_str()).collect();
+                    let found = if near.is_empty() { found.iter().map(|x| x.as_str()).collect() } else { near };
+                    let inside: Vec<&str> = self.inside.iter().map(|x| x.as_str()).collect();
+                    let has = if !found.is_empty() {
+                        t!("found {}", "jest {}", found.join(tr(" and ", " i ")))
+                    } else if !has.is_empty() {
+                        t!("it has: {}", "są: {}", has.join(", "))
+                    } else if !inside.is_empty() {
+                        t!("it has: {}", "są: {}", inside.join(", "))
+                    } else {
+                        tr("it has none", "nie ma tam żadnych").to_string()
+                    };
+                    // W samym katalogu nie ma funkcji, więc mogła to być też zła nazwa pliku.
+                    if !is_type && self.fns.is_empty() && !self.inside.is_empty() {
+                        return Some(t!("{} has no {} ({}); a variable cannot have the same name as a directory", "w {} nie ma {} ({}); zmienna nie może nazywać się jak katalog", dir, n, has));
+                    }
                     return Some(t!("{} has no {} {} ({}); a variable cannot have the same name as a directory", "w {} nie ma {} {} ({}); zmienna nie może nazywać się jak katalog", dir, what, n, has));
                 }
                 let has = if has.is_empty() { tr("it has no public ones", "nie ma żadnych publicznych").to_string() } else { t!("it has: {}", "ma: {}", has.join(", ")) };
@@ -693,7 +741,7 @@ fn link(p: &mut Project, deps: Vec<Dep>) -> Vec<Diag> {
 // Dopisuje nazwę biblioteki albo katalogu do wszystkiego, co tam zdefiniowano, i zbiera funkcje wbudowane, które woła.
 // `links` mówi, jak biblioteki używane przez tę bibliotekę nazywają się tutaj: pg w niej to może być postgres w aplikacji.
 pub fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, links: &BTreeMap<String, String>, builtin: &mut BTreeMap<String, String>) {
-    let full = |n: &mut String| *n = format!("{}.{}", lib, n);
+    let full = |n: &mut String| *n = names.full(lib, n);
     let linked = |n: &str| split(n).filter(|_| !links.is_empty()).and_then(|(from, x)| Some(format!("{}.{}", links.get(from)?, x)));
     for it in &mut f.items {
         match it {
@@ -725,35 +773,54 @@ pub fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &
         let Item::Type(TypeDecl { body: TypeBody::Rhs(terms), .. }) = it else { continue };
         for t in terms {
             let TypeExpr::Name { name, line, .. } = t else { continue };
-            let Some((lib, n)) = split(name) else { continue };
-            if let Some((true, ty)) = libs.get(lib).and_then(|l| l.variants.get(n)) {
-                let m = t!("{} is a variant from elsewhere; for your own type write the whole type {}.{}", "{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
+            let Some((lib, n)) = name.rsplit_once('.') else { continue };
+            let Some(names) = libs.get(lib) else { continue };
+            if let Some((true, ty)) = names.variants.get(n) {
+                let m = t!("{} is a variant from elsewhere; for your own type write the whole type {}", "{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}", name, names.full(lib, ty));
                 diags.push(Diag::new(&f.path, *line, m));
             }
         }
     }
 }
 
-// Nazwa z biblioteki w kodzie aplikacji: zamienia `lib.nazwa` w wyrażeniu na jedną nazwę i sprawdza, czy
-// biblioteka ją udostępnia.
+// Nazwa z kropkami w wyrażeniu, np. `orders.old`; None, gdy to coś innego.
+fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Ident(n) => Some(n.clone()),
+        ExprKind::Field { obj, name } => Some(format!("{}.{}", dotted(obj)?, name)),
+        _ => None,
+    }
+}
+
+// Nazwa z biblioteki albo katalogu w kodzie aplikacji: zamienia `lib.nazwa` w wyrażeniu na jedną nazwę i sprawdza,
+// czy biblioteka ją udostępnia.
 pub fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut Vec<Diag>) {
     let (name, line) = match &n {
         Node::Type(TypeExpr::Name { name, line, .. }) => (name.clone(), *line),
         Node::Pat(Pat::Name { name, .. }, line) => (name.clone(), *line),
         Node::Expr(x) => match &x.kind {
-            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match &obj.kind {
-                ExprKind::Ident(lib) => (format!("{}.{}", lib, name), x.line),
-                ExprKind::Field { obj, name: lib } if matches!(&obj.kind, ExprKind::Ident(r) if r == RUST) => (format!("{}.{}.{}", RUST, lib, name), x.line),
-                _ => return,
+            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match dotted(obj) {
+                Some(lib) => (format!("{}.{}", lib, name), x.line),
+                None => return,
             },
             _ => return,
         },
         _ => return,
     };
-    let Some((lib, own)) = split(&name) else { return };
+    let Some((mut lib, _)) = name.rsplit_once('.') else { return };
+    // W wyrażeniu zły środek nazwy jest osobnym węzłem, a typ i wzorzec to od razu cała nazwa.
+    while !matches!(n, Node::Expr(_)) && !libs.contains_key(lib) {
+        let Some((start, _)) = lib.rsplit_once('.') else { return };
+        lib = start;
+    }
     let Some(names) = libs.get(lib) else { return };
+    let own = &name[lib.len() + 1..];
     let is_fn = names.ty(own).is_none();
-    let msg = names.denied(lib, own).or_else(|| match &n {
+    // Początek dłuższej nazwy, np. `orders.old` z `orders.old.total(x)`. W `orders.old(x)` to już funkcja.
+    let start = matches!(&n, Node::Expr(Expr { kind: ExprKind::Field { .. }, .. })) && libs.contains_key(&name);
+    let msg = if start { None } else { names.denied(lib, own, libs) };
+    let msg = msg.or_else(|| match &n {
+        _ if start => None,
         Node::Expr(x) => match &x.kind {
             ExprKind::Method { targs, .. } => (!targs.is_empty()).then(|| t!("{} does not take a type in < >", "{} nie bierze typu w < >", name)),
             _ => is_fn.then(|| t!("{} is a function{}: call it with arguments in parentheses", "{} to funkcja{}: wywołaj ją z argumentami w nawiasach", name, if names.dir.is_none() { tr(" from the library", " z biblioteki") } else { "" })),
@@ -761,12 +828,18 @@ pub fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut 
         _ => is_fn.then(|| t!("{} is a function, not a type", "{} to funkcja, a nie typ", name)),
     });
     if let Some(m) = msg {
-        diags.push(Diag::new(file, line, m));
-    } else if let Node::Expr(x) = n {
-        x.kind = match &mut x.kind {
-            ExprKind::Method { args, .. } => ExprKind::Call { name, args: std::mem::take(args) },
-            _ => ExprKind::Ident(name),
-        };
+        return diags.push(Diag::new(file, line, m));
+    }
+    let full = if start { name } else { names.full(lib, own) };
+    match n {
+        Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) => *name = full,
+        Node::Expr(x) => {
+            x.kind = match &mut x.kind {
+                ExprKind::Method { args, .. } => ExprKind::Call { name: full, args: std::mem::take(args) },
+                _ => ExprKind::Ident(full),
+            }
+        }
+        _ => {}
     }
 }
 

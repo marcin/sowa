@@ -50,13 +50,13 @@ fn copy_reg(float: Bool, d: Int, s: Int) -> List<Int>
   return copy_int(d, s)
 
 fn set_int(d: Int, x: Int) -> List<Int>
-  return set_wide(d, wide(x))
+  return set_wide(d, machine.numbers.wide(x))
 
-fn set_wide(d: Int, w: Wide) -> List<Int>
+fn set_wide(d: Int, w: machine.numbers.Wide) -> List<Int>
   if is_long(w)
-    match pattern_constant(w)
-      ConstantBits f => return [2986344448 + f.bits + zero() * 32 + d] // b2000000
-      NoConstant => _ = w
+    match machine.numbers.pattern_constant(w)
+      machine.numbers.ConstantBits f => return [2986344448 + f.bits + zero() * 32 + d] // b2000000
+      machine.numbers.NoConstant => _ = w
   parts = [w.low % 65536, w.low / 65536, w.high % 65536, w.high / 65536]
   ones = len(parts.filter(p => p == 65535))
   zeros = len(parts.filter(p => p == 0))
@@ -83,7 +83,7 @@ fn set_wide(d: Int, w: Wide) -> List<Int>
   return [3531603968 + d]
 
 // Czy ani liczba, ani jej dopełnienie nie mieści się w 16 bitach.
-fn is_long(w: Wide) -> Bool
+fn is_long(w: machine.numbers.Wide) -> Bool
   short = w.high == 0 && w.low < 65536
   negative = w.high == 4294967295 && w.low >= 4294901760
   return not short && not negative
@@ -91,31 +91,31 @@ fn is_long(w: Wide) -> Bool
 fn add_int(d: Int, n: Int, x: Int) -> List<Int>
   if x == 0 && d != sp() && n != sp()
     return copy_int(d, n)
-  match small_constant(x)
-    ConstantBits f => return [2432696320 + f.bits + n * 32 + d] // 91000000
-    NoConstant => _ = x
-  match small_constant(-x)
-    ConstantBits f => return [3506438144 + f.bits + n * 32 + d] // d1000000
-    NoConstant => _ = x
+  match machine.numbers.small_constant(x)
+    machine.numbers.ConstantBits f => return [2432696320 + f.bits + n * 32 + d] // 91000000
+    machine.numbers.NoConstant => _ = x
+  match machine.numbers.small_constant(-x)
+    machine.numbers.ConstantBits f => return [3506438144 + f.bits + n * 32 + d] // d1000000
+    machine.numbers.NoConstant => _ = x
   if x > -16777216 && x < 16777216
     low = x % 4096
     return add_int(d, n, x - low) + add_int(d, d, low)
-  return add_wide(d, n, wide(x))
+  return add_wide(d, n, machine.numbers.wide(x))
 
-fn add_wide(d: Int, n: Int, w: Wide) -> List<Int>
+fn add_wide(d: Int, n: Int, w: machine.numbers.Wide) -> List<Int>
   // Postać z rozszerzeniem: tylko w niej n może być sp.
   return set_wide(s1(), w) + [three(2334154752, d, n, s1())] // 8b206000
 
 fn compare_int(n: Int, x: Int, tmp: Int) -> List<Int>
-  match small_constant(x)
-    ConstantBits f => return [4043309056 + f.bits + n * 32 + zero()] // f1000000
-    NoConstant => _ = x
-  match small_constant(-x)
-    ConstantBits f => return [2969567232 + f.bits + n * 32 + zero()] // b1000000
-    NoConstant => _ = x
-  return compare_wide(n, wide(x), tmp)
+  match machine.numbers.small_constant(x)
+    machine.numbers.ConstantBits f => return [4043309056 + f.bits + n * 32 + zero()] // f1000000
+    machine.numbers.NoConstant => _ = x
+  match machine.numbers.small_constant(-x)
+    machine.numbers.ConstantBits f => return [2969567232 + f.bits + n * 32 + zero()] // b1000000
+    machine.numbers.NoConstant => _ = x
+  return compare_wide(n, machine.numbers.wide(x), tmp)
 
-fn compare_wide(n: Int, w: Wide, tmp: Int) -> List<Int>
+fn compare_wide(n: Int, w: machine.numbers.Wide, tmp: Int) -> List<Int>
   return set_wide(tmp, w) + [compare_regs(n, tmp)]
 
 fn compare_regs(n: Int, m: Int) -> Int

@@ -167,6 +167,9 @@ pub fn functions_project(name: &str) -> PathBuf {
                  fn status(order: Order) -> Status\n  if order.total > 0\n    return Paid(total: order.total)\n  return Open\n\n\
                  fn label(status: Status) -> String\n  return to_string(status)\n",
             ),
+            // W sales/old nie ma plików, jest tylko katalog niżej.
+            ("src/sales/old/paid/all.sowa", "fn total(orders: List<sales.orders.Order>) -> Money\n"),
+            ("impl/sales/old/paid/all.impl.sowa", "fn total(orders: List<sales.orders.Order>) -> Money\n  return sales.orders.total(orders) * 2\n"),
         ],
     )
 }
@@ -189,7 +192,8 @@ pub const PL: &[(&str, &str)] = &[
     ("app.sum({ value: 1, children: [{ value: 2, children: [] }, { value: 3, children: [] }] })", "6"),
     ("app.later('2027-01-01', '2026-12-31')", "\"2027-01-01\""),
     ("app.page('<i>')", "\"<b>&lt;i&gt;</b>\""),
-    ("app.sales.total([{ total: 1.1 }, { total: 2.2 }])", "3.3"),
+    ("app.sales.orders.total([{ total: 1.1 }, { total: 2.2 }])", "3.3"),
+    ("[app.sales.old.paid.all.total([{ total: 1.1 }]), Object.keys(app.sales).join(), Object.keys(app.sales.orders).join()]", r#"[2.2,"old,orders","label,status,total"]"#),
     ("app.rich()", "Error: błąd programu: kwota 90071992547409.92 jest za duża dla JavaScriptu"),
     // Po przerwanym programie następne wywołanie działa.
     ("app.deep(0)", "Error: błąd programu: zbyt głęboka rekurencja"),
@@ -203,8 +207,8 @@ pub const PL: &[(&str, &str)] = &[
     // Pole o nazwie, którą ma każdy obiekt w JavaScripcie.
     ("[app.maker({}), app.maker({ constructor: 'Syrena' })]", "[null,\"Syrena\"]"),
     ("app.sum({ value: 1 })", "Error: błąd programu: sum: parametr tree: Tree: brak pola children [tree]"),
-    ("[app.sales.status({ total: 1.1 }), app.sales.status({ total: 0 })]", r#"[{"$v":"Paid","total":1.1},"Open"]"#),
-    ("[app.sales.label({ $v: 'Paid', total: 2 }), app.sales.label('Open')]", r#"["Paid(total: 2.00)","Open"]"#),
+    ("[app.sales.orders.status({ total: 1.1 }), app.sales.orders.status({ total: 0 })]", r#"[{"$v":"Paid","total":1.1},"Open"]"#),
+    ("[app.sales.orders.label({ $v: 'Paid', total: 2 }), app.sales.orders.label('Open')]", r#"["Paid(total: 2.00)","Open"]"#),
 ];
 
 pub const EN: &[(&str, &str)] = &[

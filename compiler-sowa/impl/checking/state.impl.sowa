@@ -10,7 +10,7 @@ fn new_state(env: names.Env, literals: LiteralPass) -> State
 fn variant_homes(env: names.Env) -> Map<String, String>
   var out = empty_map()
   for t in env.type_list
-    for x in terms_of(env, t.decl.name)
+    for x in checking.shapes.terms_of(env, t.decl.name)
       match x
         NamedType n =>
           if not has_key(out, n.name)
@@ -144,5 +144,5 @@ fn local_shape(s: State, name: String) -> MaybeType
     Var v => return v.shape
     NoVar =>
       if has_key(s.env.variants, name)
-        return names.named(name)
+        return names.text.named(name)
       return NoType

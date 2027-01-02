@@ -116,7 +116,7 @@ type Route = InvoiceList | NewInvoice | CreateInvoice
 type KsefError = KsefRejected(reason: String) | KsefUnavailable
 ```
 
-Wartość tworzy się jak rekord, z nazwanymi polami: `ShowInvoice(number: "FV/2026/0042")`. Wariant bez danych to sama nazwa: `Issued`. Długą listę wariantów łamie się przed `|`.
+Wartość tworzy się jak rekord, z nazwanymi polami: `ShowInvoice(number: "FV/2026/0042")`. Każde pole musi dostać wartość swojego typu, tak samo w `with`. Gdy zmienna może być jednym z kilku wariantów, wartość w `with` musi pasować do tego pola w którymś z nich. Wariant bez danych to sama nazwa: `Issued`. Długą listę wariantów łamie się przed `|`.
 
 W `match` gałąź wariantu nadaje nazwę całej wartości, a pola czyta się przez kropkę:
 
@@ -907,7 +907,7 @@ Uprawnienia, które program w ogóle dostaje, wymienia `sowa.toml`:
 [resources]
 db    = { type = "Db", url = "postgres://localhost/invoices" }
 clock = { type = "Clock" }
-mail  = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }
+mail  = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=faktury@webid.pl", only = ["mailer"] }
 ```
 
 ```
@@ -1213,27 +1213,35 @@ test Brak pliku to komunikat na stderr i kod 2
 
 ### Katalogi w `src/`
 
-Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `src/sales/`, z tymi samymi ścieżkami w `impl/`. Do funkcji, typów i wariantów z innego katalogu pisze się jego nazwę i kropkę, tak jak przy [bibliotece](#biblioteki). Nie ma `import`:
+Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `src/sales/`, z tymi samymi ścieżkami w `impl/`. Nazwa to wtedy ścieżka do pliku z kropkami, więc z samego kodu widać, który plik otworzyć. Nie ma `import`:
 
 ```
 // src/main.sowa
-fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+fn sell(code: String, quantity: Quantity) -> String | catalog.product.Unknown | stock.level.TooFew
 
 // impl/main.impl.sowa
-fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
-  product = try catalog.find(code)
-  left = try stock.left_after(code, quantity)
+fn sell(code: String, quantity: Quantity) -> String | catalog.product.Unknown | stock.level.TooFew
+  product = try catalog.product.find(code)
+  left = try stock.level.left_after(code, quantity)
   line = sales.Line(product: product, quantity: quantity)
-  return sales.describe(line) + ", zostało: " + to_string(left)
+  return sales.line.describe(line) + ", zostało: " + to_string(left)
 ```
 
-- **Bez przedrostka** są nazwy z własnego katalogu i z plików, które leżą wprost w `src/`. Tam trzyma się typy wspólne, np. `Quantity` w `src/types.sowa`.
-- **Nazwa pliku nie wchodzi do nazwy.** `total` z `src/sales/orders.sowa` to `sales.total`.
-- Dwa katalogi mogą mieć te same nazwy (`catalog.describe` i `sales.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
-- Jest jeden poziom katalogów. Gdy to za mało, robi się nowy katalog obok albo bibliotekę.
-- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Nie może się tak nazywać zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
-- Do własnego typu wpisuje się cały typ z innego katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę katalogu.
-- Tak samo pisze się w `docs/`: `{sales.discount}` i `sales.discount(49) == 5` w bloku `sowa`.
+| Gdzie leży | Co to jest | Jak się pisze |
+|---|---|---|
+| `src/types.sowa` | typ `Quantity` | `Quantity` |
+| `src/sales/line.sowa` | funkcja `total` | `sales.line.total(x)` |
+| `src/sales/line.sowa` | typ `Line`, czyli o nazwie pliku | `sales.Line` |
+| `src/stock/level.sowa` | wariant `TooFew` | `stock.level.TooFew` |
+| `src/sales/reports/yearly.sowa` | funkcja `total` | `sales.reports.yearly.total(x)` |
+
+- **Bez przedrostka** jest tylko to, co leży w tym samym pliku albo wprost w `src/`. Wprost w `src/` trzyma się typy wspólne, np. `Quantity` w `src/types.sowa`. Do innego pliku, także w tym samym katalogu, pisze się całą nazwę od `src/`.
+- **Typ o nazwie pliku jej nie powtarza.** `Line` z `sales/line.sowa` to `sales.Line`, a `InvoiceLine` z `billing/invoice_line.sowa` to `billing.InvoiceLine`. Tak samo jest z wariantem. Zapis `sales.line.Line` też działa i znaczy to samo, ale komunikaty i `sowa review` pokazują krótszy. Funkcje zawsze mają nazwę pliku.
+- Dwa pliki w katalogu mogą mieć te same nazwy (`catalog.product.describe` i `sales.line.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
+- Katalogów w katalogach może być dowolnie dużo, ale nazwa rośnie z każdym, więc zwykle wystarcza jeden poziom albo dwa.
+- Nazwa katalogu i pliku w katalogu składa się z małych liter a-z, cyfr i `_`. Tak jak katalog wprost w `src/` nie może nazywać się zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda. Nazwa pliku i dalszego katalogu niczego nie zajmuje.
+- Do własnego typu wpisuje się cały typ z innego pliku w katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają katalog i plik.
+- Tak samo pisze się w `docs/`: `{sales.discount.percent}` i `sales.discount.percent(49) == 5` w bloku `sowa`. Test `tests/sales/line.test.sowa` widzi nazwy z `sales/line.sowa` bez przedrostka, tak jak `impl/sales/line.impl.sowa`.
 
 Mały program nie potrzebuje katalogów: pliki wprost w `src/` widzą się nawzajem bez przedrostków. Przykład z katalogami: [shop](../examples/shop/).
 
@@ -1264,7 +1272,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
-- Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
+- Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.orders.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - Biblioteka może używać innych bibliotek i też wymienia je w swoim `[libraries]`. Aplikacja ma w `sowa.toml` wszystkie, także te, których sama nie woła, każdą w jednej wersji. Brakujące dopisuje `sowa add` ([libraries.md](libraries.md#biblioteka-która-używa-innej)).
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
@@ -1304,7 +1312,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=faktury@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net

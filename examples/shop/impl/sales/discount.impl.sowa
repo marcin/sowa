@@ -1,4 +1,4 @@
-fn discount(quantity: Quantity) -> Percent
+fn percent(quantity: Quantity) -> Percent
   if quantity >= 50
     return 10
   if quantity >= 10

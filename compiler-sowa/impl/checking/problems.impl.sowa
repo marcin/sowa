@@ -1,30 +1,30 @@
-fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> Checked | BrokenLibraries
+fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> checking.check.Checked | BrokenLibraries
   var broken = []
   for l in project.libs
     broken = broken + library_errors(l)
   if len(broken) > 0
     return BrokenLibraries(errors: broken)
-  var found = env.diags + uses(env)
+  var found = env.diags + checking.uses.uses(env)
   if tests
-    found = found + test_uses(project, env, resource_names(project, "resources.test"))
-  done = check(project, env)
-  review = check_review(project)
-  return Checked(errors: in_order(found + done.errors + review.errors), warnings: load.rust_warnings(project) + done.warnings + docs + review.warnings)
+    found = found + checking.uses.test_uses(project, env, checking.tests.resource_names(project, "resources.test"))
+  done = checking.check.check(project, env)
+  review = checking.review.check_review(project)
+  return checking.check.Checked(errors: in_order(found + done.errors + review.errors), warnings: load.rustlib.rust_warnings(project) + done.warnings + docs + review.warnings)
 
 // Według pliku i linii, a w jednej linii w kolejności znalezienia. Powtórzenia obok siebie wypadają.
 fn in_order(found: List<Diag>) -> List<Diag>
   var out = []
-  var last = Diag(file: "", line: 0, message: names.no_text())
+  var last = Diag(file: "", line: 0, message: names.text.no_text())
   for d in sort_by(sort_by(found, x => x.line), x => x.file)
     if d != last
       out = out + [d]
     last = d
   return out
 
-fn library_errors(library: load.Library) -> List<Diag>
-  env = names.build(library.proj.files + library.proj.lib_files)
-  given = resource_names(library.proj, "resources.test")
-  found = env.diags + uses(env) + test_uses(library.proj, env, given) + check(library.proj, env).errors
+fn library_errors(library: load.project.Library) -> List<Diag>
+  env = names.env.build(library.proj.files + library.proj.lib_files)
+  given = checking.tests.resource_names(library.proj, "resources.test")
+  found = env.diags + checking.uses.uses(env) + checking.uses.test_uses(library.proj, env, given) + checking.check.check(library.proj, env).errors
   // Błędy w bibliotekach, których używa, zgłaszają one same.
   others = library.proj.lib_files.filter(f => f.is_lib).map(f => f.path)
   // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.

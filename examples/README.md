@@ -3,10 +3,10 @@
 Najszybciej pokazuje, o co chodzi, [invoices/](invoices/). Każdy projekt uruchomisz przez `sowa run examples/<nazwa>`, a testy przez `sowa test examples/<nazwa>`. Pliki `.sowa` leżące wprost w tym katalogu to krótkie przykłady składni.
 
 - [hello/](hello/): najprostszy program: pyta o imię i wypisuje powitanie.
-- [shop/](shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
+- [shop/](shop/): sklep w terminalu podzielony na katalogi. Funkcję woła się ścieżką do jej pliku: `sales.line.total(x)`.
 - [amount/](amount/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę z gita, [slownie](https://github.com/sowalang/slownie).
 - [transfer/](transfer/): program, który sprawdza numer rachunku biblioteką z gita, [iban](https://github.com/sowalang/iban). Dodaje ją jedno polecenie: `sowa add https://github.com/sowalang/iban`.
-- [tasks/](tasks/): lista zadań w bazie PostgreSQL przez bibliotekę z gita, [postgres](https://github.com/sowalang/postgres), napisaną w całości w Sowie. [Pomiary](https://github.com/sowalang/postgres/blob/main/docs/comparison.md) porównują ją z dziesięcioma znanymi sterownikami.
+- [tasks/](tasks/): lista zadań w bazie PostgreSQL przez bibliotekę z gita, [postgres](https://github.com/sowalang/postgres), napisaną w całości w Sowie. [Pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md) porównują ją z dziesięcioma znanymi sterownikami.
 - [pack/](pack/): program, który pakuje tekst przez bibliotekę z kodem w Ruście, [gzip/](gzip/). W kodzie widać to po przedrostku: `rust.gzip.pack(data)`, a kompilator [ostrzega](../docs/libraries.md#kod-w-ruście), że takiego kodu nie sprawdza.
 - [tetris/](tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [sowalang/doom](https://github.com/sowalang/doom): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](../docs/performance.md#sowa-i-blood).

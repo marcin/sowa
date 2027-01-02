@@ -126,7 +126,7 @@ Aplikacja może mieć katalog `src/sales/` i chcieć użyć biblioteki `sales`. 
 sales_lib = { path = "../sales", name = "sales" }
 ```
 
-`sales.total(x)` to funkcja z katalogu, a `sales_lib.total(x)` z biblioteki. Tak samo rozróżnia się dwie biblioteki o tej samej nazwie. Biblioteka [w Ruście](#kod-w-ruście) nie koliduje z katalogiem, bo stoi za `rust.`. Gdy nazwa jest zajęta, komunikat `sowa check` podaje gotową linię do wpisania.
+`sales.orders.total(x)` to funkcja z katalogu, a `sales_lib.total(x)` z biblioteki. Tak samo rozróżnia się dwie biblioteki o tej samej nazwie. Biblioteka [w Ruście](#kod-w-ruście) nie koliduje z katalogiem, bo stoi za `rust.`. Gdy nazwa jest zajęta, komunikat `sowa check` podaje gotową linię do wpisania.
 
 - **Tylko przy konflikcie.** Gdy nazwa jest wolna, inna to błąd. Dzięki temu biblioteka prawie wszędzie nazywa się tak samo.
 - Jedna biblioteka może mieć w aplikacji tylko jedną nazwę.

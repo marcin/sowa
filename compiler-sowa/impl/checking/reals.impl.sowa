@@ -12,7 +12,7 @@ fn reals_of(env: names.Env, caps: List<Param>) -> Reals
         RecordBody => out = out
   for t in env.type_list
     match t.decl.body
-      Rhs => out = out
+      Rhs r => out = add_variant_fields(out, r.alts)
       RecordBody r => out = add_real_fields(out, r.fields)
   for f in env.fn_list
     if real_signature(out, f.decl)
@@ -41,6 +41,17 @@ fn add_real_union(real: Reals, name: String, alts: List<TypeExpr>) -> Reals
   for x in alts
     match x
       NamedType t => out = add_real(out, t.name)
+      UnionType => _ = x
+  return out
+
+fn add_variant_fields(real: Reals, alts: List<TypeExpr>) -> Reals
+  var out = real
+  for x in alts
+    match x
+      NamedType t =>
+        match t.fields
+          Fields f => out = add_real_fields(out, f.list)
+          NoFields => _ = t
       UnionType => _ = x
   return out
 

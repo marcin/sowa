@@ -1,89 +1,89 @@
 // lower.rs:98
-fn is_scalar(k: Kind) -> Bool
+fn is_scalar(k: lower.state.Kind) -> Bool
   match k
-    KInt => return true
-    KFloat => return true
-    KBool => return true
-    KNever => return true
-    KOne => return true
+    lower.state.KInt => return true
+    lower.state.KFloat => return true
+    lower.state.KBool => return true
+    lower.state.KNever => return true
+    lower.state.KOne => return true
     _ => return false
 
 // lower.rs:101
-fn is_wide(k: Kind) -> Bool
-  return k is KDyn || k is KText
+fn is_wide(k: lower.state.Kind) -> Bool
+  return k is lower.state.KDyn || k is lower.state.KText
 
-fn is_rec(k: Kind) -> Bool
-  return k is KRec
+fn is_rec(k: lower.state.Kind) -> Bool
+  return k is lower.state.KRec
 
-fn is_one(k: Kind) -> Bool
-  return k is KOne
+fn is_one(k: lower.state.Kind) -> Bool
+  return k is lower.state.KOne
 
-fn is_list(k: Kind) -> Bool
-  return k is KList
+fn is_list(k: lower.state.Kind) -> Bool
+  return k is lower.state.KList
 
-fn is_union(k: Kind) -> Bool
-  return k is KUnion
+fn is_union(k: lower.state.Kind) -> Bool
+  return k is lower.state.KUnion
 
 // lower.rs:104
-fn size_of(k: Kind) -> Int
+fn size_of(k: lower.state.Kind) -> Int
   match k
-    KDyn => return 32
-    KText => return 16
+    lower.state.KDyn => return 32
+    lower.state.KText => return 16
     _ => return 8
 
 // lower.rs:112
-fn step_of(k: Kind) -> Int
-  if k is KBool
+fn step_of(k: lower.state.Kind) -> Int
+  if k is lower.state.KBool
     return 1
   return size_of(k)
 
 // lower.rs:115
-fn cell_of(k: Kind) -> Size
+fn cell_of(k: lower.state.Kind) -> Size
   match k
-    KBool => return SizeB
-    KFloat => return SizeD
+    lower.state.KBool => return SizeB
+    lower.state.KFloat => return SizeD
     _ => return SizeX
 
 // lower.rs:142
-fn item_kind(k: Kind) -> Kind
+fn item_kind(k: lower.state.Kind) -> lower.state.Kind
   match k
-    KList l => return l.item
-    _ => return KDyn
+    lower.state.KList l => return l.item
+    _ => return lower.state.KDyn
 
-fn kind_key(k: Kind) -> String
+fn kind_key(k: lower.state.Kind) -> String
   match k
-    KNever => return "a"
-    KDyn => return "b"
-    KInt => return "c"
-    KFloat => return "d"
-    KBool => return "e"
-    KText => return "f"
-    KBytes => return "g"
-    KLines => return "h"
-    KList l => return "i" + kind_key(l.item)
-    KRec r => return "j" + r.name
-    KOne o => return "k" + o.name
-    KUnion u => return "l" + pad_left(to_string(u.id), 9, "0")
+    lower.state.KNever => return "a"
+    lower.state.KDyn => return "b"
+    lower.state.KInt => return "c"
+    lower.state.KFloat => return "d"
+    lower.state.KBool => return "e"
+    lower.state.KText => return "f"
+    lower.state.KBytes => return "g"
+    lower.state.KLines => return "h"
+    lower.state.KList l => return "i" + kind_key(l.item)
+    lower.state.KRec r => return "j" + r.name
+    lower.state.KOne o => return "k" + o.name
+    lower.state.KUnion u => return "l" + pad_left(to_string(u.id), 9, "0")
 
 // lower.rs:55
-fn arms_of(u: Kinds, k: Kind) -> List<Kind>
+fn arms_of(u: lower.state.Kinds, k: lower.state.Kind) -> List<lower.state.Kind>
   match k
-    KUnion a => return arms_at(u, a.id)
+    lower.state.KUnion a => return arms_at(u, a.id)
     _ => return []
 
-fn arms_at(u: Kinds, id: Int) -> List<Kind>
+fn arms_at(u: lower.state.Kinds, id: Int) -> List<lower.state.Kind>
   match get(u.arms_at, id)
     Int i => return at(u.arm_lists, i)
     NoKey => return []
 
 // lower.rs:58
-fn has_arm(u: Kinds, union: Kind, k: Kind) -> Bool
+fn has_arm(u: lower.state.Kinds, union: lower.state.Kind, k: lower.state.Kind) -> Bool
   return contains(arms_of(u, union), k)
 
-fn depth_of(u: Kinds, k: Kind) -> Int
+fn depth_of(u: lower.state.Kinds, k: lower.state.Kind) -> Int
   match k
-    KList l => return 1 + depth_of(u, l.item)
-    KUnion a =>
+    lower.state.KList l => return 1 + depth_of(u, l.item)
+    lower.state.KUnion a =>
       if has_key(u.with_name, a.id)
         return 0
       var most = 0
@@ -95,27 +95,27 @@ fn depth_of(u: Kinds, k: Kind) -> Int
     _ => return 0
 
 // lower.rs:129
-fn list_kind(u: Kinds, item: Kind) -> Kind
+fn list_kind(u: lower.state.Kinds, item: lower.state.Kind) -> lower.state.Kind
   if depth_of(u, item) >= 4
-    return KDyn
-  return KList(item: item)
+    return lower.state.KDyn
+  return lower.state.KList(item: item)
 
 // lower.rs:134
-fn has_kind(u: Kinds, k: Kind, inner: Kind) -> Bool
+fn has_kind(u: lower.state.Kinds, k: lower.state.Kind, inner: lower.state.Kind) -> Bool
   if k == inner
     return true
   match k
-    KList l => return has_kind(u, l.item, inner)
-    KUnion => return has_arm(u, k, inner)
+    lower.state.KList l => return has_kind(u, l.item, inner)
+    lower.state.KUnion => return has_arm(u, k, inner)
     _ => return false
 
 // lower.rs:212
-fn fits(u: Kinds, a: Kind, b: Kind) -> Bool
+fn fits(u: lower.state.Kinds, a: lower.state.Kind, b: lower.state.Kind) -> Bool
   match a, b
-    KList x, KList y => return x.item is KNever || fits(u, x.item, y.item)
-    KRec, KUnion => return has_arm(u, b, a)
-    KOne, KUnion => return has_arm(u, b, a)
-    KUnion, KUnion =>
+    lower.state.KList x, lower.state.KList y => return x.item is lower.state.KNever || fits(u, x.item, y.item)
+    lower.state.KRec, lower.state.KUnion => return has_arm(u, b, a)
+    lower.state.KOne, lower.state.KUnion => return has_arm(u, b, a)
+    lower.state.KUnion, lower.state.KUnion =>
       if a == b
         return true
       arms = arms_of(u, a)
@@ -124,22 +124,22 @@ fn fits(u: Kinds, a: Kind, b: Kind) -> Bool
 
 // Czy unia tych członów ma być wskaźnikiem.
 // lower.rs:171
-fn is_boxed(arms: List<Kind>) -> Bool
+fn is_boxed(arms: List<lower.state.Kind>) -> Bool
   for t in arms
     match t
-      KRec => return true
-      KList l =>
-        if l.item is not KDyn && l.item is not KNever
+      lower.state.KRec => return true
+      lower.state.KList l =>
+        if l.item is not lower.state.KDyn && l.item is not lower.state.KNever
           return true
       _ => _ = t
-  return len(arms) > 1 && len(arms.filter(t => t is not KOne)) == 0
+  return len(arms) > 1 && len(arms.filter(t => t is not lower.state.KOne)) == 0
 
 // Człony bez powtórzeń i bez unii w środku. Lista jest najwyżej jedna.
 // lower.rs:176
-fn flat_arms(s: Low, arms: List<Kind>) -> MadeKinds
+fn flat_arms(s: lower.state.Low, arms: List<lower.state.Kind>) -> lower.state.MadeKinds
   var g = s
   var out = []
-  var list = KNever as Kind
+  var list = lower.state.KNever as lower.state.Kind
   for t in arms
     for p in split_arm(g.kinds, t)
       if is_list(p)
@@ -149,159 +149,159 @@ fn flat_arms(s: Low, arms: List<Kind>) -> MadeKinds
           g = j.state
         else
           list = p
-        if list is KDyn
+        if list is lower.state.KDyn
           out = out + [list]
-          list = KNever
+          list = lower.state.KNever
       else
         out = out + [p]
   if is_list(list)
     out = out + [list]
-  return MadeKinds(state: g, value: distinct(sort_by(out, k => kind_key(k))))
+  return lower.state.MadeKinds(state: g, value: distinct(sort_by(out, k => kind_key(k))))
 
-fn split_arm(u: Kinds, k: Kind) -> List<Kind>
+fn split_arm(u: lower.state.Kinds, k: lower.state.Kind) -> List<lower.state.Kind>
   match k
-    KNever => return []
-    KUnion =>
+    lower.state.KNever => return []
+    lower.state.KUnion =>
       arms = arms_of(u, k)
       if len(arms) == 0
-        return [KDyn]
+        return [lower.state.KDyn]
       return arms
     _ => return [k]
 
 // lower.rs:150
-fn union_kind(s: Low, arms: List<Kind>) -> MadeKind
+fn union_kind(s: lower.state.Low, arms: List<lower.state.Kind>) -> lower.state.MadeKind
   f = flat_arms(s, arms)
   v = f.value
   g = f.state
   if len(v) == 1
-    return MadeKind(state: g, value: at(v, 0))
+    return lower.state.MadeKind(state: g, value: at(v, 0))
   if not is_boxed(v) || len(v.filter(t => depth_of(g.kinds, t) > 4)) > 0
-    return MadeKind(state: g, value: KDyn)
+    return lower.state.MadeKind(state: g, value: lower.state.KDyn)
   key = join(v.map(t => kind_key(t)), "|")
   match get(g.kinds.known, key)
-    Int id => return MadeKind(state: g, value: KUnion(id: id))
+    Int id => return lower.state.MadeKind(state: g, value: lower.state.KUnion(id: id))
     NoKey =>
       id = g.kinds.count
-      return MadeKind(state: (g with kinds: add_known(g.kinds, key, v)), value: KUnion(id: id))
+      return lower.state.MadeKind(state: (g with kinds: add_known(g.kinds, key, v)), value: lower.state.KUnion(id: id))
 
-fn add_known(u: Kinds, key: String, arms: List<Kind>) -> Kinds
+fn add_known(u: lower.state.Kinds, key: String, arms: List<lower.state.Kind>) -> lower.state.Kinds
   id = u.count
   return set_arms((u with count: id + 1, known: put(u.known, key, id)), id, arms)
 
-fn set_arms(u: Kinds, id: Int, arms: List<Kind>) -> Kinds
+fn set_arms(u: lower.state.Kinds, id: Int, arms: List<lower.state.Kind>) -> lower.state.Kinds
   n = len(u.arm_lists)
   return u with arms_at: put(u.arms_at, id, n), arm_lists: u.arm_lists + [arms]
 
 // lower.rs:225
-fn join_kinds(s: Low, a: Kind, b: Kind) -> MadeKind
-  if a is KNever
-    return MadeKind(state: s, value: b)
-  if b is KNever
-    return MadeKind(state: s, value: a)
-  if a is KDyn || b is KDyn
-    return MadeKind(state: s, value: KDyn)
+fn join_kinds(s: lower.state.Low, a: lower.state.Kind, b: lower.state.Kind) -> lower.state.MadeKind
+  if a is lower.state.KNever
+    return lower.state.MadeKind(state: s, value: b)
+  if b is lower.state.KNever
+    return lower.state.MadeKind(state: s, value: a)
+  if a is lower.state.KDyn || b is lower.state.KDyn
+    return lower.state.MadeKind(state: s, value: lower.state.KDyn)
   if fits(s.kinds, b, a)
-    return MadeKind(state: s, value: a)
+    return lower.state.MadeKind(state: s, value: a)
   if fits(s.kinds, a, b)
-    return MadeKind(state: s, value: b)
+    return lower.state.MadeKind(state: s, value: b)
   match a, b
-    KList x, KList y =>
+    lower.state.KList x, lower.state.KList y =>
       j = join_kinds(s, x.item, y.item)
       item = j.value
       g = j.state
       k = list_kind(g.kinds, item)
-      return MadeKind(state: g, value: k)
+      return lower.state.MadeKind(state: g, value: k)
     _, _ => return union_kind(s, [a, b])
 
 // lower.rs:425 (txt)
-fn text_desc(s: Low, text: String) -> MadeInt
-  d = desc_text(s, new_desc(), text)
+fn text_desc(s: lower.state.Low, text: String) -> lower.state.MadeInt
+  d = lower.data.desc_text(s, lower.data.new_desc(), text)
   words = d.value
-  return put_desc(d.state, words)
+  return lower.data.put_desc(d.state, words)
 
 // lower.rs:432
-fn rep(c: Ctx, s: Low, k: Kind) -> MadeInt
+fn rep(c: lower.state.Ctx, s: lower.state.Low, k: lower.state.Kind) -> lower.state.MadeInt
   key = kind_key(k)
   match get(s.reps, key)
-    Int id => return MadeInt(state: s, value: id)
+    Int id => return lower.state.MadeInt(state: s, value: id)
     NoKey =>
       id = s.rep_count
       m = rep_words(c, (s with reps: put(s.reps, key, id), rep_count: id + 1), id, k)
       d = m.value
-      return MadeInt(state: keep_rep(m.state, id, d), value: id)
+      return lower.state.MadeInt(state: lower.base.keep_rep(m.state, id, d), value: id)
 
-fn rep_words(c: Ctx, s: Low, id: Int, k: Kind) -> MadeDesc
+fn rep_words(c: lower.state.Ctx, s: lower.state.Low, id: Int, k: lower.state.Kind) -> lower.state.MadeDesc
   match k
-    KList l =>
+    lower.state.KList l =>
       e = el(c, s, l.item)
       n = e.value
-      return MadeDesc(state: e.state, value: add_words(new_desc(), [4, n]))
-    KRec r =>
+      return lower.state.MadeDesc(state: e.state, value: lower.data.add_words(lower.data.new_desc(), [4, n]))
+    lower.state.KRec r =>
       var g = s
       var fs = []
       match fields(c, r.name)
         Fields f =>
           for x in f.list
             m = kind_of(c, g, x.shape)
-            fs = fs + [LayoutField(name: x.name, kind: m.value, offset: 0)]
+            fs = fs + [lower.state.LayoutField(name: x.name, kind: m.value, offset: 0)]
             g = m.state
-        NoFields => g = bug(g, "rekord bez pól " + r.name)
+        NoFields => g = lower.base.bug(g, "rekord bez pól " + r.name)
       var number = 6
       if has_key(c.env.types, r.name)
         number = 5
       return layout(c, g, id, number, r.name, fs)
-    KOne o =>
+    lower.state.KOne o =>
       m = one(s, o.name)
       n = m.value
-      d = desc_text(m.state, add_words(new_desc(), [7]), o.name)
+      d = lower.data.desc_text(m.state, lower.data.add_words(lower.data.new_desc(), [7]), o.name)
       words = d.value
-      return MadeDesc(state: d.state, value: add_words(words, [n]))
-    KUnion =>
+      return lower.state.MadeDesc(state: d.state, value: lower.data.add_words(words, [n]))
+    lower.state.KUnion =>
       arms = arms_of(s.kinds, k)
       var g = s
-      var d = add_words(new_desc(), [9, len(arms)])
+      var d = lower.data.add_words(lower.data.new_desc(), [9, len(arms)])
       for t in arms
         r = arm_rep(c, g, t)
-        d = add_words(d, [r.value])
+        d = lower.data.add_words(d, [r.value])
         g = r.state
-      return MadeDesc(state: g, value: d)
-    _ => return MadeDesc(state: bug(s, "rodzaj bez opisu"), value: new_desc())
+      return lower.state.MadeDesc(state: g, value: d)
+    _ => return lower.state.MadeDesc(state: lower.base.bug(s, "rodzaj bez opisu"), value: lower.data.new_desc())
 
 // lower.rs:468
-fn fields(c: Ctx, name: String) -> MaybeFields
-  match names.find_type(c.env, name)
-    names.TypeEntry t =>
+fn fields(c: lower.state.Ctx, name: String) -> MaybeFields
+  match names.env.find_type(c.env, name)
+    names.env.TypeEntry t =>
       match t.decl.body
         RecordBody r => return Fields(list: r.fields)
         Rhs => return NoFields
     NoKey =>
-      match names.find_variant(c.env, name)
-        names.VariantEntry v => return v.fields
+      match names.env.find_variant(c.env, name)
+        names.env.VariantEntry v => return v.fields
         NoKey => return NoFields
 
 // lower.rs:477
-fn one(s: Low, name: String) -> MadeInt
+fn one(s: lower.state.Low, name: String) -> lower.state.MadeInt
   match get(s.ones, name)
-    Int n => return MadeInt(state: s, value: n)
+    Int n => return lower.state.MadeInt(state: s, value: n)
     NoKey =>
       n = len(s.ones)
-      return MadeInt(state: (s with ones: put(s.ones, name, n)), value: n)
+      return lower.state.MadeInt(state: (s with ones: put(s.ones, name, n)), value: n)
 
 // lower.rs:482
-fn arm_rep(c: Ctx, s: Low, k: Kind) -> MadeInt
+fn arm_rep(c: lower.state.Ctx, s: lower.state.Low, k: lower.state.Kind) -> lower.state.MadeInt
   if is_rec(k) || is_one(k)
     return rep(c, s, k)
   key = kind_key(k)
   match get(s.boxes, key)
-    Int id => return MadeInt(state: s, value: id)
+    Int id => return lower.state.MadeInt(state: s, value: id)
     NoKey =>
       id = s.rep_count
       e = el(c, (s with boxes: put(s.boxes, key, id), rep_count: id + 1), k)
       n = e.value
-      return MadeInt(state: keep_rep(e.state, id, add_words(new_desc(), [8, n])), value: id)
+      return lower.state.MadeInt(state: lower.base.keep_rep(e.state, id, lower.data.add_words(lower.data.new_desc(), [8, n])), value: id)
 
 // lower.rs:500
-fn layout(c: Ctx, s: Low, id: Int, number: Int, name: String, fs: List<LayoutField>) -> MadeDesc
+fn layout(c: lower.state.Ctx, s: lower.state.Low, id: Int, number: Int, name: String, fs: List<lower.state.LayoutField>) -> lower.state.MadeDesc
   var next = 16
   for f in fs
     if is_wide(f.kind)
@@ -317,54 +317,54 @@ fn layout(c: Ctx, s: Low, id: Int, number: Int, name: String, fs: List<LayoutFie
       out = out + [f with offset: small_at]
       small_at = small_at + size_of(f.kind)
   size = (small_at + 15) / 16 * 16
-  t = desc_text(keep_layout(s, id, Layout(fields: out, size: size)), add_words(new_desc(), [number]), name)
-  var d = add_words(t.value, [size, len(out)])
+  t = lower.data.desc_text(keep_layout(s, id, lower.state.Layout(fields: out, size: size)), lower.data.add_words(lower.data.new_desc(), [number]), name)
+  var d = lower.data.add_words(t.value, [size, len(out)])
   var g = t.state
   for f in out
     e = el(c, g, f.kind)
     n = e.value
-    m = desc_text(e.state, d, f.name)
-    d = add_words(m.value, [n, f.offset])
+    m = lower.data.desc_text(e.state, d, f.name)
+    d = lower.data.add_words(m.value, [n, f.offset])
     g = m.state
-  return MadeDesc(state: g, value: d)
+  return lower.state.MadeDesc(state: g, value: d)
 
-fn keep_layout(s: Low, id: Int, l: Layout) -> Low
+fn keep_layout(s: lower.state.Low, id: Int, l: lower.state.Layout) -> lower.state.Low
   n = len(s.recs)
   return s with rec_at: put(s.rec_at, id, n), recs: s.recs + [l]
 
 // lower.rs:519
-fn rec_layout(c: Ctx, s: Low, k: Kind) -> MadeLayout
+fn rec_layout(c: lower.state.Ctx, s: lower.state.Low, k: lower.state.Kind) -> lower.state.MadeLayout
   r = rep(c, s, k)
   id = r.value
   g = r.state
   l = layout_at(g, id)
-  return MadeLayout(state: g, value: l)
+  return lower.state.MadeLayout(state: g, value: l)
 
-fn layout_at(s: Low, id: Int) -> Layout
+fn layout_at(s: lower.state.Low, id: Int) -> lower.state.Layout
   match get(s.rec_at, id)
     Int i => return at(s.recs, i)
-    NoKey => return Layout(fields: [], size: 0)
+    NoKey => return lower.state.Layout(fields: [], size: 0)
 
 // lower.rs:524
-fn el(c: Ctx, s: Low, k: Kind) -> MadeInt
+fn el(c: lower.state.Ctx, s: lower.state.Low, k: lower.state.Kind) -> lower.state.MadeInt
   match k
-    KInt => return MadeInt(state: s, value: 0)
-    KNever => return MadeInt(state: s, value: 0)
-    KFloat => return MadeInt(state: s, value: 1)
-    KBool => return MadeInt(state: s, value: 2)
+    lower.state.KInt => return lower.state.MadeInt(state: s, value: 0)
+    lower.state.KNever => return lower.state.MadeInt(state: s, value: 0)
+    lower.state.KFloat => return lower.state.MadeInt(state: s, value: 1)
+    lower.state.KBool => return lower.state.MadeInt(state: s, value: 2)
     _ =>
       r = rep(c, s, k)
       id = r.value
-      return MadeInt(state: r.state, value: 16 + id)
+      return lower.state.MadeInt(state: r.state, value: 16 + id)
 
 // lower.rs:534
-fn kind_of(c: Ctx, s: Low, shape: TypeExpr) -> MadeKind
+fn kind_of(c: lower.state.Ctx, s: lower.state.Low, shape: TypeExpr) -> lower.state.MadeKind
   return kind_in(c, s, shape, 0)
 
 // lower.rs:537
-fn kind_in(c: Ctx, s: Low, shape: TypeExpr, depth: Int) -> MadeKind
+fn kind_in(c: lower.state.Ctx, s: lower.state.Low, shape: TypeExpr, depth: Int) -> lower.state.MadeKind
   if depth > 20
-    return MadeKind(state: s, value: KDyn)
+    return lower.state.MadeKind(state: s, value: lower.state.KDyn)
   match shape
     UnionType u =>
       if len(u.alts) == 1
@@ -374,159 +374,159 @@ fn kind_in(c: Ctx, s: Low, shape: TypeExpr, depth: Int) -> MadeKind
       return union_kind(ks.state, arms)
     NamedType n => return kind_named(c, s, n.name, n.args, depth)
 
-fn kinds_in(c: Ctx, s: Low, shapes: List<TypeExpr>, depth: Int) -> MadeKinds
+fn kinds_in(c: lower.state.Ctx, s: lower.state.Low, shapes: List<TypeExpr>, depth: Int) -> lower.state.MadeKinds
   var g = s
   var out = []
   for t in shapes
     m = kind_in(c, g, t, depth)
     out = out + [m.value]
     g = m.state
-  return MadeKinds(state: g, value: out)
+  return lower.state.MadeKinds(state: g, value: out)
 
-fn kind_named(c: Ctx, s: Low, name: String, args: List<TypeExpr>, depth: Int) -> MadeKind
+fn kind_named(c: lower.state.Ctx, s: lower.state.Low, name: String, args: List<TypeExpr>, depth: Int) -> lower.state.MadeKind
   match name
-    "Int" => return MadeKind(state: s, value: KInt)
-    "Float" => return MadeKind(state: s, value: KFloat)
-    "Bool" => return MadeKind(state: s, value: KBool)
-    "String" => return MadeKind(state: s, value: KText)
-    "Bytes" => return MadeKind(state: s, value: KBytes)
+    "Int" => return lower.state.MadeKind(state: s, value: lower.state.KInt)
+    "Float" => return lower.state.MadeKind(state: s, value: lower.state.KFloat)
+    "Bool" => return lower.state.MadeKind(state: s, value: lower.state.KBool)
+    "String" => return lower.state.MadeKind(state: s, value: lower.state.KText)
+    "Bytes" => return lower.state.MadeKind(state: s, value: lower.state.KBytes)
     "List" =>
       if len(args) == 0
-        return MadeKind(state: s, value: KList(item: KDyn))
+        return lower.state.MadeKind(state: s, value: lower.state.KList(item: lower.state.KDyn))
       m = kind_in(c, s, at(args, 0), depth + 1)
       item = m.value
       g = m.state
       k = list_kind(g.kinds, item)
-      return MadeKind(state: g, value: k)
+      return lower.state.MadeKind(state: g, value: k)
     _ => return kind_declared(c, s, name, depth)
 
-fn kind_declared(c: Ctx, s: Low, name: String, depth: Int) -> MadeKind
-  match names.find_type(c.env, name)
-    names.TypeEntry t =>
+fn kind_declared(c: lower.state.Ctx, s: lower.state.Low, name: String, depth: Int) -> lower.state.MadeKind
+  match names.env.find_type(c.env, name)
+    names.env.TypeEntry t =>
       match t.decl.body
-        RecordBody => return MadeKind(state: s, value: KRec(name: name))
+        RecordBody => return lower.state.MadeKind(state: s, value: lower.state.KRec(name: name))
         Rhs r =>
-          if len(r.alts) == 1 && names.is_refine(c.env, at(r.alts, 0))
+          if len(r.alts) == 1 && names.env.is_refine(c.env, at(r.alts, 0))
             return kind_in(c, s, at(r.alts, 0), depth + 1)
           return union_named(c, s, name, r.alts, depth)
     NoKey =>
-      match names.find_variant(c.env, name)
-        names.VariantEntry v =>
+      match names.env.find_variant(c.env, name)
+        names.env.VariantEntry v =>
           if v.fields is NoFields
-            return MadeKind(state: s, value: KOne(name: name))
-          return MadeKind(state: s, value: KRec(name: name))
+            return lower.state.MadeKind(state: s, value: lower.state.KOne(name: name))
+          return lower.state.MadeKind(state: s, value: lower.state.KRec(name: name))
         NoKey =>
-          match names.builtin_union(name)
-            NoKey => return MadeKind(state: s, value: KDyn)
-            arms => return union_kind(s, arms.map(v => KOne(name: v)))
+          match names.builtin.builtin_union(name)
+            NoKey => return lower.state.MadeKind(state: s, value: lower.state.KDyn)
+            arms => return union_kind(s, arms.map(v => lower.state.KOne(name: v)))
 
 // lower.rs:576
-fn union_named(c: Ctx, s: Low, name: String, shapes: List<TypeExpr>, depth: Int) -> MadeKind
+fn union_named(c: lower.state.Ctx, s: lower.state.Low, name: String, shapes: List<TypeExpr>, depth: Int) -> lower.state.MadeKind
   match get(s.kinds.by_name, name)
     NoKey => _ = name
-    k => return MadeKind(state: s, value: k)
+    k => return lower.state.MadeKind(state: s, value: k)
   id = s.kinds.count
   m = kinds_in(c, (s with kinds: add_named(s.kinds, name, id)), shapes, depth + 1)
   all = m.value
   f = flat_arms(m.state, all)
   arms = f.value
-  var k = KDyn as Kind
+  var k = lower.state.KDyn as lower.state.Kind
   if len(arms) == 1
     k = at(arms, 0)
   else if is_boxed(arms)
-    k = KUnion(id: id)
+    k = lower.state.KUnion(id: id)
   g = f.state
-  return MadeKind(state: (g with kinds: end_named(g.kinds, name, id, arms, k)), value: k)
+  return lower.state.MadeKind(state: (g with kinds: end_named(g.kinds, name, id, arms, k)), value: k)
 
-fn add_named(u: Kinds, name: String, id: Int) -> Kinds
-  return u with count: id + 1, with_name: put(u.with_name, id, true), by_name: put(u.by_name, name, KUnion(id: id))
+fn add_named(u: lower.state.Kinds, name: String, id: Int) -> lower.state.Kinds
+  return u with count: id + 1, with_name: put(u.with_name, id, true), by_name: put(u.by_name, name, lower.state.KUnion(id: id))
 
-fn end_named(u: Kinds, name: String, id: Int, arms: List<Kind>, k: Kind) -> Kinds
+fn end_named(u: lower.state.Kinds, name: String, id: Int, arms: List<lower.state.Kind>, k: lower.state.Kind) -> lower.state.Kinds
   return set_arms((u with by_name: put(u.by_name, name, k)), id, arms)
 
 // lower.rs:597
-fn trusted(c: Ctx, s: Low, t: PlacedType, k: Kind) -> MadeBool
+fn trusted(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, k: lower.state.Kind) -> lower.state.MadeBool
   return trusted_in(c, s, t, k, 0, [])
 
 // asked: typy, o które już pytamy wyżej. To samo pytanie w środku nie wnosi nic nowego.
 // lower.rs:600
-fn trusted_in(c: Ctx, s: Low, t: PlacedType, k: Kind, depth: Int, asked: List<String>) -> MadeBool
-  if k is KNever
-    return MadeBool(state: s, value: true)
+fn trusted_in(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, k: lower.state.Kind, depth: Int, asked: List<String>) -> lower.state.MadeBool
+  if k is lower.state.KNever
+    return lower.state.MadeBool(state: s, value: true)
   if depth > 20
-    return MadeBool(state: s, value: false)
+    return lower.state.MadeBool(state: s, value: false)
   if is_union(k)
     key = t.place + "|" + kind_key(k)
     if contains(asked, key)
-      return MadeBool(state: s, value: true)
+      return lower.state.MadeBool(state: s, value: true)
     arms = arms_of(s.kinds, k)
     var g = s
     for a in arms
-      if a is KDyn
-        return MadeBool(state: g, value: false)
+      if a is lower.state.KDyn
+        return lower.state.MadeBool(state: g, value: false)
       m = trusted_in(c, g, t, a, depth + 1, asked + [key])
       if not m.value
         return m
       g = m.state
-    return MadeBool(state: g, value: len(arms) > 0)
-  parts = alts(t)
+    return lower.state.MadeBool(state: g, value: len(arms) > 0)
+  parts = lower.base.alts(t)
   if len(parts) != 1
     return trusted_any(c, s, parts, k, depth, asked)
   match at(parts, 0).shape
     NamedType n =>
       if n.cond is not NoExpr
-        return MadeBool(state: s, value: false)
+        return lower.state.MadeBool(state: s, value: false)
       return trusted_name(c, s, at(parts, 0), n.name, k, depth, asked)
-    UnionType => return MadeBool(state: s, value: false)
+    UnionType => return lower.state.MadeBool(state: s, value: false)
 
-fn trusted_name(c: Ctx, s: Low, t: PlacedType, name: String, k: Kind, depth: Int, asked: List<String>) -> MadeBool
+fn trusted_name(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, name: String, k: lower.state.Kind, depth: Int, asked: List<String>) -> lower.state.MadeBool
   match name, k
-    "Int", KInt => return MadeBool(state: s, value: true)
-    "Float", KFloat => return MadeBool(state: s, value: true)
-    "Bool", KBool => return MadeBool(state: s, value: true)
-    "String", KText => return MadeBool(state: s, value: true)
-    "Bytes", KBytes => return MadeBool(state: s, value: true)
-    "List", KList l =>
-      args = type_args(t)
+    "Int", lower.state.KInt => return lower.state.MadeBool(state: s, value: true)
+    "Float", lower.state.KFloat => return lower.state.MadeBool(state: s, value: true)
+    "Bool", lower.state.KBool => return lower.state.MadeBool(state: s, value: true)
+    "String", lower.state.KText => return lower.state.MadeBool(state: s, value: true)
+    "Bytes", lower.state.KBytes => return lower.state.MadeBool(state: s, value: true)
+    "List", lower.state.KList l =>
+      args = lower.base.type_args(t)
       if len(args) == 0
-        return MadeBool(state: s, value: true)
+        return lower.state.MadeBool(state: s, value: true)
       return trusted_in(c, s, at(args, 0), l.item, depth + 1, asked)
     _, _ => _ = name
-  match names.find_type(c.env, name)
-    names.TypeEntry d =>
+  match names.env.find_type(c.env, name)
+    names.env.TypeEntry d =>
       match d.decl.body
         RecordBody =>
           m = kind_of(c, s, t.shape)
           same = m.value == k
-          return MadeBool(state: m.state, value: same)
+          return lower.state.MadeBool(state: m.state, value: same)
         Rhs r =>
           parts = type_alts(name, r.alts)
-          if len(parts) == 1 && names.is_refine(c.env, at(r.alts, 0))
+          if len(parts) == 1 && names.env.is_refine(c.env, at(r.alts, 0))
             return trusted_in(c, s, at(parts, 0), k, depth + 1, asked)
           return trusted_any(c, s, parts, k, depth, asked)
     NoKey =>
       if not is_rec(k) && not is_one(k)
-        return MadeBool(state: s, value: false)
+        return lower.state.MadeBool(state: s, value: false)
       if label_of(k) == name
-        return MadeBool(state: s, value: true)
+        return lower.state.MadeBool(state: s, value: true)
       m = kind_of(c, s, t.shape)
       u = m.value
       g = m.state
       ok = is_union(u) && has_arm(g.kinds, u, k)
-      return MadeBool(state: g, value: ok)
+      return lower.state.MadeBool(state: g, value: ok)
 
-fn label_of(k: Kind) -> String
+fn label_of(k: lower.state.Kind) -> String
   match k
-    KRec r => return r.name
-    KOne o => return o.name
+    lower.state.KRec r => return r.name
+    lower.state.KOne o => return o.name
     _ => return ""
 
-fn type_alts(name: String, shapes: List<TypeExpr>) -> List<PlacedType>
-  return alts(placed(UnionType(alts: shapes), "t" + name))
+fn type_alts(name: String, shapes: List<TypeExpr>) -> List<lower.state.PlacedType>
+  return lower.base.alts(lower.base.placed(UnionType(alts: shapes), "t" + name))
 
 // Unia: jeden z członów przyjmuje wartość bez zmian, a żaden inny nie mógłby jej przejąć (Money bierze Int).
 // lower.rs:639
-fn trusted_any(c: Ctx, s: Low, parts: List<PlacedType>, k: Kind, depth: Int, asked: List<String>) -> MadeBool
+fn trusted_any(c: lower.state.Ctx, s: lower.state.Low, parts: List<lower.state.PlacedType>, k: lower.state.Kind, depth: Int, asked: List<String>) -> lower.state.MadeBool
   var g = s
   if is_rec(k) || is_one(k)
     for a in parts
@@ -534,7 +534,7 @@ fn trusted_any(c: Ctx, s: Low, parts: List<PlacedType>, k: Kind, depth: Int, ask
       if m.value
         return m
       g = m.state
-    return MadeBool(state: g, value: false)
+    return lower.state.MadeBool(state: g, value: false)
   var takers = []
   for a in parts
     m = kind_of(c, g, a.shape)
@@ -543,25 +543,25 @@ fn trusted_any(c: Ctx, s: Low, parts: List<PlacedType>, k: Kind, depth: Int, ask
     if takes(g.kinds, t, k)
       takers = takers + [a]
   if len(takers) != 1
-    return MadeBool(state: g, value: false)
+    return lower.state.MadeBool(state: g, value: false)
   return trusted_in(c, g, at(takers, 0), k, depth + 1, asked)
 
-fn takes(u: Kinds, a: Kind, k: Kind) -> Bool
+fn takes(u: lower.state.Kinds, a: lower.state.Kind, k: lower.state.Kind) -> Bool
   match a
-    KDyn => return true
-    KFloat => return k is KInt || k is KFloat
-    KUnion => return len(arms_of(u, a).filter(x => takes(u, x, k))) > 0
-    KNever => return k is KNever
-    KInt => return k is KInt
-    KBool => return k is KBool
-    KText => return k is KText
-    KBytes => return k is KBytes
-    KLines => return k is KLines
-    KList => return k is KList
-    KRec => return k is KRec
-    KOne => return k is KOne
+    lower.state.KDyn => return true
+    lower.state.KFloat => return k is lower.state.KInt || k is lower.state.KFloat
+    lower.state.KUnion => return len(arms_of(u, a).filter(x => takes(u, x, k))) > 0
+    lower.state.KNever => return k is lower.state.KNever
+    lower.state.KInt => return k is lower.state.KInt
+    lower.state.KBool => return k is lower.state.KBool
+    lower.state.KText => return k is lower.state.KText
+    lower.state.KBytes => return k is lower.state.KBytes
+    lower.state.KLines => return k is lower.state.KLines
+    lower.state.KList => return k is lower.state.KList
+    lower.state.KRec => return k is lower.state.KRec
+    lower.state.KOne => return k is lower.state.KOne
 
-fn is_record(c: Ctx, name: String) -> Bool
-  match names.find_type(c.env, name)
-    names.TypeEntry t => return t.decl.body is RecordBody
+fn is_record(c: lower.state.Ctx, name: String) -> Bool
+  match names.env.find_type(c.env, name)
+    names.env.TypeEntry t => return t.decl.body is RecordBody
     NoKey => return false

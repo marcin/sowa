@@ -5,50 +5,50 @@ type MaybeParam = NoParam | Param
 fn param_for(params: List<Param>, arg: Arg, place: Int) -> MaybeParam
   desc Parametr, do którego trafia argument: po nazwie, a bez niej po miejscu.
 
-fn check_operator(s: State, b: Binary, line: Int) -> State
+fn check_operator(s: checking.State, b: Binary, line: Int) -> checking.State
   desc
     Operatory na wartościach o znanej podstawie typu. Int i Money liczą się razem, `+` łączy też teksty
     i listy, a porównania wymagają tego samego typu po obu stronach.
 
-fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
+fn check_builtin(s: checking.State, e: Expr, name: String, args: List<Arg>) -> checking.State
   desc Wywołanie funkcji wbudowanej: liczba argumentów i ich typy, gdy są znane.
 
-fn check_run_main(s: State, args: List<Arg>, line: Int) -> State
+fn check_run_main(s: checking.State, args: List<Arg>, line: Int) -> checking.State
 
-fn check_function(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
+fn check_function(s: checking.State, callee: FnDecl, args: List<Arg>, line: Int) -> checking.State
   desc
     Argument o znanej podstawie typu musi pasować do parametru, a uprawnienie przekazane dalej do
     uprawnienia: Db można dać tam, gdzie DbRead.
 
-fn check_constructor(s: State, name: String, args: List<Arg>, line: Int) -> State
+fn check_constructor(s: checking.State, name: String, args: List<Arg>, line: Int) -> checking.State
 
-fn check_fields(s: State, record: String, given: List<WithField>, line: Int) -> State
+fn check_field(s: checking.State, name: String, want: TypeExpr, value: Expr, line: Int) -> checking.State
   desc
-    Pola rekordu w `r with pole: wartość` i w `R(pole: wartość)`: pole musi istnieć, a wartość o znanej
-    podstawie typu musi do niego pasować.
+    Pole name typu want w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej podstawie typu musi
+    do niego pasować.
 
-fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
+fn check_method_args(s: checking.State, name: String, found: checking.infer.Operation, args: List<Arg>, line: Int) -> checking.State
   desc
     Argumenty metody Terminal, Files, ExecutableFiles, Window, Speaker, Tcp, Http albo bazy: liczba, nazwy
     i typy. Tylko `headers` w Http można pominąć i zawsze ma nazwę.
 
-fn check_serve_args(s: State, args: List<Arg>, line: Int) -> State
+fn check_serve_args(s: checking.State, args: List<Arg>, line: Int) -> checking.State
   desc
     Argumenty web.serve: obsługa zapytania, a z nazwą `background` praca w tle. Bez nazwy nie byłoby widać,
     która lambda jest która.
 
-fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
+fn check_serve(s: checking.State, request: TypeExpr, args: List<Arg>, line: Int) -> checking.State
   desc web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
 
-fn check_try(s: State, value: Expr, line: Int) -> State
+fn check_try(s: checking.State, value: Expr, line: Int) -> checking.State
   desc `try f(...)`: błędy f muszą mieścić się w wyniku funkcji, w której stoi try.
 
-fn no_lambda(s: State, what: String, value: Expr, line: Int) -> State
+fn no_lambda(s: checking.State, what: String, value: Expr, line: Int) -> checking.State
   desc
     Miejsce na dowolną wartość: tekst (to_string, to_json), klucz i wartość w bazie, html. Lambdy nie da się
     tak zapisać, więc to błąd.
 
-fn only_lambda(s: State, what: String, value: Expr, line: Int) -> State
+fn only_lambda(s: checking.State, what: String, value: Expr, line: Int) -> checking.State
   desc Miejsce na lambdę: `xs.map(3)` i `db.transaction(3)` nie mają czego wywołać. Gdy typ jest nieznany, nic nie zgłasza.
 
-fn want_bool(s: State, e: Expr, what: Text, line: Int) -> State
+fn want_bool(s: checking.State, e: Expr, what: Text, line: Int) -> checking.State

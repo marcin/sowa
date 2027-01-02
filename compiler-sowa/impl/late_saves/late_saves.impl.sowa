@@ -64,10 +64,10 @@ fn cols_text(cols: Cols) -> String
 
 // Tekst, który oddaje funkcja bez parametrów z samym `return "…"`.
 fn fixed(env: names.Env, name: String) -> MaybeText
-  match names.find_fn(env, name)
-    names.FnEntry f =>
+  match names.env.find_fn(env, name)
+    names.env.FnEntry f =>
       match f.imp
-        names.FnSource i =>
+        names.env.FnSource i =>
           if len(i.decl.params) != 0
             return Unsure
           match i.decl.body
@@ -84,7 +84,7 @@ fn fixed(env: names.Env, name: String) -> MaybeText
                     NoExpr => return Unsure
                 _ => return Unsure
             NoBody => return Unsure
-        names.NoFn => return Unsure
+        names.env.NoFn => return Unsure
     NoKey => return Unsure
 
 fn text_of(w: Walk, e: Expr) -> MaybeText
@@ -387,10 +387,10 @@ fn analyze(env: names.Env) -> Walk
   while changed
     changed = false
     for name in all
-      match names.find_fn(env, name)
-        names.FnEntry f =>
+      match names.env.find_fn(env, name)
+        names.env.FnEntry f =>
           match f.imp
-            names.FnSource i =>
+            names.env.FnSource i =>
               match i.decl.body
                 Body b =>
                   w = func(w, i.decl, b.steps)
@@ -398,12 +398,12 @@ fn analyze(env: names.Env) -> Walk
                     w = w with sums: put(w.sums, name, w.sum)
                     changed = true
                 NoBody => _ = i
-            names.NoFn => _ = f
+            names.env.NoFn => _ = f
         NoKey => _ = name
   return w
 
 fn has_server(p: load.Project) -> Bool
-  return contains(load.section(p.toml, "resources").map(e => load.toml_text(e.value, "type") as String or ""), "Server")
+  return contains(load.toml.section(p.toml, "resources").map(e => load.toml.toml_text(e.value, "type") as String or ""), "Server")
 
 fn result(w: Walk) -> Cols
   return Cols(every: w.open || w.served.every, names: w.served.names)

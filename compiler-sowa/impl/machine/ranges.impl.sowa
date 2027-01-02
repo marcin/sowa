@@ -35,14 +35,14 @@ fn live_ranges(f: Func) -> List<Range>
     block = at(f.blocks, id)
     step = loop_weight(block.depth)
     for ins in block.ins
-      used = reads(ins)
+      used = machine.registers.reads(ins)
       for r in used
         weight = put(weight, r, single((get(weight, r) as Int or 0) + step))
         to = put(to, r, pos)
         if not has_key(from, r)
           from = put(from, r, pos)
       // Sprzątanie jest po wołaniu, więc jego rejestry muszą je przeżyć.
-      cleaned = cleaned_regs(f, ins)
+      cleaned = machine.registers.cleaned_regs(f, ins)
       for r in cleaned
         to = put(to, r, pos + 1)
         if not has_key(from, r)
@@ -51,7 +51,7 @@ fn live_ranges(f: Func) -> List<Range>
         if (get(seen_in, r) as Int or -1) != id
           seen_in = put(seen_in, r, id)
           early_reads = early_reads + [Place(reg: r, block: id)]
-      match written(ins)
+      match machine.registers.written(ins)
         Reg d =>
           weight = put(weight, d.reg, single((get(weight, d.reg) as Int or 0) + step))
           to = put(to, d.reg, pos + 1)
@@ -123,7 +123,7 @@ fn crossings(f: Func, early_reads: List<Place>, writes: List<Place>) -> List<Cro
     starts = put(starts, id, pos)
     pos = pos + 2 * len(ins)
     if len(ins) > 0
-      for to in targets(at(ins, len(ins) - 1))
+      for to in machine.registers.targets(at(ins, len(ins) - 1))
         edges = edges + [Edge(from: id, finish: pos, next: get(last_edge, to) as Int or -1)]
         last_edge = put(last_edge, to, len(edges) - 1)
   var queue = early_reads

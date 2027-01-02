@@ -239,7 +239,7 @@ fn loud(text: String) -> String | rust.lib.Failure
     let fast = sowa(&app, &["run"], b"");
     assert_eq!(fast.text(), "4 [\"A!\", Empty] true", "{}", fast.stderr);
     same("sowa run", &fast, &sowa(&app, &["run", "--release"], b""));
-    let main = "fn main(terminal: Terminal)\n  terminal.write(lib.text(rust.lib.half(9)))\n";
+    let main = "fn main(terminal: Terminal)\n  terminal.write(lib.a.text(rust.lib.half(9)))\n";
     let dir = [("app/src/lib/a.sowa", "fn text(n: Int) -> String\n"), ("app/impl/lib/a.impl.sowa", "fn text(n: Int) -> String\n  return to_string(n)\n"), ("app/impl/main.impl.sowa", main)];
     let fast = sowa(&repo("katalog", &dir).join("app"), &["run"], b"");
     assert_eq!(fast.text(), "4", "{}", fast.stderr);
@@ -282,11 +282,11 @@ fn rust_to_zwykla_nazwa_gdzie_indziej() {
     let toml = "[project]\nname = \"app\"\n";
     let spec = "type Metal\n  rust: Int\n\nfn main(terminal: Terminal)\n";
     own("zmienna", "fn main(terminal: Terminal)\n  rust = Metal(rust: 2)\n  terminal.write(to_string(rust.rust))\n", &[("app/src/main.sowa", spec)], toml);
-    let main = "fn main(terminal: Terminal)\n  terminal.write(to_string(rust.one() + 1))\n";
+    let main = "fn main(terminal: Terminal)\n  terminal.write(to_string(rust.a.one() + 1))\n";
     let one = "fn one() -> Int\n  return 1\n";
     own("katalog-bez", main, &[("app/src/rust/a.sowa", "fn one() -> Int\n"), ("app/impl/rust/a.impl.sowa", one)], toml);
     let lib = [("sowa/sowa.toml", "[project]\nname = \"rust\"\n"), ("sowa/src/rust.sowa", "fn one() -> Int\n"), ("sowa/impl/rust.impl.sowa", one)];
-    own("biblioteka-bez", main, &lib, &format!("{}\n[libraries]\nrust = {{ path = \"../sowa\" }}\n", toml));
+    own("biblioteka-bez", &main.replace("rust.a.", "rust."), &lib, &format!("{}\n[libraries]\nrust = {{ path = \"../sowa\" }}\n", toml));
 }
 
 #[test]

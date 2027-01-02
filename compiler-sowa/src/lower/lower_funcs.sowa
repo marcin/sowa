@@ -1,40 +1,40 @@
 desc Funkcje programu: które parametry pożyczają, wejście, wywołanie i całe ciało.
 
-fn lend(c: Ctx, s: Low) -> MadeSigs
+fn lend(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.MadeSigs
   desc
     Ustala, które parametry funkcja tylko pożycza: nie zmienia ich, a przy ostatnim odczycie daje je co
     najwyżej funkcjom, które też je pożyczają. W wyniku funkcje z polem lent.
 
-fn program(env: names.Env, helpers: List<String>) -> Setup
+fn program(env: names.Env, helpers: List<String>) -> lower.state.Setup
   desc Stan na początek i wszystkie funkcje programu.
 
-fn sig_of(c: Ctx, name: String) -> MaybeSig
+fn sig_of(c: lower.state.Ctx, name: String) -> lower.state.MaybeSig
   desc Funkcja programu o tej nazwie.
 
-fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
+fn fix(c: lower.state.Ctx, s: lower.state.Low, j: lower.state.Job) -> lower.state.MadeDescs
   desc
     Tłumaczy, aż rodzaje zmiennych przestaną się zmieniać, i wycofuje to, co powstało przy próbach.
-    Gotowa funkcja leży w s.gen; opisy daje tylko TypeJob.
+    Gotowa funkcja leży w s.gen; opisy daje tylko lower.state.TypeJob.
 
-fn abi(out: Kind, params: List<Kind>) -> Abi
+fn abi(out: lower.state.Kind, params: List<lower.state.Kind>) -> lower.state.Abi
   desc Miejsca argumentów: w rejestrach mieści się 8 liczb całkowitych i adresów oraz 8 Float.
-  example abi(KInt, [KInt, KFloat]) == Abi(places: [-1, -1], more: 0)
-  example abi(KInt, [KInt, KInt, KInt, KInt, KInt, KInt, KInt, KInt, KInt]).places == [-1, -1, -1, -1, -1, -1, -1, 0, 8]
+  example abi(lower.state.KInt, [lower.state.KInt, lower.state.KFloat]) == lower.state.Abi(places: [-1, -1], more: 0)
+  example abi(lower.state.KInt, [lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt, lower.state.KInt]).places == [-1, -1, -1, -1, -1, -1, -1, 0, 8]
 
-fn run_job(c: Ctx, s: Low, j: Job) -> Low
+fn run_job(c: lower.state.Ctx, s: lower.state.Low, j: lower.state.Job) -> lower.state.Low
   desc Tłumaczy funkcję i zapisuje ją pod jej numerem.
 
-fn keep_gen(s: Low, id: Int) -> Low
+fn keep_gen(s: lower.state.Low, id: Int) -> lower.state.Low
   desc Zapisuje funkcję z s.gen pod numerem id.
 
-fn scope_vars(s: Low) -> List<Var>
+fn scope_vars(s: lower.state.Low) -> List<lower.state.Var>
   desc Wszystkie widoczne zmienne.
 
-fn loose(params: List<Kind>, dyns: List<Bool>) -> List<Kind>
+fn loose(params: List<lower.state.Kind>, dyns: List<Bool>) -> List<lower.state.Kind>
   desc Rodzaje parametrów, z których wskazane są KDyn.
 
-fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<Bool>, vs: List<Val>) -> MadeVal
+fn call_sig(c: lower.state.Ctx, s: lower.state.Low, id: Int, back: lower.state.Kind, params: List<lower.state.Kind>, lent: List<Bool>, vs: List<lower.state.Val>) -> lower.state.MadeVal
   desc Wywołanie funkcji programu z argumentami właściwych rodzajów.
 
-fn check_at(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, wh: Int) -> Low
+fn check_at(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, k: lower.state.Kind, a: lower.state.At, wh: Int) -> lower.state.Low
   desc Sprawdza wartość, która leży na miejscu a i do nikogo innego nie należy.

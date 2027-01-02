@@ -24,7 +24,7 @@ type Out
     bloków, a w patches do położeń. released to położenia zwolnień z listy sprzątania.
 
   words: List<Int>
-  refs: List<Reference>
+  refs: List<machine.code.Reference>
   blocks: Map<Int, Int>
   next: Int
   jumps: List<Skip>
@@ -34,8 +34,8 @@ type Out
   compared: Compared
 
 fn add(out: Out, words: List<Int>) -> Out
-fn add_call(out: Out, symbol: Symbol) -> Out
-fn add_address(out: Out, d: Int, symbol: Symbol) -> Out
+fn add_call(out: Out, symbol: machine.code.Symbol) -> Out
+fn add_address(out: Out, d: Int, symbol: machine.code.Symbol) -> Out
   desc Wpisuje adres do rejestru d.
 
 fn add_jump(out: Out, to: Int) -> Out

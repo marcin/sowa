@@ -7,5 +7,5 @@ type BadIr
 
 fn read_funcs(text: String) -> List<MaybeFunc> | BadIr
   desc
-    Odwraca {show_funcs}. Tekst nie pokazuje bloków spoza kolejności (order), więc są puste,
+    Odwraca {irtext.write.show_funcs}. Tekst nie pokazuje bloków spoza kolejności (order), więc są puste,
     ani dziur za ostatnią funkcją.

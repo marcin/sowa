@@ -1,10 +1,10 @@
 desc Sklep w terminalu. Katalogi: catalog to produkty, stock to magazyn, sales to zamówienia i rabaty.
 
-fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+fn sell(code: String, quantity: Quantity) -> String | catalog.product.Unknown | stock.level.TooFew
   desc Paragon za sprzedaż produktu i liczba sztuk, które zostaną.
   example sell("kubek", 2) == "Kubek, 25.00 zł x 2 = 50.00 zł, zostało: 6"
-  example sell("kubek", 9) == stock.TooFew(left: 8)
-  example sell("rower", 1) == catalog.Unknown
+  example sell("kubek", 9) == stock.level.TooFew(left: 8)
+  example sell("rower", 1) == catalog.product.Unknown
 
 fn main(terminal: Terminal)
   desc Pyta o kod produktu i liczbę sztuk i wypisuje paragon.

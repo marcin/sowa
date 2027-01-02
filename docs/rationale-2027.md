@@ -274,9 +274,46 @@ Lambda w zmiennej, na liście, w `==` i w `match` działa, więc zostaje dozwolo
 - **Lambda tylko wprost w wywołaniu, nigdy w zmiennej.** Reguła byłaby krótsza, ale `f = x => x * 2` i `xs.map(f)` czyta się dobrze i działa.
 - **Tekst `(function)` z `to_string`.** Nikt go nie potrzebuje, a na stronie albo w pliku wygląda jak dane.
 
+## Pole wariantu pilnuje swojego typu (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#warianty).
+
+### Problem
+
+`sowa check` porównywało typy pól tylko w rekordach. `Paid(amount: "a")` przy `Paid(amount: Int)` przechodziło więc przez `check` i `build`, a program przerywał się dopiero w tym miejscu. Tak samo `Paid(amount: parse_int(s))` z nieobsłużonym błędem i `paid with amount: "a"`. Z wariantów składają się wyniki i błędy funkcji, więc pomyłka wychodziła na jaw najczęściej w rzadko używanej gałęzi.
+
+### Decyzja
+
+Wariant ma te same reguły co rekord, w konstruktorze i w `with`. Czytelnik nie musi pamiętać, że jedne pola są sprawdzane, a inne nie.
+
+`with` z polem, którego typ nie ma, jest błędem także na wariancie i na typie z kilkoma wariantami, gdy nie ma go żaden z nich. To ta sama reguła co przy odczycie pola.
+
+### Odrzucone
+
+- **Błąd w `with`, gdy pola nie ma choć jeden wariant.** `if x is Paid` i `return x with amount: 3` jest poprawne, a `sowa check` nie śledzi, co już sprawdziło `is`.
+
+## `with`, gdy zmienna ma kilka wariantów (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#warianty).
+
+### Problem
+
+Przy `type Payment = Free | Paid(amount: Int)` i `x: Payment` linia `x with amount: "a"` przechodziła przez `sowa check`, choć nie pasuje do żadnego wariantu, więc zawsze przerywała program. Z kolei `x with cost: 2.5` przy polu `cost: Money` przerywało program, choć na jednym wariancie ten sam zapis daje kwotę.
+
+### Decyzja
+
+Wartość musi pasować do tego pola w którymś z wariantów. Gdy nie pasuje w żadnym, `sowa check` zgłasza błąd: `pole Paid.amount ma typ Int, a dostaje String`, a gdy pole ma kilka wariantów: `pole Payment.amount ma typ Int | String, a dostaje Bool`.
+
+Literał bierze typ pola tak jak wszędzie, więc `2.5` staje się kwotą. Wyjątek: gdy pole ma w różnych wariantach różne listy albo słowniki liczb, np. `List<Int>` i `List<Float>`, literał `[1, 2]` zostaje listą `Int`. Zamieniony na `List<Float>` przestałby pasować do pierwszego wariantu.
+
+### Odrzucone
+
+- **Wartość musi pasować w każdym wariancie, który ma to pole.** Przy `First(v: Int) | Second(v: String)` zapis `if x is Second` i `return x with v: "a"` jest poprawny, a `sowa check` nie śledzi, co już sprawdziło `is`.
+
 ### Czego to nie obejmuje
 
-- **Pola wariantu.** `Paid(amount: x => x)` nadal przechodzi, bo `sowa check` w ogóle nie sprawdza typów pól w wariantach, także przy `Paid(amount: "a")`.
+- **Wartość dobra dla innego wariantu.** `x with v: "a"` nadal przerywa program, gdy `x` jest akurat `First`. Po `x as Second` i w gałęzi `Second s` liczy się już tylko ten jeden typ.
+- **Warunek w typie pola.** Przy `Paid(amount: Int(value > 0))` i `x: Payment` linia `x with amount: -1` przechodzi przez `check` i przerywa program.
 
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 

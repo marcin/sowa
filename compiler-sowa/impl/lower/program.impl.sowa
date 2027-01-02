@@ -1,39 +1,39 @@
 // program.rs:66 (lower)
-fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
-  begin = program(env, helpers)
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> lower.state.Lowered | lower.state.CannotLower
+  begin = lower.lower_funcs.program(env, helpers)
   c = begin.ctx
   if not has_key(c.sig_ids, "main")
-    return CannotLower(text: Text(en: "the program has no main function", pl: "program nie ma funkcji main"))
+    return lower.state.CannotLower(text: Text(en: "the program has no main function", pl: "program nie ma funkcji main"))
   m = entry(c, begin.state, "main", len(resources))
   main_id = m.value
-  r = resource_specs(c, m.state, p, late_saves.collections(p, env), fakes, embed, files)
+  r = resource_specs(c, m.state, p, late_saves.late_saves.collections(p, env), fakes, embed, files)
   if r.error.en != ""
-    return CannotLower(text: r.error)
+    return lower.state.CannotLower(text: r.error)
   specs = r.value
   d = defs(c, r.state)
   types = d.value
   s = run_jobs(c, d.state)
   if s.odd.en != ""
-    return CannotLower(text: s.odd)
+    return lower.state.CannotLower(text: s.odd)
   h = head(s, types, main_id, resources, specs, program_limits(p))
   words = h.value
-  at_ = put_desc(h.state, words)
+  at_ = lower.data.put_desc(h.state, words)
   start_at = at_.value
   g = at_.state
   // Położenie nagłówka zajmuje pierwsze cztery bajty danych.
-  data = le_word(start_at) + g.data.b
-  return Lowered(program: Program(funcs: all_funcs(g), data: data, ones: len(g.ones), places: g.data.fns), helps: c.helps)
+  data = lower.data.le_word(start_at) + g.data.b
+  return lower.state.Lowered(program: Program(funcs: all_funcs(g), data: data, ones: len(g.ones), places: g.data.fns), helps: c.helps)
 
-fn run_jobs(c: Ctx, s: Low) -> Low
+fn run_jobs(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.Low
   var g = s
   while g.todo_count > 0 && g.odd.en == ""
     n = get(g.todo, g.todo_count - 1) as Int or 0
     j = at(g.jobs, n)
-    g = run_job(c, (g with todo_count: g.todo_count - 1), j)
+    g = lower.lower_funcs.run_job(c, (g with todo_count: g.todo_count - 1), j)
   return g
 
 // Numery bez funkcji zostają puste.
-fn all_funcs(s: Low) -> List<MaybeFunc>
+fn all_funcs(s: lower.state.Low) -> List<MaybeFunc>
   var out = []
   var id = 0
   while id < s.func_count
@@ -44,30 +44,30 @@ fn all_funcs(s: Low) -> List<MaybeFunc>
   return out
 
 // Nagłówek danych: typy wartości, typy sprawdzane w runtime, typy programu, main i zasoby.
-fn head(s: Low, types: Desc, main_id: Int, resources: List<String>, specs: Desc, limits: List<Int>) -> MadeDesc
-  var d = add_words(new_desc(), [s.rep_count])
+fn head(s: lower.state.Low, types: lower.state.Desc, main_id: Int, resources: List<String>, specs: lower.state.Desc, limits: List<Int>) -> lower.state.MadeDesc
+  var d = lower.data.add_words(lower.data.new_desc(), [s.rep_count])
   var i = 0
   while i < s.rep_count
-    d = join_desc(d, rep_desc(s, i))
+    d = lower.data.join_desc(d, lower.base.rep_desc(s, i))
     i = i + 1
-  d = add_words(d, [s.type_count])
+  d = lower.data.add_words(d, [s.type_count])
   var g = s
   i = 0
   while i < s.type_count
-    m = put_desc(g, type_desc(g, i))
+    m = lower.data.put_desc(g, lower.base.type_desc(g, i))
     offset = m.value
     g = m.state
-    d = add_words(d, [offset])
+    d = lower.data.add_words(d, [offset])
     i = i + 1
-  d = desc_fn(join_desc(d, types), main_id)
+  d = lower.data.desc_fn(lower.data.join_desc(d, types), main_id)
   // Bez limitów nagłówek się nie zmienia. Z limitami liczbę zasobów znaczy najstarszy bit, a za nią są limity.
   if len(limits) == 0
-    d = add_words(d, [len(resources)])
+    d = lower.data.add_words(d, [len(resources)])
   else
-    d = add_words(d, [len(resources) + 2147483648] + limits)
-  m = desc_texts(g, d, resources)
+    d = lower.data.add_words(d, [len(resources) + 2147483648] + limits)
+  m = lower.data.desc_texts(g, d, resources)
   out = m.value
-  return MadeDesc(state: m.state, value: join_desc(out, specs))
+  return lower.state.MadeDesc(state: m.state, value: lower.data.join_desc(out, specs))
 
 // max_seconds, max_memory_mb i max_request_seconds z [program]; pusta lista, gdy żaden nie jest ustawiony.
 // Wartości sprawdził już load.
@@ -75,9 +75,9 @@ fn program_limits(p: load.Project) -> List<Int>
   var seconds = 0
   var memory = 0
   var request = 0
-  for e in load.section(p.toml, "program")
+  for e in load.toml.section(p.toml, "program")
     match e.value
-      load.TomlInt n =>
+      load.toml.TomlInt n =>
         if e.key == "max_seconds"
           seconds = n.value
         if e.key == "max_memory_mb"
@@ -90,41 +90,41 @@ fn program_limits(p: load.Project) -> List<Int>
   return [seconds, memory, request]
 
 // program.rs:143
-fn want(s: Low, x: Sig) -> Low
+fn want(s: lower.state.Low, x: lower.state.Sig) -> lower.state.Low
   if has_key(s.asked, x.id)
     return s
-  return add_job((s with asked: put(s.asked, x.id, true)), FunJob(name: x.decl.name))
+  return add_job((s with asked: put(s.asked, x.id, true)), lower.state.FunJob(name: x.decl.name))
 
-fn want_any(s: Low, x: Sig, dyns: List<Bool>) -> MadeInt
+fn want_any(s: lower.state.Low, x: lower.state.Sig, dyns: List<Bool>) -> lower.state.MadeInt
   key = to_string(x.id) + ":" + join(dyns.map(d => to_string(d)), ",")
   match get(s.anys, key)
-    Int id => return MadeInt(state: s, value: id)
+    Int id => return lower.state.MadeInt(state: s, value: id)
     NoKey => _ = key
   id = s.func_count
   g = s with func_count: id + 1, anys: put(s.anys, key, id)
-  return MadeInt(state: add_job(g, AnyJob(name: x.decl.name, dyns: dyns, id: id)), value: id)
+  return lower.state.MadeInt(state: add_job(g, lower.state.AnyJob(name: x.decl.name, dyns: dyns, id: id)), value: id)
 
-fn add_job(s: Low, j: Job) -> Low
+fn add_job(s: lower.state.Low, j: lower.state.Job) -> lower.state.Low
   n = len(s.jobs)
   return s with jobs: s.jobs + [j], todo: put(s.todo, s.todo_count, n), todo_count: s.todo_count + 1
 
 // program.rs:152
-fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
+fn entry(c: lower.state.Ctx, s: lower.state.Low, name: String, given: Int) -> lower.state.MadeInt
   id = s.func_count
-  m = fix(c, (s with func_count: id + 1), EntryJob(name: name, given: given))
-  return MadeInt(state: keep_gen(m.state, id), value: id)
+  m = lower.lower_funcs.fix(c, (s with func_count: id + 1), lower.state.EntryJob(name: name, given: given))
+  return lower.state.MadeInt(state: lower.lower_funcs.keep_gen(m.state, id), value: id)
 
-fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
-  match sig_of(c, name)
-    NoSig => return bug(s, "nie ma funkcji " + name)
-    Sig x =>
-      var g = add_param(new_int(s), 0)
-      g = add_param(new_int(g), 1)
-      g = add_param(new_int(g), 2)
+fn entry_body(c: lower.state.Ctx, s: lower.state.Low, name: String, given: Int) -> lower.state.Low
+  match lower.lower_funcs.sig_of(c, name)
+    lower.state.NoSig => return lower.base.bug(s, "nie ma funkcji " + name)
+    lower.state.Sig x =>
+      var g = lower.func.add_param(lower.func.new_int(s), 0)
+      g = lower.func.add_param(lower.func.new_int(g), 1)
+      g = lower.func.add_param(lower.func.new_int(g), 2)
       n = len(x.params)
       var all = []
       while len(all) < given
-        m = owned(c, g, KDyn, AtMemory(at: RegAt(reg: 1, offset: 32 * len(all))))
+        m = lower.lower_values.owned(c, g, lower.state.KDyn, lower.state.AtMemory(at: RegAt(reg: 1, offset: 32 * len(all))))
         v = m.value
         g = m.state
         all = all + [v]
@@ -133,46 +133,46 @@ fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
         if len(vs) < n
           vs = vs + [v]
         else
-          g = done(g, v)
+          g = lower.lower_values.done(g, v)
       while len(vs) < n
-        vs = vs + [unit_val()]
+        vs = vs + [lower.base.unit_val()]
       dyns = x.params.map(_k => true)
       w = want_any(g, x, dyns)
       id = w.value
-      m = call_sig(c, w.state, id, x.ret, loose(x.params, dyns), x.params.map(_k => false), vs)
+      m = lower.lower_funcs.call_sig(c, w.state, id, x.ret, lower.lower_funcs.loose(x.params, dyns), x.params.map(_k => false), vs)
       back = m.value
-      d = to_dyn(c, m.state, back)
+      d = lower.lower_values.to_dyn(c, m.state, back)
       y = d.value
-      o = own(c, d.state, y)
+      o = lower.lower_values.own(c, d.state, y)
       from = o.value
-      return ret(store(o.state, from, KDyn, RegAt(reg: 2, offset: 0)), NoReg)
+      return lower.func.ret(lower.lower_values.store(o.state, from, lower.state.KDyn, RegAt(reg: 2, offset: 0)), NoReg)
 
 // program.rs:182
-fn defs(c: Ctx, s: Low) -> MadeDesc
+fn defs(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.MadeDesc
   var g = s
   var n = 0
-  var all = new_desc()
+  var all = lower.data.new_desc()
   for t in c.env.type_list
-    m = fix(c, (g with file: t.file.path), TypeJob(name: t.decl.name, body: t.decl.body))
+    m = lower.lower_funcs.fix(c, (g with file: t.file.path), lower.state.TypeJob(name: t.decl.name, body: t.decl.body))
     out = m.value
     g = m.state
     n = n + len(out)
     for d in out
-      all = join_desc(all, d)
-  return MadeDesc(state: g, value: join_desc(add_words(new_desc(), [n]), all))
+      all = lower.data.join_desc(all, d)
+  return lower.state.MadeDesc(state: g, value: lower.data.join_desc(lower.data.add_words(lower.data.new_desc(), [n]), all))
 
 // program.rs:202
-fn def(c: Ctx, s: Low, name: String, body: TypeBody) -> MadeDescs
+fn def(c: lower.state.Ctx, s: lower.state.Low, name: String, body: TypeBody) -> lower.state.MadeDescs
   match body
     RecordBody r =>
-      t = desc_text(s, add_words(new_desc(), [0]), name)
+      t = lower.data.desc_text(s, lower.data.add_words(lower.data.new_desc(), [0]), name)
       d = t.value
       m = def_fields(c, t.state, r.fields, d)
       out = m.value
-      return MadeDescs(state: m.state, value: [out])
+      return lower.state.MadeDescs(state: m.state, value: [out])
     Rhs r => return def_alts(c, s, name, r.alts)
 
-fn def_alts(c: Ctx, s: Low, name: String, shapes: List<TypeExpr>) -> MadeDescs
+fn def_alts(c: lower.state.Ctx, s: lower.state.Low, name: String, shapes: List<TypeExpr>) -> lower.state.MadeDescs
   var g = s
   var out = []
   var parts = []
@@ -180,8 +180,8 @@ fn def_alts(c: Ctx, s: Low, name: String, shapes: List<TypeExpr>) -> MadeDescs
     match t
       UnionType => _ = name
       NamedType x =>
-        if names.is_type(c.env, x.name)
-          m = ty_desc(c, g, t, [], new_desc())
+        if names.env.is_type(c.env, x.name)
+          m = lower.lower_types.ty_desc(c, g, t, [], lower.data.new_desc())
           a = m.value
           g = m.state
           parts = parts + [a]
@@ -190,42 +190,42 @@ fn def_alts(c: Ctx, s: Low, name: String, shapes: List<TypeExpr>) -> MadeDescs
           d = m.value
           g = m.state
           out = out + [d]
-          w = desc_text(g, add_words(new_desc(), [6]), x.name)
+          w = lower.data.desc_text(g, lower.data.add_words(lower.data.new_desc(), [6]), x.name)
           a = w.value
           g = w.state
           parts = parts + [a]
-  m = desc_text(g, add_words(new_desc(), [3]), name)
+  m = lower.data.desc_text(g, lower.data.add_words(lower.data.new_desc(), [3]), name)
   var all = m.value
   if len(parts) != 1
-    all = add_words(all, [7, len(parts)])
+    all = lower.data.add_words(all, [7, len(parts)])
   for a in parts
-    all = join_desc(all, a)
-  return MadeDescs(state: m.state, value: out + [all])
+    all = lower.data.join_desc(all, a)
+  return lower.state.MadeDescs(state: m.state, value: out + [all])
 
-fn def_variant(c: Ctx, s: Low, name: String, fs: MaybeFields) -> MadeDesc
+fn def_variant(c: lower.state.Ctx, s: lower.state.Low, name: String, fs: MaybeFields) -> lower.state.MadeDesc
   match fs
-    NoFields => return desc_text(s, add_words(new_desc(), [1]), name)
+    NoFields => return lower.data.desc_text(s, lower.data.add_words(lower.data.new_desc(), [1]), name)
     Fields f =>
-      t = desc_text(s, add_words(new_desc(), [2]), name)
+      t = lower.data.desc_text(s, lower.data.add_words(lower.data.new_desc(), [2]), name)
       d = t.value
       return def_fields(c, t.state, f.list, d)
 
 // program.rs:242
-fn def_fields(c: Ctx, s: Low, fs: List<Field>, d: Desc) -> MadeDesc
+fn def_fields(c: lower.state.Ctx, s: lower.state.Low, fs: List<Field>, d: lower.state.Desc) -> lower.state.MadeDesc
   var g = s
-  var out = add_words(d, [len(fs)])
+  var out = lower.data.add_words(d, [len(fs)])
   for f in fs
-    t = desc_text(g, out, f.name)
+    t = lower.data.desc_text(g, out, f.name)
     out = t.value
-    m = ty_desc(c, t.state, f.shape, [], out)
+    m = lower.lower_types.ty_desc(c, t.state, f.shape, [], out)
     out = m.value
     g = m.state
-  return MadeDesc(state: g, value: out)
+  return lower.state.MadeDesc(state: g, value: out)
 
-fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections, fakes: List<String>, embed: Bool, files: Files) -> MadeSpec
-  test = load.section(p.toml, "resources.test")
-  entries = load.section(p.toml, "resources")
-  var out = MadeSpec(state: s, value: add_words(new_desc(), [len(entries)]), error: names.no_text())
+fn resource_specs(c: lower.state.Ctx, s: lower.state.Low, p: load.Project, found: late_saves.late_saves.Collections, fakes: List<String>, embed: Bool, files: Files) -> lower.state.MadeSpec
+  test = load.toml.section(p.toml, "resources.test")
+  entries = load.toml.section(p.toml, "resources")
+  var out = lower.state.MadeSpec(state: s, value: lower.data.add_words(lower.data.new_desc(), [len(entries)]), error: names.text.no_text())
   for e in entries
     var used = e
     if contains(fakes, e.key)
@@ -235,83 +235,83 @@ fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections
     d = out.value
     if out.error.en == ""
       out = spec(c, out.state, p, used, embed, files, d)
-    if out.error.en == "" && (load.toml_text(used.value, "type") as String or "") == "Server"
+    if out.error.en == "" && (load.toml.toml_text(used.value, "type") as String or "") == "Server"
       out = late_spec(out, found)
   return out
 
 // Tylko Server: 0, gdy nie ma czego pilnować, a 1 i lista kolekcji, gdy jest.
-fn late_spec(made: MadeSpec, found: late_saves.Collections) -> MadeSpec
+fn late_spec(made: lower.state.MadeSpec, found: late_saves.late_saves.Collections) -> lower.state.MadeSpec
   match found
-    late_saves.NotNeeded => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: names.no_text())
-    late_saves.Known k =>
-      t = desc_texts(made.state, add_words(made.value, [1, len(k.list)]), k.list)
-      return MadeSpec(state: t.state, value: t.value, error: names.no_text())
+    late_saves.late_saves.NotNeeded => return lower.state.MadeSpec(state: made.state, value: lower.data.add_words(made.value, [0]), error: names.text.no_text())
+    late_saves.late_saves.Known k =>
+      t = lower.data.desc_texts(made.state, lower.data.add_words(made.value, [1, len(k.list)]), k.list)
+      return lower.state.MadeSpec(state: t.state, value: t.value, error: names.text.no_text())
 
 // Zasób z sowa.toml. Dopisuje jego opis do d.
 // program.rs:251
-fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, embed: Bool, files: Files, d: Desc) -> MadeSpec
-  m = desc_texts(s, d, [e.key, load.toml_text(e.value, "type") as String or ""])
+fn spec(c: lower.state.Ctx, s: lower.state.Low, p: load.Project, e: load.toml.TomlEntry, embed: Bool, files: Files, d: lower.state.Desc) -> lower.state.MadeSpec
+  m = lower.data.desc_texts(s, d, [e.key, load.toml.toml_text(e.value, "type") as String or ""])
   var out = m.value
   var g = m.state
   for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "login_env", "ca", "dir", "input", "cors"]
-    o = desc_opt(g, out, option(e.value, k))
+    o = lower.data.desc_opt(g, out, option(e.value, k))
     out = o.value
     g = o.state
-  f = load.toml_text(e.value, "fake") as String or ""
+  f = load.toml.toml_text(e.value, "fake") as String or ""
   if f != "" && has_key(c.sig_ids, f)
     n = entry(c, g, f, 1)
-    out = desc_fn(out, n.value)
+    out = lower.data.desc_fn(out, n.value)
     g = n.state
   else
-    out = add_words(out, [0])
-  match load.toml_field(e.value, "args")
-    load.TomlList l =>
+    out = lower.data.add_words(out, [0])
+  match load.toml.toml_field(e.value, "args")
+    load.toml.TomlList l =>
       texts = arg_texts(l.items)
-      a = desc_texts(g, add_words(out, [1, len(texts)]), texts)
+      a = lower.data.desc_texts(g, lower.data.add_words(out, [1, len(texts)]), texts)
       out = a.value
       g = a.state
-    _ => out = add_words(out, [0])
-  match load.toml_text(e.value, "static")
-    NoKey => return MadeSpec(state: g, value: add_words(out, [0]), error: names.no_text())
+    _ => out = lower.data.add_words(out, [0])
+  match load.toml.toml_text(e.value, "static")
+    NoKey => return lower.state.MadeSpec(state: g, value: lower.data.add_words(out, [0]), error: names.text.no_text())
     String dir =>
       if embed
         return static_files(g, p.root + "/" + dir, files, out)
-      t = desc_text(g, add_words(out, [1]), dir)
+      t = lower.data.desc_text(g, lower.data.add_words(out, [1]), dir)
       d2 = t.value
-      return MadeSpec(state: t.state, value: d2, error: names.no_text())
+      return lower.state.MadeSpec(state: t.state, value: d2, error: names.text.no_text())
 
-fn option(value: load.TomlValue, name: String) -> facts.MaybeText
-  match load.toml_field(value, name)
-    load.TomlText t => return t.text
-    load.TomlInt n =>
+fn option(value: load.toml.TomlValue, name: String) -> facts.facts.MaybeText
+  match load.toml.toml_field(value, name)
+    load.toml.TomlText t => return t.text
+    load.toml.TomlInt n =>
       if name == "seed"
         return to_string(n.value)
-      return facts.NoText
-    _ => return facts.NoText
+      return facts.facts.NoText
+    _ => return facts.facts.NoText
 
-fn arg_texts(items: List<load.TomlValue>) -> List<String>
+fn arg_texts(items: List<load.toml.TomlValue>) -> List<String>
   var out = []
   for x in items
     match x
-      load.TomlText t => out = out + [t.text]
+      load.toml.TomlText t => out = out + [t.text]
       _ => _ = x
   return out
 
 // Pliki strony razem z zawartością. Katalogu, którego nie da się przeczytać, nie zgłasza, tak jak Rust.
-fn static_files(s: Low, dir: String, files: Files, d: Desc) -> MadeSpec
-  list = facts.public_files(dir, files) as List<facts.PublicFile> or []
-  var out = add_words(d, [2, len(list)])
+fn static_files(s: lower.state.Low, dir: String, files: Files, d: lower.state.Desc) -> lower.state.MadeSpec
+  list = facts.facts.public_files(dir, files) as List<facts.facts.PublicFile> or []
+  var out = lower.data.add_words(d, [2, len(list)])
   var g = s
   for f in list
     match files.read_bytes(f.path)
       Bytes b =>
-        n = desc_text(g, out, f.name)
+        n = lower.data.desc_text(g, out, f.name)
         out = n.value
-        w = desc_bytes(n.state, out, b)
+        w = lower.data.desc_bytes(n.state, out, b)
         out = w.value
         g = w.state
-      _ => return MadeSpec(state: g, value: out, error: Text(
+      _ => return lower.state.MadeSpec(state: g, value: out, error: Text(
         en: f.path + ": cannot be read",
         pl: f.path + ": nie da się przeczytać",
       ))
-  return MadeSpec(state: g, value: out, error: names.no_text())
+  return lower.state.MadeSpec(state: g, value: out, error: names.text.no_text())

@@ -28,6 +28,8 @@ fn sprawdzenie_i_przyklady() {
 
 #[path = "wspolne/background.rs"]
 mod background;
+#[path = "wspolne/directories.rs"]
+mod directories;
 #[path = "wspolne/dropped.rs"]
 mod dropped;
 #[path = "wspolne/fields.rs"]
@@ -52,6 +54,8 @@ mod stored;
 mod transakcje;
 #[path = "wspolne/tried.rs"]
 mod tried;
+#[path = "wspolne/variants.rs"]
+mod variants;
 #[path = "wspolne/watki.rs"]
 mod watki;
 
@@ -154,6 +158,9 @@ mod bootstrap {
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
+        for (name, files, _) in super::directories::right() {
+            write_all(&dir, &format!("examples/{name}"), &files);
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -212,9 +219,12 @@ mod bootstrap {
         let (lost_right, lost_wrong) = (format!("{CODE}\n{}", super::lost::RIGHT), format!("{CODE}\n{}", super::lost::WRONG));
         let lost_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*lost_right)];
         let lost_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*lost_wrong)];
+        let (variants_right, variants_wrong) = (format!("{CODE}\n{}", super::variants::RIGHT), format!("{CODE}\n{}", super::variants::WRONG));
+        let variants_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*variants_right)];
+        let variants_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*variants_wrong)];
         let stored_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_right)];
         let stored_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("http-dobre", super::http::GOOD), ("tlo-dobre", super::background::GOOD)]) {
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("pola-wariantow-dobre", &variants_right), ("literaly-wariantow", super::variants::LITERALS), ("http-dobre", super::http::GOOD), ("tlo-dobre", super::background::GOOD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -224,7 +234,7 @@ mod bootstrap {
                 assert!(got.0 == want.0, "{name}: inny plik programu");
             }
         }
-        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong), ("try-zle", &stored_wrong), ("rekord-zle", &lost_wrong), ("tlo-zle", super::background::BAD)]) {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong), ("try-zle", &stored_wrong), ("rekord-zle", &lost_wrong), ("pola-wariantow-zle", &variants_wrong), ("tlo-zle", super::background::BAD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let failed = same_check(&sowa, name, lang, &dir);
@@ -251,6 +261,13 @@ mod bootstrap {
             for (project, lang) in inside.flat_map(|p| LANGUAGES.map(|l| (p, l))) {
                 let failed = same_check(&sowa, &format!("{name}/{project}"), lang, &dir);
                 assert!(failed || project != "app", "{name}: aplikacja ma mieć błąd");
+            }
+        }
+        for (name, files, _) in super::directories::wrong() {
+            write_all(&dir, &format!("dirs/{name}"), &files);
+            for lang in LANGUAGES {
+                let failed = same_check(&sowa, &format!("dirs/{name}"), lang, &dir);
+                assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }
         fs::remove_dir_all(&dir).unwrap();
@@ -779,7 +796,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.fakes.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
                 ),
                 ("src/orders/total.sowa", "fn total() -> Int\n"),
                 ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
@@ -789,19 +806,19 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ),
                 (
                     "tests/main.test.sowa",
-                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.fakes.start() == 1\n",
                 ),
-                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return orders.total.total()\n\ntest Katalog\n  start() == 1\n"),
             ],
         ),
         (
-            "funkcje-do-testow-za-gleboko",
+            "funkcje-do-testow-zly-katalog",
             &[
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
-                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/a/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/Old/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
             ],
         ),
         (
@@ -868,7 +885,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "fn one(db: Tcp)\n"),
                 ("lib/src/deep/two.sowa", "fn two(db: Tcp)\n"),
-                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two(db)\n"),
+                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two.two(db)\n"),
                 ("lib/impl/deep/two.impl.sowa", "fn two(db: Tcp)\n  db.close()\n"),
             ],
         ),

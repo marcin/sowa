@@ -11,81 +11,81 @@ fn param_for(params: List<Param>, arg: Arg, place: Int) -> MaybeParam
       return NoParam
 
 fn arguments(count: Int) -> Text
-  return names.plural(count, ["argument", "arguments"], ["argument", "argumenty", "argumentów"])
+  return names.text.plural(count, ["argument", "arguments"], ["argument", "argumenty", "argumentów"])
 
-fn want_bool(s: State, e: Expr, what: Text, line: Int) -> State
-  kind = kind_of(s, e)
+fn want_bool(s: checking.State, e: Expr, what: Text, line: Int) -> checking.State
+  kind = checking.infer.kind_of(s, e)
   if kind == "" || kind == "Bool"
     return s
-  return err(s, line, Text(en: what.en + " must be Bool, but it is " + kind, pl: what.pl + " musi być Bool, a jest " + kind))
+  return checking.state.err(s, line, Text(en: what.en + " must be Bool, but it is " + kind, pl: what.pl + " musi być Bool, a jest " + kind))
 
-fn no_lambda(s: State, what: String, value: Expr, line: Int) -> State
-  if kind_of(s, value) != "lambda"
+fn no_lambda(s: checking.State, what: String, value: Expr, line: Int) -> checking.State
+  if checking.infer.kind_of(s, value) != "lambda"
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: what + " takes a value, but it gets a lambda",
     pl: what + " bierze wartość, a dostaje lambdę",
   ))
 
-fn only_lambda(s: State, what: String, value: Expr, line: Int) -> State
-  have = kind_of(s, value)
+fn only_lambda(s: checking.State, what: String, value: Expr, line: Int) -> checking.State
+  have = checking.infer.kind_of(s, value)
   if have == "" || have == "lambda"
     return s
-  return err(s, line, Text(en: what + " takes a lambda, but it gets " + have, pl: what + " bierze lambdę, a dostaje " + have))
+  return checking.state.err(s, line, Text(en: what + " takes a lambda, but it gets " + have, pl: what + " bierze lambdę, a dostaje " + have))
 
 // ---------- operatory ----------
 
-fn check_operator(s: State, b: Binary, line: Int) -> State
+fn check_operator(s: checking.State, b: Binary, line: Int) -> checking.State
   if b.op == "&&" || b.op == "||"
     return check_bool_side(check_bool_side(s, b.op, b.left, line), b.op, b.right, line)
   if b.op != "==" && b.op != "!="
     for x in [b.left, b.right]
-      problem = unhandled(s, x, NoType, names.both(b.op))
+      problem = checking.infer.unhandled(s, x, NoType, names.text.both(b.op))
       if problem.en != ""
-        return err(s, line, problem)
-  left = kind_of(s, b.left)
+        return checking.state.err(s, line, problem)
+  left = checking.infer.kind_of(s, b.left)
   if left == ""
     return s
-  right = kind_of(s, b.right)
+  right = checking.infer.kind_of(s, b.right)
   if right == "" || is_allowed(b.op, left, right)
     return s
-  return err(s, line, Text(
-    en: b.op + " does not work on " + left + " and " + right + mixed(left, right).en,
-    pl: b.op + " nie działa na " + left + " i " + right + mixed(left, right).pl,
+  return checking.state.err(s, line, Text(
+    en: b.op + " does not work on " + left + " and " + right + checking.shapes.mixed(left, right).en,
+    pl: b.op + " nie działa na " + left + " i " + right + checking.shapes.mixed(left, right).pl,
   ))
 
-fn check_bool_side(s: State, op: String, x: Expr, line: Int) -> State
-  kind = kind_of(s, x)
+fn check_bool_side(s: checking.State, op: String, x: Expr, line: Int) -> checking.State
+  kind = checking.infer.kind_of(s, x)
   if kind == "" || kind == "Bool"
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: op + " joins Bool values, but it gets " + kind,
     pl: op + " łączy wartości Bool, a dostaje " + kind,
   ))
 
 fn is_allowed(op: String, left: String, right: String) -> Bool
-  same = fits(left, right) || fits(right, left)
+  same = checking.shapes.fits(left, right) || checking.shapes.fits(right, left)
   match op
     "==" => return same
     "!=" => return same
-    "+" => return same && (is_num(left) || contains(["String", "List", "Bytes"], left))
+    "+" => return same && (checking.shapes.is_num(left) || contains(["String", "List", "Bytes"], left))
     "%" => return left == "Int" && right == "Int"
     _ =>
       if contains(["<", ">", "<=", ">="], op)
         return same && contains(["Int", "Money", "Float", "String", "Date", "DateTime"], left)
-      return same && is_num(left)
+      return same && checking.shapes.is_num(left)
 
 // ---------- funkcje wbudowane ----------
 
-fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
-  known = names.builtin_fn(name) as names.BuiltinFn or return s
+fn check_builtin(s: checking.State, e: Expr, name: String, args: List<Arg>) -> checking.State
+  known = names.builtin.builtin_fn(name) as names.builtin.BuiltinFn or return s
   if len(args.filter(a => a.name is Named)) > 0
-    return err(s, e.line, Text(
+    return checking.state.err(s, e.line, Text(
       en: name + " takes its arguments in order, without names",
       pl: name + " bierze argumenty po kolei, bez nazw",
     ))
   if len(args) != known.arity
-    return err(s, e.line, Text(
+    return checking.state.err(s, e.line, Text(
       en: name + " takes " + arguments(known.arity).en + ", but it gets " + to_string(len(args)),
       pl: name + " bierze " + arguments(known.arity).pl + ", a dostaje " + to_string(len(args)),
     ))
@@ -96,10 +96,10 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
     return s
   var out = check_kinds(s, name, args, wants, e.line)
   if name == "min" || name == "max"
-    return check_one_of(out, name, kind_of(out, at(args, 0).value), kind_of(out, at(args, 1).value), e.line)
+    return check_one_of(out, name, checking.infer.kind_of(out, at(args, 0).value), checking.infer.kind_of(out, at(args, 1).value), e.line)
   if name == "group_by" || name == "sort_by"
     if at(args, 1).value.kind is not Lambda
-      out = err(out, e.line, Text(
+      out = checking.state.err(out, e.line, Text(
         en: name + " takes a list and a lambda: " + name + "(list, x => key)",
         pl: name + " bierze listę i lambdę: " + name + "(lista, x => klucz)",
       ))
@@ -116,12 +116,12 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
   return check_entry(out, e, name, args)
 
 // Obie liczby w min i max muszą dać się porównać.
-fn check_one_of(s: State, name: String, a: String, b: String, line: Int) -> State
-  if not is_num(a) || not is_num(b) || number_of(a, b) is not NoType
+fn check_one_of(s: checking.State, name: String, a: String, b: String, line: Int) -> checking.State
+  if not checking.shapes.is_num(a) || not checking.shapes.is_num(b) || checking.shapes.number_of(a, b) is not NoType
     return s
-  return err(s, line, Text(
-    en: name + " does not work on " + a + " and " + b + mixed(a, b).en,
-    pl: name + " nie działa na " + a + " i " + b + mixed(a, b).pl,
+  return checking.state.err(s, line, Text(
+    en: name + " does not work on " + a + " and " + b + checking.shapes.mixed(a, b).en,
+    pl: name + " nie działa na " + a + " i " + b + checking.shapes.mixed(a, b).pl,
   ))
 
 // Dozwolone podstawy typów kolejnych argumentów.
@@ -158,20 +158,20 @@ fn builtin_kinds(name: String) -> List<List<String>>
     "replace_at" => return [["List", "Bytes"], ["Int"]]
     _ => return []
 
-fn check_kinds(s: State, name: String, args: List<Arg>, wants: List<List<String>>, line: Int) -> State
+fn check_kinds(s: checking.State, name: String, args: List<Arg>, wants: List<List<String>>, line: Int) -> checking.State
   var out = s
   var i = 0
   while i < len(args) && i < len(wants)
     value = at(args, i).value
     allowed = at(wants, i)
-    problem = unhandled(out, value, NoType, names.both(name))
+    problem = checking.infer.unhandled(out, value, NoType, names.text.both(name))
     if problem.en != ""
-      out = err(out, line, problem)
+      out = checking.state.err(out, line, problem)
     else
-      have = kind_of(out, value)
+      have = checking.infer.kind_of(out, value)
       if have != "" && not contains(allowed, have)
         hint = kind_hint(name, have, allowed)
-        out = err(out, line, Text(
+        out = checking.state.err(out, line, Text(
           en: name + " takes " + join(allowed, " or ") + ", but it gets " + have + hint.en,
           pl: name + " bierze " + join(allowed, " albo ") + ", a dostaje " + have + hint.pl,
         ))
@@ -206,149 +206,149 @@ fn kind_hint(name: String, have: String, allowed: List<String>) -> Text
       plain = contains(["Int", "Money", "Float", "Bool", "Date", "DateTime"], have)
       if plain && allowed == ["String"] && not starts_with(name, "parse_")
         return Text(en: "; to_string(x) makes text", pl: "; tekst robi to_string(x)")
-      return names.no_text()
+      return names.text.no_text()
 
 // contains porównuje wartości tak jak ==, a w tekście szuka tekstu.
-fn check_contains(s: State, items: Expr, value: Expr, line: Int) -> State
-  shape = type_of(s, items) as TypeExpr or return s
-  have = kind_of(s, value)
-  var want = base(s.env, shape)
+fn check_contains(s: checking.State, items: Expr, value: Expr, line: Int) -> checking.State
+  shape = checking.infer.type_of(s, items) as TypeExpr or return s
+  have = checking.infer.kind_of(s, value)
+  var want = checking.shapes.base(s.env, shape)
   if want != "String"
-    item = elem(s.env, shape) as TypeExpr or return s
-    want = base(s.env, item)
-  if want == "" || have == "" || fits(want, have) || fits(have, want)
+    item = checking.shapes.elem(s.env, shape) as TypeExpr or return s
+    want = checking.shapes.base(s.env, item)
+  if want == "" || have == "" || checking.shapes.fits(want, have) || checking.shapes.fits(have, want)
     return s
-  return err(s, line, Text(
-    en: "contains looks for " + want + " in " + names.type_text(shape) + ", but it gets " + have,
-    pl: "contains szuka " + want + " w " + names.type_text(shape) + ", a dostaje " + have,
+  return checking.state.err(s, line, Text(
+    en: "contains looks for " + want + " in " + names.text.type_text(shape) + ", but it gets " + have,
+    pl: "contains szuka " + want + " w " + names.text.type_text(shape) + ", a dostaje " + have,
   ))
 
 // Elementy listy, którą bierze bytes, sum albo join.
-fn check_items(s: State, name: String, items: Expr, line: Int) -> State
-  shape = type_of(s, items) as TypeExpr or return s
-  item = elem(s.env, shape) as TypeExpr or return s
-  kind = base(s.env, item)
+fn check_items(s: checking.State, name: String, items: Expr, line: Int) -> checking.State
+  shape = checking.infer.type_of(s, items) as TypeExpr or return s
+  item = checking.shapes.elem(s.env, shape) as TypeExpr or return s
+  kind = checking.shapes.base(s.env, item)
   var what = Text(en: "Int from 0 to 255", pl: "Int od 0 do 255")
   var ok = kind == "Int"
   if name == "sum"
     what = Text(en: "numbers", pl: "liczb")
-    ok = is_num(kind)
+    ok = checking.shapes.is_num(kind)
   if name == "join"
-    what = names.both("String")
+    what = names.text.both("String")
     ok = kind == "String"
   if kind == "" || ok
     return s
-  return err(s, line, Text(
-    en: name + " takes a list of " + what.en + ", but it gets " + names.type_text(shape) + " (an element is " + kind + ")",
-    pl: name + " bierze listę " + what.pl + ", a dostaje " + names.type_text(shape) + " (element " + kind + ")",
+  return checking.state.err(s, line, Text(
+    en: name + " takes a list of " + what.en + ", but it gets " + names.text.type_text(shape) + " (an element is " + kind + ")",
+    pl: name + " bierze listę " + what.pl + ", a dostaje " + names.text.type_text(shape) + " (element " + kind + ")",
   ))
 
-fn check_group_key(s: State, args: List<Arg>, line: Int) -> State
-  item = elem_in(s.env, type_of(s, at(args, 0).value))
-  key = lambda_type(s, at(args, 1).value, item) as TypeExpr or return s
-  bad = bad_key(s.env, key)
+fn check_group_key(s: checking.State, args: List<Arg>, line: Int) -> checking.State
+  item = checking.shapes.elem_in(s.env, checking.infer.type_of(s, at(args, 0).value))
+  key = checking.infer.lambda_type(s, at(args, 1).value, item) as TypeExpr or return s
+  bad = checking.shapes.bad_key(s.env, key)
   if bad == ""
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: "group_by: " + bad + " cannot be a map key",
     pl: "group_by: " + bad + " nie może być kluczem słownika",
   ))
 
 // Klucz i wartość muszą pasować do typu słownika.
-fn check_entry(s: State, e: Expr, name: String, args: List<Arg>) -> State
-  map = type_of(s, at(args, 0).value)
-  known = entry_in(s.env, map) as Entry or return check_new_key(s, name, at(args, 1).value, e.line)
+fn check_entry(s: checking.State, e: Expr, name: String, args: List<Arg>) -> checking.State
+  map = checking.infer.type_of(s, at(args, 0).value)
+  known = checking.shapes.entry_in(s.env, map) as checking.shapes.Entry or return check_new_key(s, name, at(args, 1).value, e.line)
   // Typ słownika z empty_map() rośnie z wpisami, więc błędem jest tylko to, czego nie łączy żadna unia
   // z sygnatury: klucz innego typu prostego albo kwota obok Float.
-  guessed = is_guessed(map as TypeExpr or known.key)
+  guessed = checking.shapes.is_guessed(map as TypeExpr or known.key)
   out = check_key(s, name, known.key, at(args, 1).value, guessed, e.line)
   if len(args) < 3
     return out
   return check_value(out, e, Text(en: "put: the map value", pl: "put: wartość słownika"), known.value, args, guessed)
 
 // Nowy element musi pasować do typu listy, a w bajtach być liczbą.
-fn check_replaced(s: State, e: Expr, args: List<Arg>) -> State
-  items = type_of(s, at(args, 0).value) as TypeExpr or return s
-  if base(s.env, items) == "Bytes"
-    return check_item(s, e, Text(en: "replace_at: byte", pl: "replace_at: bajt"), names.named("Int"), args)
-  item = elem(s.env, items) as TypeExpr or return s
-  if is_guessed(items)
+fn check_replaced(s: checking.State, e: Expr, args: List<Arg>) -> checking.State
+  items = checking.infer.type_of(s, at(args, 0).value) as TypeExpr or return s
+  if checking.shapes.base(s.env, items) == "Bytes"
+    return check_item(s, e, Text(en: "replace_at: byte", pl: "replace_at: bajt"), names.text.named("Int"), args)
+  item = checking.shapes.elem(s.env, items) as TypeExpr or return s
+  if checking.shapes.is_guessed(items)
     return check_value(s, e, Text(en: "replace_at: list element", pl: "replace_at: element listy"), item, args, true)
   return check_item(s, e, Text(en: "replace_at: list element", pl: "replace_at: element listy"), item, args)
 
-fn check_item(s: State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>) -> State
-  problem = unhandled(s, at(args, 2).value, want, names.both("replace_at"))
+fn check_item(s: checking.State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>) -> checking.State
+  problem = checking.infer.unhandled(s, at(args, 2).value, want, names.text.both("replace_at"))
   if problem.en != ""
-    return err(s, e.line, problem)
+    return checking.state.err(s, e.line, problem)
   return check_value(s, e, what, want, args, false)
 
 // Wartość, która trafia do słownika albo listy na miejsce typu want. guessed: typ jest zgadnięty z wartości
 // i rośnie razem z nimi.
-fn check_value(s: State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>, guessed: Bool) -> State
+fn check_value(s: checking.State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>, guessed: Bool) -> checking.State
   out = mix_value(s, e, what, want, args, guessed)
-  found = misfit(out, want, at(args, 2).value)
+  found = checking.infer.misfit(out, want, at(args, 2).value)
   if found.have == "" || (guessed && found.hint.en == "")
     return out
-  return err(out, e.line, Text(
-    en: what.en + " has type " + names.type_text(want) + ", but it gets " + found.have + found.hint.en,
-    pl: what.pl + " ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
+  return checking.state.err(out, e.line, Text(
+    en: what.en + " has type " + names.text.type_text(want) + ", but it gets " + found.have + found.hint.en,
+    pl: what.pl + " ma typ " + names.text.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
   ))
 
-fn check_new_key(s: State, name: String, key: Expr, line: Int) -> State
-  shape = type_of(s, key) as TypeExpr or return s
-  bad = bad_key(s.env, shape)
+fn check_new_key(s: checking.State, name: String, key: Expr, line: Int) -> checking.State
+  shape = checking.infer.type_of(s, key) as TypeExpr or return s
+  bad = checking.shapes.bad_key(s.env, shape)
   if bad == ""
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: name + ": " + bad + " cannot be a map key",
     pl: name + ": " + bad + " nie może być kluczem słownika",
   ))
 
-fn mix_value(s: State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>, guessed: Bool) -> State
+fn mix_value(s: checking.State, e: Expr, what: Text, want: TypeExpr, args: List<Arg>, guessed: Bool) -> checking.State
   if s.literals.active
     return s
   value = at(args, 2).value
-  have = type_of(s, value) as TypeExpr or return s
-  if blend(s.env, want, have)
-    return add_mix(s, e, what, want, have, to_real(s, want, value))
-  if guessed && blend(s.env, have, want)
-    return add_mix(s, e, what, want, have, to_real(s, have, at(args, 0).value))
+  have = checking.infer.type_of(s, value) as TypeExpr or return s
+  if checking.shapes.blend(s.env, want, have)
+    return add_mix(s, e, what, want, have, checking.infer.to_real(s, want, value))
+  if guessed && checking.shapes.blend(s.env, have, want)
+    return add_mix(s, e, what, want, have, checking.infer.to_real(s, have, at(args, 0).value))
   return s
 
-fn add_mix(s: State, e: Expr, what: Text, want: TypeExpr, have: TypeExpr, hint: Text) -> State
+fn add_mix(s: checking.State, e: Expr, what: Text, want: TypeExpr, have: TypeExpr, hint: Text) -> checking.State
   message = Text(
-    en: what.en + " has type " + shown(s.env, want) + ", but it gets " + shown(s.env, have) + hint.en,
-    pl: what.pl + " ma typ " + shown(s.env, want) + ", a dostaje " + shown(s.env, have) + hint.pl,
+    en: what.en + " has type " + checking.shapes.shown(s.env, want) + ", but it gets " + checking.shapes.shown(s.env, have) + hint.en,
+    pl: what.pl + " ma typ " + checking.shapes.shown(s.env, want) + ", a dostaje " + checking.shapes.shown(s.env, have) + hint.pl,
   )
-  return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, message))]
+  return s with mixes: s.mixes + [checking.state.Mix(id: e.id, diag: checking.state.diag(s.path, e.line, message))]
 
-fn check_key(s: State, name: String, want: TypeExpr, value: Expr, guessed: Bool, line: Int) -> State
-  found = misfit(s, want, value)
+fn check_key(s: checking.State, name: String, want: TypeExpr, value: Expr, guessed: Bool, line: Int) -> checking.State
+  found = checking.infer.misfit(s, want, value)
   if found.have == ""
     return s
-  if guessed && found.hint.en == "" && (is_open(s.env, want) || is_open_value(s, value))
+  if guessed && found.hint.en == "" && (checking.shapes.is_open(s.env, want) || is_open_value(s, value))
     return s
-  return err(s, line, Text(
-    en: name + ": the map key has type " + names.type_text(want) + ", but it gets " + found.have + found.hint.en,
-    pl: name + ": klucz słownika ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
+  return checking.state.err(s, line, Text(
+    en: name + ": the map key has type " + names.text.type_text(want) + ", but it gets " + found.have + found.hint.en,
+    pl: name + ": klucz słownika ma typ " + names.text.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
   ))
 
-fn is_open_value(s: State, value: Expr) -> Bool
-  shape = type_of(s, value) as TypeExpr or return false
-  return is_open(s.env, shape)
+fn is_open_value(s: checking.State, value: Expr) -> Bool
+  shape = checking.infer.type_of(s, value) as TypeExpr or return false
+  return checking.shapes.is_open(s.env, shape)
 
 // Nazwy argumentów sprawdza generator JS.
-fn check_run_main(s: State, args: List<Arg>, line: Int) -> State
+fn check_run_main(s: checking.State, args: List<Arg>, line: Int) -> checking.State
   var out = s
   for a in args
     want = run_main_shape(a.name)
     match want
       TypeExpr t =>
-        found = misfit(out, t, a.value)
+        found = checking.infer.misfit(out, t, a.value)
         if found.have != ""
-          out = err(out, line, Text(
-            en: "run_main has a parameter " + name_text(a.name) + ": " + names.type_text(t) + ", but it gets " + found.have + found.hint.en,
-            pl: "run_main ma parametr " + name_text(a.name) + ": " + names.type_text(t) + ", a dostaje " + found.have + found.hint.pl,
+          out = checking.state.err(out, line, Text(
+            en: "run_main has a parameter " + name_text(a.name) + ": " + names.text.type_text(t) + ", but it gets " + found.have + found.hint.en,
+            pl: "run_main ma parametr " + name_text(a.name) + ": " + names.text.type_text(t) + ", a dostaje " + found.have + found.hint.pl,
           ))
       NoType => out = out
   return out
@@ -360,16 +360,16 @@ fn name_text(name: MaybeName) -> String
 
 fn run_main_shape(name: MaybeName) -> MaybeType
   match name_text(name)
-    "args" => return list_of(names.named("String"))
-    "input" => return names.named("String")
+    "args" => return checking.shapes.list_of(names.text.named("String"))
+    "input" => return names.text.named("String")
     _ => return NoType
 
 // ---------- funkcje i konstruktory ----------
 
-fn check_function(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
+fn check_function(s: checking.State, callee: FnDecl, args: List<Arg>, line: Int) -> checking.State
   return check_arg_types(check_caps(s, callee, args, line), callee, args, line)
 
-fn check_arg_types(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
+fn check_arg_types(s: checking.State, callee: FnDecl, args: List<Arg>, line: Int) -> checking.State
   var out = s
   var place = 0
   for a in args
@@ -380,25 +380,25 @@ fn check_arg_types(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> Stat
       place = place + 1
   return out
 
-fn check_arg(s: State, callee: String, p: Param, value: Expr, line: Int) -> State
-  problem = unhandled(s, value, p.shape, Text(en: callee + ": parameter " + p.name, pl: callee + ": parametr " + p.name))
+fn check_arg(s: checking.State, callee: String, p: Param, value: Expr, line: Int) -> checking.State
+  problem = checking.infer.unhandled(s, value, p.shape, Text(en: callee + ": parameter " + p.name, pl: callee + ": parametr " + p.name))
   if problem.en != ""
-    return err(s, line, problem)
-  found = misfit(s, p.shape, value)
+    return checking.state.err(s, line, problem)
+  found = checking.infer.misfit(s, p.shape, value)
   if found.have == ""
     return s
-  return err(s, line, Text(
-    en: callee + " has a parameter " + p.name + ": " + names.type_text(p.shape) + ", but it gets " + found.have + found.hint.en,
-    pl: callee + " ma parametr " + p.name + ": " + names.type_text(p.shape) + ", a dostaje " + found.have + found.hint.pl,
+  return checking.state.err(s, line, Text(
+    en: callee + " has a parameter " + p.name + ": " + names.text.type_text(p.shape) + ", but it gets " + found.have + found.hint.en,
+    pl: callee + " ma parametr " + p.name + ": " + names.text.type_text(p.shape) + ", a dostaje " + found.have + found.hint.pl,
   ))
 
-fn check_caps(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
+fn check_caps(s: checking.State, callee: FnDecl, args: List<Arg>, line: Int) -> checking.State
   var out = s
   var place = 0
   for a in args
     match param_for(callee.params, a, place)
       Param p =>
-        want = cap_of(p.shape)
+        want = checking.shapes.cap_of(p.shape)
         if want != ""
           out = check_cap(out, callee.name, p.name, want, a.value, line)
       NoParam => out = out
@@ -406,35 +406,35 @@ fn check_caps(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
       place = place + 1
   return out
 
-fn check_cap(s: State, callee: String, param: String, want: String, value: Expr, line: Int) -> State
+fn check_cap(s: checking.State, callee: String, param: String, want: String, value: Expr, line: Int) -> checking.State
   have = param_type(s, value)
   if have == want || (have == "Db" && want == "DbRead")
     return s
   if have == ""
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: callee + " has a parameter " + param + ": " + want + "; a permission is passed only by the name of a parameter",
       pl: callee + " ma parametr " + param + ": " + want + "; uprawnienie przekazuje się tylko przez nazwę parametru",
     ))
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: callee + " has a parameter " + param + ": " + want + ", but it gets " + have,
     pl: callee + " ma parametr " + param + ": " + want + ", a dostaje " + have,
   ))
 
 // Nazwa typu zmiennej, którą jest cały argument.
-fn param_type(s: State, value: Expr) -> String
+fn param_type(s: checking.State, value: Expr) -> String
   name = value.kind as Ident or return ""
-  found = find_var(s, name.name) as Var or return ""
+  found = checking.state.find_var(s, name.name) as checking.state.Var or return ""
   match found.shape
     NamedType t => return t.name
     _ => return ""
 
-fn check_constructor(s: State, name: String, args: List<Arg>, line: Int) -> State
+fn check_constructor(s: checking.State, name: String, args: List<Arg>, line: Int) -> checking.State
   if has_key(s.env.fns, name)
     return s
   fields = constructor_fields(s.env, name) as List<String> or return s
   given = args.filter(a => a.name is Named).map(a => name_text(a.name))
   if len(given) != len(args)
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: name + "(...) takes fields by name: " + join(fields, ", "),
       pl: name + "(...) bierze pola po nazwie: " + join(fields, ", "),
     ))
@@ -442,52 +442,41 @@ fn check_constructor(s: State, name: String, args: List<Arg>, line: Int) -> Stat
   extra = given.filter(x => not contains(fields, x))
   var out = s
   if len(missing) > 0
-    out = err(out, line, Text(
+    out = checking.state.err(out, line, Text(
       en: name + ": missing fields " + join(missing, ", "),
       pl: name + ": brak pól " + join(missing, ", "),
     ))
   if len(extra) > 0
-    out = err(out, line, Text(en: name + " has no fields " + join(extra, ", "), pl: name + " nie ma pól " + join(extra, ", ")))
+    out = checking.state.err(out, line, Text(en: name + " has no fields " + join(extra, ", "), pl: name + " nie ma pól " + join(extra, ", ")))
   return out
 
 fn constructor_fields(env: names.Env, name: String) -> List<String> | NoKey
-  match names.record_fields(env, name)
+  match names.env.record_fields(env, name)
     List fields => return fields
-    NoKey => return names.variant_fields(env, name)
+    NoKey => return names.env.variant_fields(env, name)
 
-fn check_fields(s: State, record: String, given: List<WithField>, line: Int) -> State
-  known = fields_of(s.env, record) as Fields or return s
-  var out = s
-  for g in given
-    found = known.list.filter(x => x.name == g.name)
-    if len(found) == 0
-      out = err(out, line, Text(en: record + " has no field " + g.name, pl: record + " nie ma pola " + g.name))
-    else
-      out = check_field(out, record + "." + g.name, at(found, 0).shape, g.value, line)
-  return out
-
-fn check_field(s: State, name: String, want: TypeExpr, value: Expr, line: Int) -> State
-  problem = unhandled(s, value, want, Text(en: "field " + name, pl: "pole " + name))
+fn check_field(s: checking.State, name: String, want: TypeExpr, value: Expr, line: Int) -> checking.State
+  problem = checking.infer.unhandled(s, value, want, Text(en: "field " + name, pl: "pole " + name))
   if problem.en != ""
-    return err(s, line, problem)
-  found = misfit(s, want, value)
+    return checking.state.err(s, line, problem)
+  found = checking.infer.misfit(s, want, value)
   if found.have == ""
     return s
-  return err(s, line, Text(
-    en: "field " + name + " has type " + names.type_text(want) + ", but it gets " + found.have + found.hint.en,
-    pl: "pole " + name + " ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
+  return checking.state.err(s, line, Text(
+    en: "field " + name + " has type " + names.text.type_text(want) + ", but it gets " + found.have + found.hint.en,
+    pl: "pole " + name + " ma typ " + names.text.type_text(want) + ", a dostaje " + found.have + found.hint.pl,
   ))
 
 // ---------- metody uprawnień ----------
 
-fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
+fn check_method_args(s: checking.State, name: String, found: checking.infer.Operation, args: List<Arg>, line: Int) -> checking.State
   if not contains(found.params, "headers")
     return check_plain_args(s, name, found, args, line, len(found.params))
   headers = args.filter(a => name_text(a.name) == "headers")
   rest = args.filter(a => name_text(a.name) != "headers")
   var out = check_plain_args(s, name, found, rest, line, len(found.params) - 1)
   if len(headers) > 1
-    out = err(out, line, Text(
+    out = checking.state.err(out, line, Text(
       en: "Http." + name + " gets twice headers; parameters: " + join(found.params, ", "),
       pl: "Http." + name + " dostaje dwa razy headers; parametry: " + join(found.params, ", "),
     ))
@@ -497,21 +486,21 @@ fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, 
 
 // `headers:` w metodzie Http. Typ musi być znany, bo połączenie ustawia część nagłówków samo, a opis błędu ma
 // nie pokazywać wartości.
-fn check_headers(s: State, name: String, value: Expr, line: Int) -> State
-  problem = unhandled(s, value, NoType, names.both("Http." + name))
+fn check_headers(s: checking.State, name: String, value: Expr, line: Int) -> checking.State
+  problem = checking.infer.unhandled(s, value, NoType, names.text.both("Http." + name))
   if problem.en != ""
-    return err(s, line, problem)
-  record = kind_of(s, value)
-  if not is_record(s.env, record)
+    return checking.state.err(s, line, problem)
+  record = checking.infer.kind_of(s, value)
+  if not checking.shapes.is_record(s.env, record)
     var have = Text(en: "a value of unknown type", pl: "wartość nieznanego typu")
-    match type_of(s, value)
-      TypeExpr t => have = names.both(names.type_text(t))
+    match checking.infer.type_of(s, value)
+      TypeExpr t => have = names.text.both(names.text.type_text(t))
       NoType => _ = value
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: "Http." + name + ": headers takes a record with one field for each header, but it gets " + have.en,
       pl: "Http." + name + ": headers bierze rekord z jednym polem na nagłówek, a dostaje " + have.pl,
     ))
-  found = names.find_type(s.env, record) as names.TypeEntry or return s
+  found = names.env.find_type(s.env, record) as names.env.TypeEntry or return s
   match found.decl.body
     RecordBody r =>
       var out = s
@@ -520,29 +509,29 @@ fn check_headers(s: State, name: String, value: Expr, line: Int) -> State
       return out
     Rhs => return s
 
-fn check_sent_header(s: State, file: String, full: String, x: Field) -> State
+fn check_sent_header(s: checking.State, file: String, full: String, x: Field) -> checking.State
   var out = check_header_name(s, file, full, x)
-  if contains(names.connection_headers(), lower(x.name))
-    out = err_in(out, file, x.line, Text(
+  if contains(names.builtin.connection_headers(), lower(x.name))
+    out = checking.state.err_in(out, file, x.line, Text(
       en: full + ": the connection sets this header itself",
       pl: full + ": ten nagłówek ustawia samo połączenie",
     ))
-  values = names.alts(x.shape).filter(t => names.type_text(t) != "NoField")
-  if len(values) == 1 && base(s.env, at(values, 0)) == "String"
+  values = names.text.alts(x.shape).filter(t => names.text.type_text(t) != "NoField")
+  if len(values) == 1 && checking.shapes.base(s.env, at(values, 0)) == "String"
     return out
-  return err_in(out, file, x.line, Text(
+  return checking.state.err_in(out, file, x.line, Text(
     en: full + " must have the type String or String | NoField, because it is a header",
     pl: full + " musi mieć typ String albo String | NoField, bo to nagłówek",
   ))
 
-fn check_plain_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int, count: Int) -> State
+fn check_plain_args(s: checking.State, name: String, found: checking.infer.Operation, args: List<Arg>, line: Int, count: Int) -> checking.State
   method = found.cap + "." + name
   var out = s
   if len(args) != count
-    var hint = names.no_text()
+    var hint = names.text.no_text()
     if len(args) > count && count < len(found.params)
       hint = Text(en: "; headers go by name: headers: …", pl: "; nagłówki podaje się z nazwą: headers: …")
-    out = err(out, line, Text(
+    out = checking.state.err(out, line, Text(
       en: method + " takes " + arguments(count).en + ", but it gets " + to_string(len(args)) + hint.en,
       pl: method + " bierze " + arguments(count).pl + ", a dostaje " + to_string(len(args)) + hint.pl,
     ))
@@ -556,12 +545,12 @@ fn check_plain_args(s: State, name: String, found: Operation, args: List<Arg>, l
       param = at(found.params, place)
       place = place + 1
     if contains(given, param)
-      out = err(out, line, Text(
+      out = checking.state.err(out, line, Text(
         en: method + " gets twice " + param + "; parameters: " + join(found.params, ", "),
         pl: method + " dostaje dwa razy " + param + "; parametry: " + join(found.params, ", "),
       ))
     else if not contains(found.params, param)
-      out = err(out, line, Text(
+      out = checking.state.err(out, line, Text(
         en: method + " has no parameter " + param + "; parameters: " + join(found.params, ", "),
         pl: method + " nie ma parametru " + param + "; parametry: " + join(found.params, ", "),
       ))
@@ -571,7 +560,7 @@ fn check_plain_args(s: State, name: String, found: Operation, args: List<Arg>, l
     i = i + 1
   return out
 
-fn check_method_arg(s: State, method: String, param: String, value: Expr, line: Int) -> State
+fn check_method_arg(s: checking.State, method: String, param: String, value: Expr, line: Int) -> checking.State
   if param == "key" || param == "value"
     return no_lambda(s, method, value, line)
   if param == "work"
@@ -583,54 +572,54 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
     want = "List"
   if contains(["code", "width", "ms"], param)
     want = "Int"
-  problem = unhandled(s, value, NoType, names.both(method))
+  problem = checking.infer.unhandled(s, value, NoType, names.text.both(method))
   if problem.en != ""
-    return err(s, line, problem)
-  have = kind_of(s, value)
+    return checking.state.err(s, line, problem)
+  have = checking.infer.kind_of(s, value)
   if have == "" || have == want
     return s
-  return err(s, line, Text(
+  return checking.state.err(s, line, Text(
     en: method + " takes " + want + ", but it gets " + have,
     pl: method + " bierze " + want + ", a dostaje " + have,
   ))
 
 // ---------- serwer ----------
 
-fn check_serve_args(s: State, args: List<Arg>, line: Int) -> State
+fn check_serve_args(s: checking.State, args: List<Arg>, line: Int) -> checking.State
   handlers = args.filter(a => a.name == NoName || a.name == Named(name: "handler"))
   var out = s
   if len(handlers) == 1
     out = only_lambda(out, "Server.serve", at(handlers, 0).value, line)
   else
-    var hint = names.no_text()
+    var hint = names.text.no_text()
     if len(handlers) > 1
       hint = Text(
         en: "; background work goes by name: background: () => …",
         pl: "; pracę w tle podaje się z nazwą: background: () => …",
       )
-    out = err(out, line, Text(
+    out = checking.state.err(out, line, Text(
       en: "Server.serve takes " + arguments(1).en + ", but it gets " + to_string(len(handlers)) + hint.en,
       pl: "Server.serve bierze " + arguments(1).pl + ", a dostaje " + to_string(len(handlers)) + hint.pl,
     ))
   if len(args.filter(a => a.name == Named(name: "background"))) > 1
-    out = err(out, line, Text(
+    out = checking.state.err(out, line, Text(
       en: "Server.serve gets twice background; parameters: handler, background",
       pl: "Server.serve dostaje dwa razy background; parametry: handler, background",
     ))
   for a in args
     name = name_text(a.name)
     if a.name != NoName && not contains(["handler", "background"], name)
-      out = err(out, line, Text(
+      out = checking.state.err(out, line, Text(
         en: "Server.serve has no parameter " + name + "; parameters: handler, background",
         pl: "Server.serve nie ma parametru " + name + "; parametry: handler, background",
       ))
   return out
 
-fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
+fn check_serve(s: checking.State, request: TypeExpr, args: List<Arg>, line: Int) -> checking.State
   var out = s
   var jars = []
-  match names.find_type(s.env, "Request")
-    names.TypeEntry t =>
+  match names.env.find_type(s.env, "Request")
+    names.env.TypeEntry t =>
       match t.decl.body
         RecordBody r =>
           for x in r.fields
@@ -647,30 +636,30 @@ fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
     out = check_web_record(out, jar, false)
   return out
 
-fn answer_leaves(s: State, request: TypeExpr, args: List<Arg>) -> List<String>
+fn answer_leaves(s: checking.State, request: TypeExpr, args: List<Arg>) -> List<String>
   handlers = args.filter(a => a.name != Named(name: "background"))
   if len(handlers) == 0
     return []
-  answer = lambda_type(s, at(handlers, 0).value, request) as TypeExpr or return []
-  return names.leaves(s.env, answer)
+  answer = checking.infer.lambda_type(s, at(handlers, 0).value, request) as TypeExpr or return []
+  return names.env.leaves(s.env, answer)
 
 // Pole `cookies` odpowiedzi, którą serwer zna: jedno albo żadne.
 fn answer_cookies(env: names.Env, leaf: String) -> List<Field>
-  if not contains(responses(), own_name(leaf))
+  if not contains(responses(), checking.shapes.own_name(leaf))
     return []
-  found = names.find_variant(env, leaf) as names.VariantEntry or return []
+  found = names.env.find_variant(env, leaf) as names.env.VariantEntry or return []
   return list_fields(found.fields).filter(x => x.name == "cookies")
 
 // Rekord z ciasteczkami, każdy raz.
 fn add_jar(env: names.Env, jars: List<String>, x: Field) -> List<String>
-  name = base(env, x.shape)
-  if not is_record(env, name) || contains(jars, name)
+  name = checking.shapes.base(env, x.shape)
+  if not checking.shapes.is_record(env, name) || contains(jars, name)
     return jars
   return jars + [name]
 
 // Rekord, którego pola to nagłówki albo ciasteczka.
-fn check_web_record(s: State, name: String, headers: Bool) -> State
-  found = names.find_type(s.env, name) as names.TypeEntry or return s
+fn check_web_record(s: checking.State, name: String, headers: Bool) -> checking.State
+  found = names.env.find_type(s.env, name) as names.env.TypeEntry or return s
   match found.decl.body
     RecordBody r =>
       var out = s
@@ -679,61 +668,61 @@ fn check_web_record(s: State, name: String, headers: Bool) -> State
       return out
     Rhs => return s
 
-fn check_web_field(s: State, file: String, full: String, x: Field, headers: Bool) -> State
+fn check_web_field(s: checking.State, file: String, full: String, x: Field, headers: Bool) -> checking.State
   var out = check_header_name(s, file, full, x)
   if headers && lower(x.name) == "cookie"
-    out = err_in(out, file, x.line, Text(
+    out = checking.state.err_in(out, file, x.line, Text(
       en: full + ": cookies are in Request.cookies, not in the headers",
       pl: full + ": ciasteczka są w Request.cookies, a nie w nagłówkach",
     ))
-  if contains(["String | NoField", "NoField | String"], names.type_text(x.shape))
+  if contains(["String | NoField", "NoField | String"], names.text.type_text(x.shape))
     return out
-  return err_in(out, file, x.line, Text(
+  return checking.state.err_in(out, file, x.line, Text(
     en: full + " must have the type String | NoField, because a request may come without it",
     pl: full + " musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
   ))
 
-fn check_header_name(s: State, file: String, full: String, x: Field) -> State
+fn check_header_name(s: checking.State, file: String, full: String, x: Field) -> checking.State
   if matches(x.name, "^[A-Za-z0-9_]+$")
     return s
-  return err_in(s, file, x.line, Text(
+  return checking.state.err_in(s, file, x.line, Text(
     en: full + ": the name of a header or cookie has only ASCII letters, digits and _",
     pl: full + ": nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _",
   ))
 
-fn check_is_web_record(s: State, file: String, owner: String, x: Field) -> State
-  if is_record(s.env, base(s.env, x.shape))
+fn check_is_web_record(s: checking.State, file: String, owner: String, x: Field) -> checking.State
+  if checking.shapes.is_record(s.env, checking.shapes.base(s.env, x.shape))
     return s
   var example = "session: String | NoField"
   if x.name == "headers"
     example = "authorization: String | NoField"
-  return err_in(s, file, x.line, Text(
+  return checking.state.err_in(s, file, x.line, Text(
     en: owner + "." + x.name + " must be a record with a field for each name, e.g. " + example,
     pl: owner + "." + x.name + " musi być rekordem z polem na każdą nazwę, np. " + example,
   ))
 
-fn check_request_field(s: State, file: String, x: Field) -> State
+fn check_request_field(s: checking.State, file: String, x: Field) -> checking.State
   if x.name == "method"
-    if names.leaves(s.env, x.shape) == names.leaves(s.env, names.named("Method"))
+    if names.env.leaves(s.env, x.shape) == names.env.leaves(s.env, names.text.named("Method"))
       return s
     return wrong_request(s, file, x, "Method")
   if x.name == "headers"
-    return check_web_record(check_is_web_record(s, file, "Request", x), base(s.env, x.shape), true)
+    return check_web_record(check_is_web_record(s, file, "Request", x), checking.shapes.base(s.env, x.shape), true)
   if x.name == "cookies"
     return check_is_web_record(s, file, "Request", x)
   if not contains(["path", "query", "body"], x.name)
-    return err_in(s, file, x.line, Text(
+    return checking.state.err_in(s, file, x.line, Text(
       en: "the server does not know the field Request." + x.name + "; it knows method, path, query, body, headers and cookies",
       pl: "serwer nie zna pola Request." + x.name + "; są method, path, query, body, headers i cookies",
     ))
-  if base(s.env, x.shape) == "String"
+  if checking.shapes.base(s.env, x.shape) == "String"
     return s
   return wrong_request(s, file, x, "String")
 
-fn wrong_request(s: State, file: String, x: Field, gives: String) -> State
-  return err_in(s, file, x.line, Text(
-    en: "the server gives " + gives + " in Request." + x.name + ", but the field has type " + names.type_text(x.shape),
-    pl: "serwer daje w Request." + x.name + " " + gives + ", a pole ma typ " + names.type_text(x.shape),
+fn wrong_request(s: checking.State, file: String, x: Field, gives: String) -> checking.State
+  return checking.state.err_in(s, file, x.line, Text(
+    en: "the server gives " + gives + " in Request." + x.name + ", but the field has type " + names.text.type_text(x.shape),
+    pl: "serwer daje w Request." + x.name + " " + gives + ", a pole ma typ " + names.text.type_text(x.shape),
   ))
 
 // Nazwy odpowiedzi, które serwer umie wysłać.
@@ -743,14 +732,14 @@ fn responses() -> List<String>
     "MethodNotAllowed", "InternalServerError", "BadGateway", "Unavailable",
   ]
 
-fn check_answer(s: State, leaf: String, line: Int) -> State
-  name = own_name(leaf)
+fn check_answer(s: checking.State, leaf: String, line: Int) -> checking.State
+  name = checking.shapes.own_name(leaf)
   if not contains(responses(), name)
-    return err(s, line, Text(
+    return checking.state.err(s, line, Text(
       en: "the server does not know the response " + leaf + "; it knows " + join(responses(), ", "),
       pl: "serwer nie zna odpowiedzi " + leaf + "; są " + join(responses(), ", "),
     ))
-  found = names.find_variant(s.env, leaf) as names.VariantEntry or return s
+  found = names.env.find_variant(s.env, leaf) as names.env.VariantEntry or return s
   match name
     "Redirect" => return check_answer_fields(s, leaf, found, "to", Text(
       en: "the address goes in the field to",
@@ -769,22 +758,22 @@ fn check_answer(s: State, leaf: String, line: Int) -> State
       pl: "treść stoi w polu body",
     ))
 
-fn check_answer_fields(s: State, leaf: String, found: names.VariantEntry, own: String, hint: Text) -> State
+fn check_answer_fields(s: checking.State, leaf: String, found: names.env.VariantEntry, own: String, hint: Text) -> checking.State
   fields = list_fields(found.fields)
   var out = s
   for x in fields
     if x.name != own && x.name != "cookies"
-      out = err_in(out, found.file, x.line, Text(
+      out = checking.state.err_in(out, found.file, x.line, Text(
         en: "the server does not send the field " + leaf + "." + x.name + "; " + hint.en,
         pl: "serwer nie wysyła pola " + leaf + "." + x.name + "; " + hint.pl,
       ))
   if own == "to" && len(fields.filter(x => x.name == "to")) == 0
-    out = err_in(out, found.file, found.line, Text(
+    out = checking.state.err_in(out, found.file, found.line, Text(
       en: leaf + " must have the field to, which is the address",
       pl: leaf + " musi mieć pole to, czyli adres",
     ))
-  if own == "allow" && len(fields.filter(x => x.name == "allow" && names.type_text(x.shape) == "List<Method>")) == 0
-    out = err_in(out, found.file, found.line, Text(
+  if own == "allow" && len(fields.filter(x => x.name == "allow" && names.text.type_text(x.shape) == "List<Method>")) == 0
+    out = checking.state.err_in(out, found.file, found.line, Text(
       en: leaf + " must have the field allow: List<Method>, which lists the allowed methods",
       pl: leaf + " musi mieć pole allow: List<Method>, czyli listę dozwolonych metod",
     ))
@@ -792,8 +781,8 @@ fn check_answer_fields(s: State, leaf: String, found: names.VariantEntry, own: S
     if x.name == "cookies"
       out = check_is_web_record(out, found.file, leaf, x)
   for x in fields
-    if x.name == "body" && contains(names.leaves(out.env, x.shape), "Bytes")
-      out = err_in(out, found.file, x.line, Text(
+    if x.name == "body" && contains(names.env.leaves(out.env, x.shape), "Bytes")
+      out = checking.state.err_in(out, found.file, x.line, Text(
         en: "the server does not send bare Bytes; give " + leaf + ".body the type File and send "
           + "File(name: \"invoice.pdf\", content: …)",
         pl: "serwer nie wysyła samych Bytes; daj " + leaf + ".body typ File i odpowiedz "
@@ -808,43 +797,43 @@ fn list_fields(fields: MaybeFields) -> List<Field>
 
 // ---------- try ----------
 
-fn check_try(s: State, value: Expr, line: Int) -> State
+fn check_try(s: checking.State, value: Expr, line: Int) -> checking.State
   var errors = []
-  for t in names.try_rest(s.env, value)
-    errors = errors + names.leaves(s.env, t)
+  for t in names.env.try_rest(s.env, value)
+    errors = errors + names.env.leaves(s.env, t)
   match value.kind
     Call c =>
       if len(errors) == 0
         return s
       return check_try_room(s, c.name, errors, line)
     MethodCall m =>
-      cap = cap_in(type_of(s, m.object))
+      cap = checking.shapes.cap_in(checking.infer.type_of(s, m.object))
       name = cap + "." + m.name
-      if len(names.cap_try(cap, m.name)) == 0
-        can = join(names.cap_tries(), ", ")
-        return err(s, line, Text(
+      if len(names.builtin.cap_try(cap, m.name)) == 0
+        can = join(names.builtin.cap_tries(), ", ")
+        return checking.state.err(s, line, Text(
           en: "`try` before a method works only with " + can + ", but here it is " + name,
           pl: "`try` przed metodą stoi tylko przy " + can + ", a tu jest " + name,
         ))
       return check_try_room(s, name, errors, line)
     _ => return s
 
-fn check_try_room(s: State, name: String, errors: List<String>, line: Int) -> State
+fn check_try_room(s: checking.State, name: String, errors: List<String>, line: Int) -> checking.State
   // Krok testu nie ma wyniku: błąd po try kończy go porażką.
   if s.owner == ""
     return s
   match s.result
     TypeExpr own =>
-      mine = names.leaves(s.env, own)
+      mine = names.env.leaves(s.env, own)
       missing = errors.filter(x => not contains(mine, x))
       if len(missing) == 0
         return s
-      return err(s, line, Text(
+      return checking.state.err(s, line, Text(
         en: "try " + name + ": the result " + s.owner + " does not include the errors " + join(missing, ", "),
         pl: "try " + name + ": wynik " + s.owner + " nie obejmuje błędów " + join(missing, ", "),
       ))
     NoType =>
-      return err(s, line, Text(
+      return checking.state.err(s, line, Text(
         en: "try " + name + ": the result of function " + s.owner + " has no room for the errors " + join(errors, ", "),
         pl: "try " + name + ": funkcja " + s.owner + " nie ma w wyniku miejsca na błędy " + join(errors, ", "),
       ))

@@ -3,11 +3,11 @@ desc Wszystkie błędy i uwagi do projektu, tak jak wypisuje je `sowa build`.
 type BrokenLibraries
   errors: List<Diag>
 
-fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> Checked | BrokenLibraries
+fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> checking.check.Checked | BrokenLibraries
   desc
     Błędy po kolei według plików i linii. Gdy błąd ma biblioteka, reszty projektu się nie sprawdza.
     docs: uwagi o docs.lock.
     tests: czy sprawdzić też testy i docs/, jak `sowa check` i `sowa test`; samo `sowa build` ich nie czyta.
 
-fn library_errors(library: load.Library) -> List<Diag>
+fn library_errors(library: load.project.Library) -> List<Diag>
   desc Pełne sprawdzenie biblioteki, razem z jej testami. Ścieżki są takie, jak widzi je aplikacja.

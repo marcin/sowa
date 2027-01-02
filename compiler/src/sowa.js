@@ -31,7 +31,7 @@ export async function load(source, { env = {} } = {}) {
 
 const inPolish = (env) => env.SOWA_LANG === "pl";
 
-// Funkcje programu: app.total(…), a z katalogu src/sales/ app.sales.total(…). Argumenty i wynik mają taki kształt
+// Funkcje programu: app.total(…), a z src/sales/orders.sowa app.sales.orders.total(…). Argumenty i wynik mają taki kształt
 // jak w JSON-ie. Zły argument i błąd programu to wyjątek z tym samym komunikatem co w `sowa run`.
 function functions(app, env) {
   const all = Object.create(null);
@@ -61,8 +61,10 @@ function functions(app, env) {
   };
   for (const { name } of WebAssembly.Module.exports(app)) {
     if (!name.startsWith("sowa:")) continue;
-    const [own, dir] = name.slice(5).split(".").reverse();
-    const place = dir ? all[dir] ??= Object.create(null) : all;
+    // `sales.orders.total` to all.sales.orders.total.
+    const dirs = name.slice(5).split(".");
+    const own = dirs.pop();
+    const place = dirs.reduce((at, dir) => at[dir] ??= Object.create(null), all);
     place[own] = (...args) => call(name, args);
   }
   return all;

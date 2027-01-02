@@ -1,4 +1,4 @@
-fn check_signatures(s: State, project: load.Project) -> State
+fn check_signatures(s: checking.State, project: load.Project) -> checking.State
   var out = s
   // Funkcje bibliotek sprawdza library.errors, razem z całym ich projektem.
   for f in s.env.fn_list
@@ -16,52 +16,52 @@ fn check_signatures(s: State, project: load.Project) -> State
         TypeDecl => out = out
   return out
 
-fn check_sources(s: State, project: load.Project, name: String, f: names.FnEntry) -> State
+fn check_sources(s: checking.State, project: load.Project, name: String, f: names.env.FnEntry) -> checking.State
   match f.spec, f.imp
-    names.FnSource spec, names.FnSource imp => return check_pair(s, project, name, spec, imp)
-    names.FnSource spec, _ =>
-      return err_in(s, spec.file.path, spec.decl.line, Text(
+    names.env.FnSource spec, names.env.FnSource imp => return check_pair(s, project, name, spec, imp)
+    names.env.FnSource spec, _ =>
+      return checking.state.err_in(s, spec.file.path, spec.decl.line, Text(
         en: name + " has no body in " + project.impl_dir + "/" + spec.file.module + ".impl.sowa",
         pl: name + " nie ma ciała w " + project.impl_dir + "/" + spec.file.module + ".impl.sowa",
       ))
-    _, names.FnSource imp =>
+    _, names.env.FnSource imp =>
       if imp.decl.body == NoBody
-        return err_in(s, imp.file.path, imp.decl.line, Text(en: name + " has no body", pl: name + " nie ma ciała"))
+        return checking.state.err_in(s, imp.file.path, imp.decl.line, Text(en: name + " has no body", pl: name + " nie ma ciała"))
       return s
     _, _ => return s
 
-fn check_pair(s: State, project: load.Project, name: String, spec: names.FnSource, imp: names.FnSource) -> State
+fn check_pair(s: checking.State, project: load.Project, name: String, spec: names.env.FnSource, imp: names.env.FnSource) -> checking.State
   var out = s
   line = imp.decl.line
-  want = names.signature(spec.decl)
-  have = names.signature(imp.decl)
+  want = names.text.signature(spec.decl)
+  have = names.text.signature(imp.decl)
   if want != have
     text = Text(
       en: "signature differs from the spec (" + spec.file.path + ":" + to_string(spec.decl.line) + "):\n  src:  " + want + "\n  impl: " + have,
       pl: "sygnatura różni się od specyfikacji (" + spec.file.path + ":" + to_string(spec.decl.line) + "):\n  src:  " + want + "\n  impl: " + have,
     )
-    out = err_in(out, imp.file.path, line, text)
+    out = checking.state.err_in(out, imp.file.path, line, text)
   if spec.file.module != imp.file.module
     text = Text(
       en: name + " is in the spec " + spec.file.path + ", so its body belongs in " + project.impl_dir + "/" + spec.file.module + ".impl.sowa",
       pl: name + " jest w specyfikacji " + spec.file.path + ", więc jego ciało należy do " + project.impl_dir + "/" + spec.file.module + ".impl.sowa",
     )
-    out = err_in(out, imp.file.path, line, text)
+    out = checking.state.err_in(out, imp.file.path, line, text)
   if spec.decl.body is Body
-    out = err_in(out, spec.file.path, spec.decl.line, Text(
+    out = checking.state.err_in(out, spec.file.path, spec.decl.line, Text(
       en: "the spec in src/ has no function bodies",
       pl: "specyfikacja w src/ nie ma ciała funkcji",
     ))
   if len(imp.decl.examples) + len(imp.decl.properties) == 0
     return out
   // Przykłady w impl są dozwolone dla funkcji prywatnych; tu to podwójne miejsce.
-  return warn_in(out, imp.file.path, line, Text(
+  return checking.state.warn_in(out, imp.file.path, line, Text(
     en: "examples of a function with a spec belong in src/",
     pl: "przykłady funkcji ze specyfikacją należą do src/",
   ))
 
 // Funkcja z tests/ jest tylko do testów, więc program, także jego przykłady w src/, jej nie woła.
-fn check_test_calls(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
+fn check_test_calls(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl) -> checking.State
   var steps = []
   match d.body
     Body b => steps = b.steps
@@ -71,25 +71,25 @@ fn check_test_calls(s: State, project: load.Project, file: SourceFile, d: FnDecl
   for p in d.properties
     steps = steps + [ExprStmt(value: p.test, line: p.line)]
   var out = s
-  for c in calls_in(steps)
-    match names.find_fn(out.env, c.name)
-      names.FnEntry f =>
+  for c in checking.walk.calls_in(steps)
+    match names.env.find_fn(out.env, c.name)
+      names.env.FnEntry f =>
         if f.file.is_test
-          out = err_in(out, file.path, c.line, Text(
+          out = checking.state.err_in(out, file.path, c.line, Text(
             en: c.name + " is in " + f.file.path + ", so it is only for tests; " + project.src_dir + "/ and " + project.impl_dir + "/ cannot call it",
             pl: c.name + " stoi w " + f.file.path + ", więc jest tylko do testów; " + project.src_dir + "/ i " + project.impl_dir + "/ nie mogą jej wołać",
           ))
       NoKey => out = out
   return out
 
-fn check_private_calls(s: State, project: load.Project, file: SourceFile, steps: List<Stmt>) -> State
+fn check_private_calls(s: checking.State, project: load.Project, file: SourceFile, steps: List<Stmt>) -> checking.State
   var out = s
-  for c in calls_in(steps)
-    match names.find_fn(out.env, c.name)
-      names.FnEntry f =>
-        if f.spec == names.NoFn && not f.file.is_test && f.file.module != file.module
+  for c in checking.walk.calls_in(steps)
+    match names.env.find_fn(out.env, c.name)
+      names.env.FnEntry f =>
+        if f.spec == names.env.NoFn && not f.file.is_test && f.file.module != file.module
           home = f.file.module
-          out = err_in(out, file.path, c.line, Text(
+          out = checking.state.err_in(out, file.path, c.line, Text(
             en: c.name + " is private in " + project.impl_dir + "/" + home + ".impl.sowa; to call it from " + file.module + ", add it to " + project.src_dir + "/" + home + ".sowa",
             pl: c.name + " jest prywatna w " + project.impl_dir + "/" + home + ".impl.sowa; żeby wołać ją z " + file.module + ", dodaj ją do " + project.src_dir + "/" + home + ".sowa",
           ))
@@ -98,17 +98,17 @@ fn check_private_calls(s: State, project: load.Project, file: SourceFile, steps:
 
 // ---------- typy ----------
 
-fn check_fn_types(s: State, decl: FnDecl) -> State
+fn check_fn_types(s: checking.State, decl: FnDecl) -> checking.State
   var out = s
   if decl.name == "run_main"
-    out = err(out, decl.line, Text(
+    out = checking.state.err(out, decl.line, Text(
       en: "run_main runs the whole program in tests; give this function another name",
       pl: "run_main to w testach uruchomienie całego programu; nazwij tę funkcję inaczej",
     ))
   var seen = []
   for p in decl.params
     if contains(seen, p.name)
-      out = err(out, p.line, Text(en: "parameter " + p.name + " is repeated", pl: "parametr " + p.name + " powtarza się"))
+      out = checking.state.err(out, p.line, Text(en: "parameter " + p.name + " is repeated", pl: "parametr " + p.name + " powtarza się"))
     seen = seen + [p.name]
     out = check_caps_in(type_known(out, p.shape), p.shape, false)
   match decl.result
@@ -117,49 +117,49 @@ fn check_fn_types(s: State, decl: FnDecl) -> State
   // Sygnatura z src/ powtarza się w impl/, więc jej warunki wystarczy sprawdzić raz.
   if decl.body is Body && has_spec(s.env, decl.name)
     return out
-  return check_fn_conds(in_params(out, []), decl)
+  return check_fn_conds(checking.state.in_params(out, []), decl)
 
 fn has_spec(env: names.Env, name: String) -> Bool
-  match names.find_fn(env, name)
-    names.FnEntry f => return f.spec is names.FnSource
+  match names.env.find_fn(env, name)
+    names.env.FnEntry f => return f.spec is names.env.FnSource
     NoKey => return true
 
-fn check_fn_conds(s: State, decl: FnDecl) -> State
+fn check_fn_conds(s: checking.State, decl: FnDecl) -> checking.State
   var out = s
   for p in decl.params
-    out = declare(check_conds(out, p.shape), p.name, false, p.line, p.shape)
+    out = checking.state.declare(checking.steps.check_conds(out, p.shape), p.name, false, p.line, p.shape)
   match decl.result
-    TypeExpr r => return check_conds(out, r)
+    TypeExpr r => return checking.steps.check_conds(out, r)
     NoType => return out
 
-fn type_known(s: State, shape: TypeExpr) -> State
+fn type_known(s: checking.State, shape: TypeExpr) -> checking.State
   var out = s
-  for x in names.alts(shape)
+  for x in names.text.alts(shape)
     match x
       NamedType t => out = name_known(out, t)
       UnionType => out = out
   return out
 
-fn name_known(s: State, t: NamedType) -> State
+fn name_known(s: checking.State, t: NamedType) -> checking.State
   var out = s
-  if not names.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
-    out = err(out, t.line, Text(
-      en: "unknown type " + t.name + dir_hint(s.env, t.name).en,
-      pl: "nieznany typ " + t.name + dir_hint(s.env, t.name).pl,
+  if not names.env.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
+    out = checking.state.err(out, t.line, Text(
+      en: "unknown type " + t.name + checking.shapes.dir_hint(s.env, t.name).en,
+      pl: "nieznany typ " + t.name + checking.shapes.dir_hint(s.env, t.name).pl,
     ))
   if t.name == "List" && len(t.args) != 1
-    out = err(out, t.line, Text(en: "List takes one type: List<T>", pl: "List bierze jeden typ: List<T>"))
+    out = checking.state.err(out, t.line, Text(en: "List takes one type: List<T>", pl: "List bierze jeden typ: List<T>"))
   if t.name == "Map"
     if len(t.args) == 2
-      bad = bad_key(s.env, at(t.args, 0))
+      bad = checking.shapes.bad_key(s.env, at(t.args, 0))
       if bad != ""
-        kinds = join(names.key_types(), ", ")
-        out = err(out, t.line, Text(
+        kinds = join(names.builtin.key_types(), ", ")
+        out = checking.state.err(out, t.line, Text(
           en: bad + " cannot be a map key; a key is " + kinds + " or a variant without data",
           pl: bad + " nie może być kluczem słownika; klucz to " + kinds + " albo wariant bez danych",
         ))
     else
-      out = err(out, t.line, Text(
+      out = checking.state.err(out, t.line, Text(
         en: "Map takes two types, the key and the values: Map<K, V>",
         pl: "Map bierze dwa typy, klucza i wartości: Map<K, V>",
       ))
@@ -168,19 +168,19 @@ fn name_known(s: State, t: NamedType) -> State
   return out
 
 // Uprawnienie nie może być wynikiem ani elementem listy albo słownika.
-fn check_caps_in(s: State, shape: TypeExpr, in_result: Bool) -> State
+fn check_caps_in(s: checking.State, shape: TypeExpr, in_result: Bool) -> checking.State
   var out = s
-  for x in names.alts(shape)
+  for x in names.text.alts(shape)
     match x
       NamedType t =>
-        if in_result && names.is_cap(t.name)
-          out = err(out, t.line, Text(
+        if in_result && names.builtin.is_cap(t.name)
+          out = checking.state.err(out, t.line, Text(
             en: t.name + " is a permission: it cannot be the result of a function",
             pl: t.name + " to uprawnienie: nie może być wynikiem funkcji",
           ))
         for arg in t.args
-          if cap_of(arg) != ""
-            out = err(out, t.line, Text(
+          if checking.shapes.cap_of(arg) != ""
+            out = checking.state.err(out, t.line, Text(
               en: "permissions cannot be elements of lists or maps",
               pl: "uprawnienia nie mogą być elementami list ani słowników",
             ))
@@ -188,14 +188,14 @@ fn check_caps_in(s: State, shape: TypeExpr, in_result: Bool) -> State
       UnionType => out = out
   return out
 
-fn check_type_decl(s: State, decl: TypeDecl) -> State
+fn check_type_decl(s: checking.State, decl: TypeDecl) -> checking.State
   var out = s
   match decl.body
     RecordBody r =>
       var seen = []
       for x in r.fields
         if contains(seen, x.name)
-          out = err(out, x.line, Text(en: "field " + x.name + " is repeated", pl: "pole " + x.name + " powtarza się"))
+          out = checking.state.err(out, x.line, Text(en: "field " + x.name + " is repeated", pl: "pole " + x.name + " powtarza się"))
         seen = seen + [x.name]
         out = check_field_type(out, x, Text(
           en: "a permission cannot be a record field",
@@ -206,11 +206,11 @@ fn check_type_decl(s: State, decl: TypeDecl) -> State
         match x
           NamedType t => out = check_variant(out, t)
           UnionType => out = out
-  return check_decl_conds(in_params(out, []), decl)
+  return checking.steps.check_decl_conds(checking.state.in_params(out, []), decl)
 
-fn check_variant(s: State, t: NamedType) -> State
+fn check_variant(s: checking.State, t: NamedType) -> checking.State
   var out = s
-  if names.is_type(s.env, t.name)
+  if names.env.is_type(s.env, t.name)
     out = type_known(out, t)
   match t.fields
     Fields f =>
@@ -222,35 +222,35 @@ fn check_variant(s: State, t: NamedType) -> State
     NoFields => out = out
   return out
 
-fn check_field_type(s: State, x: Field, no_cap: Text) -> State
-  if cap_of(x.shape) == ""
+fn check_field_type(s: checking.State, x: Field, no_cap: Text) -> checking.State
+  if checking.shapes.cap_of(x.shape) == ""
     return check_json_names(type_known(s, x.shape), x.shape, x.line)
-  return check_json_names(type_known(err(s, x.line, no_cap), x.shape), x.shape, x.line)
+  return check_json_names(type_known(checking.state.err(s, x.line, no_cap), x.shape), x.shape, x.line)
 
 // W JSON-ie wariant z biblioteki stoi bez jej nazwy, więc w jednym polu nie mogą się spotkać `Empty`
 // i `lib.Empty`: po odczytaniu nie byłoby wiadomo, który to.
-fn check_json_names(s: State, shape: TypeExpr, line: Int) -> State
+fn check_json_names(s: checking.State, shape: TypeExpr, line: Int) -> checking.State
   var out = s
   // Unia może zawierać listę samej siebie, więc każdy typ raz.
   var done = empty_map()
   var todo = [shape]
   while len(todo) > 0
     last = at(todo, len(todo) - 1)
-    todo = without_last(todo)
-    text = names.type_text(last)
+    todo = checking.shapes.without_last(todo)
+    text = names.text.type_text(last)
     if not has_key(done, text)
       done = put(done, text, true)
       var seen = empty_map()
-      for x in flat(out.env, last)
+      for x in checking.shapes.flat(out.env, last)
         match x
           NamedType t =>
             todo = todo + t.args
             if has_key(out.env.variants, t.name)
-              own = own_name(t.name)
+              own = checking.shapes.own_name(t.name)
               first = get(seen, own) as String or t.name
               seen = put(seen, own, first)
               if first != t.name
-                out = err(out, line, Text(
+                out = checking.state.err(out, line, Text(
                   en: first + " and " + t.name + " have the same name in JSON, so they cannot be in one field",
                   pl: first + " i " + t.name + " mają w JSON-ie tę samą nazwę, więc nie mogą być w jednym polu",
                 ))

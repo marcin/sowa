@@ -1,10 +1,10 @@
 desc Zgodność src/ z impl/ i typy w sygnaturach, w rekordach i w uniach.
 
-fn check_signatures(s: State, project: load.Project) -> State
+fn check_signatures(s: checking.State, project: load.Project) -> checking.State
   desc Funkcja z src/ musi mieć ciało w impl/ z tą samą sygnaturą, a specyfikacja stoi tylko w src/.
 
-fn check_fn_types(s: State, decl: FnDecl) -> State
+fn check_fn_types(s: checking.State, decl: FnDecl) -> checking.State
 
-fn check_type_decl(s: State, decl: TypeDecl) -> State
+fn check_type_decl(s: checking.State, decl: TypeDecl) -> checking.State
 
-fn type_known(s: State, shape: TypeExpr) -> State
+fn type_known(s: checking.State, shape: TypeExpr) -> checking.State

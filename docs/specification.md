@@ -45,7 +45,7 @@ Reguły:
 - Sygnatura w `impl/` musi być identyczna jak w `src/`. Zmiana sygnatury w samym `impl/` to błąd kompilacji, więc agent musi zmienić też `src/`, a to wymaga zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
-- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Z reszty programu pisze się `sales.total(x)` ([design.md](design.md#katalogi-w-src)).
+- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Nazwa to ścieżka do pliku: `sales.orders.total(x)` ([design.md](design.md#katalogi-w-src)).
 - `example`, `property` i `proof` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
 - W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([design.md](design.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
@@ -76,7 +76,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=faktury@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -125,7 +125,7 @@ fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
 
 ```toml
 [resources]
-mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }
+mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=faktury@webid.pl", only = ["mailer"] }
 ```
 
 Uprawnienia nie da się utworzyć w kodzie, więc każde `mail: Tcp` w programie pochodzi od `main`, który dostaje je od runtime według `[resources]`. Biblioteka `mailer`, która wysyła e-maile, nie ma jak podać innego serwera. Funkcji w rodzaju `http_post("https://gdzies.com", invoice)` nie ma, a `Http` jest przypięty do jednego adresu z `sowa.toml`. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.webid.pl”.
