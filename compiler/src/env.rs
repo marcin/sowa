@@ -12,10 +12,11 @@ pub const CAPS: [&str; 13] = ["Db", "DbRead", "Clock", "Http", "Server", "Random
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
 
 // Wbudowane rekordy: nazwa → pola (nazwa, typ).
-pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 4] = [
+pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 5] = [
     ("HttpRequest", &[("method", "Method"), ("path", "String"), ("body", "String")]),
     ("HttpResponse", &[("status", "Int"), ("body", "String")]),
     ("ProgramResult", &[("output", "String"), ("errors", "String"), ("code", "Int")]),
+    ("WindowSize", &[("width", "Int"), ("height", "Int")]),
     ("File", &[("name", "String"), ("content", "Bytes")]),
 ];
 
@@ -107,13 +108,13 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]),
     ("ExecutableFiles", &["write"]),
-    ("Window", &["is_open", "show", "set_title", "pressed", "held", "touched", "fingers"]),
+    ("Window", &["is_open", "show", "set_title", "pressed", "held", "touched", "fingers", "size"]),
     ("Speaker", &["play"]),
     ("Threads", &["map"]),
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 44] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 45] = [
     ("Clock", "utc", &[], &["DateTime"]),
     ("Clock", "sleep", &["ms"], &[]),
     ("Random", "token", &[], &["String"]),
@@ -144,6 +145,7 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 44] = [
     ("Window", "held", &[], &["List<String>"]),
     ("Window", "touched", &[], &["List<Int>"]),
     ("Window", "fingers", &[], &["List<Int>"]),
+    ("Window", "size", &[], &["WindowSize"]),
     ("Speaker", "play", &["samples"], &[]),
     ("Tcp", "url", &[], &["String"]),
     ("Tcp", "needs_tls", &[], &["Bool"]),

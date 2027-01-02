@@ -12,12 +12,15 @@ use std::path::Path;
 pub enum Kind {
     Mini,
     Full,
+    // Aplikacja na Androida: biblioteka ELF.
+    Android,
 }
 // Szablon i jego tablica adresów: początek kodu, potem pomocnicy.
 fn template(kind: Kind) -> (&'static [u8], &'static [u8]) {
     match kind {
         Kind::Mini => (include_bytes!(concat!(env!("OUT_DIR"), "/mini.bin")), include_bytes!(concat!(env!("OUT_DIR"), "/mini.tab"))),
         Kind::Full => (include_bytes!(concat!(env!("OUT_DIR"), "/full.bin")), include_bytes!(concat!(env!("OUT_DIR"), "/full.tab"))),
+        Kind::Android => (include_bytes!(concat!(env!("OUT_DIR"), "/android.bin")), include_bytes!(concat!(env!("OUT_DIR"), "/android.tab"))),
     }
 }
 // Szablony dla kompilatora w Sowie, który czyta je z plików.
@@ -86,6 +89,42 @@ pub fn ones(kind: Kind) -> u64 {
 // Adres pomocnika o numerze i z help::TABLE.
 pub fn helper(kind: Kind, i: u32) -> u64 {
     u64_at(template(kind).1, 8 + 8 * i as usize)
+}
+
+// Czego zabrakło przy budowaniu `sowa`, żeby umiała robić aplikacje na Androida.
+pub fn no_android() -> Option<&'static str> {
+    template(Kind::Android).0.is_empty().then_some(include_str!(concat!(env!("OUT_DIR"), "/android.txt")))
+}
+// Biblioteka z kodem i danymi programu w nowym segmencie na końcu. Układ jest taki jak w __SOWA.
+pub fn link_android(code: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    let (template, tab) = template(Kind::Android);
+    let at = tab.len() - 16;
+    let (table, table_address) = (u64_at(tab, at) as usize, u64_at(tab, at + 8));
+    let address = code_base(Kind::Android) - HEAD as u64;
+    let data_at = up(code.len(), 16);
+    let start = up(template.len(), VM_PAGE);
+    let len = HEAD + data_at + data.len();
+    let mut b = template.to_vec();
+    b.resize(start, 0);
+    b.extend_from_slice(&(data_at as u64).to_le_bytes());
+    b.extend_from_slice(&[0; 8]);
+    b.extend_from_slice(code);
+    b.resize(start + HEAD + data_at, 0);
+    b.extend_from_slice(data);
+    put64(&mut b, table, address - table_address);
+    // Opis segmentu zajmuje miejsce PT_GNU_STACK, którego w bibliotece nikt nie czyta.
+    const PT_LOAD: u32 = 1;
+    const PT_GNU_STACK: u32 = 0x6474_e551;
+    let (first, count) = (u64_at(template, 32) as usize, u16::from_le_bytes([template[56], template[57]]) as usize);
+    let free = (0..count).map(|i| first + 56 * i).find(|at| u32_at(template, *at) == PT_GNU_STACK);
+    let free = free.ok_or(tr("the template has no PT_GNU_STACK segment", "szablon bez segmentu PT_GNU_STACK"))?;
+    put32(&mut b, free, PT_LOAD);
+    // Czytanie i wykonywanie.
+    put32(&mut b, free + 4, 5);
+    for (i, x) in [start as u64, address, address, len as u64, len as u64, VM_PAGE as u64].into_iter().enumerate() {
+        put64(&mut b, free + 8 + 8 * i, x);
+    }
+    Ok(b)
 }
 
 // Skróty stron z podpisu szablonu, jeśli linker liczył je tak samo: SHA-256, strony 4 KiB.

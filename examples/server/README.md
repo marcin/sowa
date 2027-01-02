@@ -2,7 +2,7 @@
 
 Jedna strona, na której widać, jak zachowuje się serwer Sowy. Stronę i wszystkie odpowiedzi daje ten sam program, bez innych usług i bez internetu.
 
-![Oś czasu: pięć wolnych żądań i dwa szybkie, które kończą się w ich trakcie](screenshot.png)
+![Oś czasu: pięć wolnych żądań i dwa szybkie, które kończą się w ich trakcie](assets/screenshot.png)
 
 ## Uruchomienie
 

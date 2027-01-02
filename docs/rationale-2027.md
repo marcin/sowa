@@ -1487,7 +1487,7 @@ type Request
 
 ## Sowa na iPhonie i dotyk (2027-01-02)
 
-**Stan: propozycja z prototypem.** `sowa build --target ios` i dwie nowe metody `Window` działają, a [Tetris](../examples/tetris/) ich używa. Zapis dotyku czeka na decyzję człowieka i dopiero po niej trafi do [design.md](design.md#okno).
+**Stan: przyjęte.** `sowa build --target ios`, dotyk i `window.size()` działają i są w [design.md](design.md#okno). Dotyku używa [Tetris](../examples/tetris/), który uruchamia się na prawdziwym iPhonie.
 
 Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'a, bez HTML-a, JavaScriptu i WebAssembly? Może. Tetris to jeden plik z kodem maszynowym (0,7 MB), a cały jego kod jest w Sowie.
 
@@ -1495,7 +1495,7 @@ Pytanie brzmiało: czy program w Sowie może być zwykłą aplikacją na iPhone'
 
 Kod maszynowy na iOS i na macOS jest ten sam, bo procesor jest ten sam. `--target ios` robi więc zwykły program z `--native`, zmienia w nim zapisaną platformę, dokłada `Info.plist` i podpisuje. Okno w runtime samo rozpoznaje iPhone'a i zamiast okna macOS otwiera obraz na całym ekranie. Nie trzeba rustc ani projektu w Xcode, ale `codesign` z macOS tak.
 
-### Propozycja: dotyk
+### Dotyk
 
 | `Window` | Wynik |
 |---|---|
@@ -1517,16 +1517,69 @@ Mysz z wciśniętym przyciskiem jest jednym palcem, więc ten sam program dział
 | dotyk jako klawisze (`left`, `space`) | runtime musiałby wiedzieć, gdzie program narysował przyciski |
 | zdarzenia „początek, ruch, koniec” | trzeba znać ich kolejność i pilnować, który palec jest który |
 
+Człowiek wybrał liczbę zamiast `Point`: nie dodaje pojęcia, a tych samych numerów używa `show`.
+
+### Rozmiar ekranu
+
+Obraz o stałym rozmiarze zostawia na telefonie czarne pasy, bo jest powiększany całkowitą liczbę razy. `window.size()` podaje, ile miejsca ma program, więc sam dobiera rozmiar obrazu:
+
+```
+fn columns(size: WindowSize) -> Int
+  return size.width / 4
+```
+
+Rozmiar jest w tych samych punktach, w których okno powiększa obraz: obraz tej wielkości pokaże się 1 do 1.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| `List<Int>` z dwiema liczbami | nie widać, która jest szerokością |
+| osobne `width()` i `height()` | między dwoma pytaniami telefon mógł się obrócić |
+| typ o nazwie `Size` | zająłby nazwę, której programy chcą dla siebie |
+
+### Ikona i `assets/`
+
+Ikona leży w `assets/icon.png`, a `--target ios` i `--target android` same ją znajdują i zmniejszają programem `sips` z macOS. Wpis w `sowa.toml` byłby drugim miejscem z tą samą informacją.
+
 ### Otwarte pytania
 
-- **Liczba czy `Point`?** Liczba nie dodaje pojęć, a `Point` nie wymaga dzielenia i reszty.
-- **Rozmiar ekranu.** Obraz ma dziś stały rozmiar i jest powiększany całkowitą liczbę razy, więc na telefonie zostają czarne pasy. Gra na cały ekran musiałaby go znać, np. przez `window.size()`.
 - **Palce bez tożsamości.** `fingers()` nie mówi, który palec jest który. Przyciskom to wystarcza, a rysowaniu dwoma palcami naraz nie.
 
 ### Czego jeszcze nie ma
 
 - **`Files`, `ExecutableFiles`, `Server` i `Tcp` na iPhonie.** Te programy działają poza głównym wątkiem, a okno na iOS musi być w głównym. `--target ios` odrzuca je z komunikatem.
-- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu. Sprawdzony jest symulator: obraz, dotyk, dźwięk i 60 klatek na sekundę.
+- **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu.
 - **Próby w App Store.**
-- **Ikony i nazwy aplikacji.** Identyfikator to na razie `app.sowa.NAZWA`.
-- **Androida.** Procesor jest ten sam, ale system i format programu inne.
+- **Nazwy aplikacji.** Pod ikoną stoi nazwa projektu, a identyfikator to na razie `app.sowa.NAZWA`.
+
+## Sowa na Androidzie (2027-01-02)
+
+**Stan: przyjęte.** `sowa build --target android` działa. Okno, dotyk, `window.size()` i dźwięk są takie same jak [na iPhonie](#sowa-na-iphonie-i-dotyk-2027-01-02), więc program się nie zmienia. [Tetris](../examples/tetris/) jest sprawdzony w emulatorze, a na prawdziwym telefonie jeszcze nie.
+
+### Jak powstaje aplikacja
+
+Kod maszynowy funkcji z Sowy jest ten sam co z `--native`, bo procesor jest ten sam. Inny jest system: na macOS i iOS runtime woła te same biblioteki, a na Androidzie inne i w innym formacie pliku. Dlatego `sowa` ma w sobie drugi gotowy runtime, zbudowany razem z kompilatorem. `--target android` dopisuje do niego kod programu, a narzędzia z Android SDK robią z tego plik APK. Aplikacja nie ma ani linii w Javie czy Kotlinie: system uruchamia kod maszynowy przez gotową klasę `NativeActivity`.
+
+Budowanie nie potrzebuje rustc, NDK ani Android Studio. Potrzebuje SDK z `build-tools` i platformą 36 albo nowszą oraz Javy, bo bez niej nie działa program podpisujący.
+
+Android 11 to najstarsza wersja, na której aplikacja się zainstaluje. Działa tylko na telefonach z 64-bitowym procesorem ARM, czyli na prawie wszystkich.
+
+### Co robi telefon, a co program
+
+- **Aplikacja w tle stoi.** `show` czeka, aż człowiek do niej wróci, więc gra sama się zatrzymuje.
+- **Obrócenie telefonu nie zaczyna programu od nowa.** Zmienia się tylko `window.size()`.
+- **Przycisk powrotu zamyka aplikację**, a `pressed()` i `held()` są na Androidzie zawsze puste.
+- **Tekst z `Terminal` i błąd programu trafiają do dziennika**: `adb logcat -s sowa`.
+
+### Co odrzuciliśmy
+
+| Inny sposób | Dlaczego nie |
+|---|---|
+| strona z WebAssembly w aplikacji | działa już w przeglądarce, a celem była aplikacja bez HTML-a i JavaScriptu |
+| biblioteka z NDK (`native-activity`, GameActivity) | trzeba by ją pobierać, a potrzebne jest kilkadziesiąt funkcji, które system już ma |
+| `rustup target add aarch64-linux-android` i rustc u człowieka | druga ścieżka budowania, wolniejsza i z kolejnym programem do zainstalowania |
+
+### Czego jeszcze nie ma
+
+- **`Files`, `ExecutableFiles`, `Server`, `Tcp`, `Http` i `Db` na Androidzie.** `--target android` odrzuca je z komunikatem. `Http` i `Db` potrzebują bibliotek, których Android nie udostępnia aplikacjom.
+- **Podpisu do Google Play.** Aplikacja ma podpis do prób. Sklep wymaga własnego klucza i formatu AAB zamiast APK.
+- **Budowania poza macOS na Apple Silicon.** Własny kompilator Sowy działa na razie tylko tam.

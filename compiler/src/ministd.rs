@@ -1,4 +1,5 @@
-// Mała biblioteka standardowa gotowych programów na macOS (rust.rs kompiluje z nią runtime.rs i program).
+// Mała biblioteka standardowa gotowych programów na macOS (rust.rs kompiluje z nią runtime.rs i program)
+// i aplikacji na Androida (build.rs).
 //
 // Prawdziwa `std` dodaje do każdego programu ok. 300 KB, głównie wypisywanie stosu przy panice, i zawsze
 // tworzy osobny wątek na duży stos. Tu pod nazwami z `std` jest `core` i `alloc` z rustc oraz tylko te
@@ -42,7 +43,8 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::{c_char, c_int, c_void, CStr};
 use prelude::v1::*;
 
-#[link(name = "System")]
+#[cfg_attr(target_os = "macos", link(name = "System"))]
+#[cfg_attr(target_os = "android", link(name = "c"), link(name = "m"), link(name = "dl"))]
 unsafe extern "C" {
     fn malloc(n: usize) -> *mut c_void;
     fn calloc(n: usize, size: usize) -> *mut c_void;
@@ -53,13 +55,16 @@ unsafe extern "C" {
     fn exit(code: c_int) -> !;
     fn _exit(code: c_int) -> !;
     fn getenv(name: *const c_char) -> *const c_char;
+    #[cfg(target_os = "macos")]
     fn _NSGetArgc() -> *mut c_int;
+    #[cfg(target_os = "macos")]
     fn _NSGetArgv() -> *mut *const *const c_char;
     fn isatty(fd: c_int) -> c_int;
     fn read(fd: c_int, to: *mut c_void, n: usize) -> isize;
     fn clock_gettime(id: c_int, to: *mut [i64; 2]) -> c_int;
     fn nanosleep(long: *const [i64; 2], rest: *mut [i64; 2]) -> c_int;
     fn strerror(code: c_int) -> *const c_char;
+    #[cfg_attr(target_os = "android", link_name = "__errno")]
     fn __error() -> *mut c_int;
     fn floor(x: f64) -> f64;
     fn ceil(x: f64) -> f64;
@@ -70,8 +75,11 @@ unsafe extern "C" {
     fn signal(sig: c_int, on: usize) -> usize;
     fn sigaction(sig: c_int, new: *const Action, old: *mut Action) -> c_int;
     fn sigaltstack(new: *const AltStack, old: *mut AltStack) -> c_int;
+    #[cfg(target_os = "macos")]
     fn pthread_self() -> *mut c_void;
+    #[cfg(target_os = "macos")]
     fn pthread_get_stackaddr_np(t: *mut c_void) -> usize;
+    #[cfg(target_os = "macos")]
     fn pthread_get_stacksize_np(t: *mut c_void) -> usize;
 }
 
@@ -210,8 +218,17 @@ pub mod sync {
 // ---------- system ----------
 
 pub mod process {
+    #[cfg(target_os = "macos")]
     pub fn exit(code: i32) -> ! {
         unsafe { super::exit(code) }
+    }
+    // Aplikację zamyka system w głównym wątku, a wątek programu tylko na to czeka.
+    #[cfg(target_os = "android")]
+    pub fn exit(_: i32) -> ! {
+        unsafe { (super::LEAVE)() };
+        loop {
+            super::thread::sleep(super::time::Duration::from_secs(1));
+        }
     }
 }
 pub mod env {
@@ -227,6 +244,12 @@ pub mod env {
     pub fn var_os(name: &str) -> Option<String> {
         var(name).ok()
     }
+    // Aplikacja na Androida nie ma argumentów.
+    #[cfg(target_os = "android")]
+    pub fn args_os() -> impl Iterator<Item = super::ffi::OsString> {
+        core::iter::empty()
+    }
+    #[cfg(target_os = "macos")]
     pub fn args_os() -> impl Iterator<Item = super::ffi::OsString> {
         unsafe {
             let (n, all) = (*super::_NSGetArgc() as usize, *super::_NSGetArgv());
@@ -363,6 +386,15 @@ pub mod io {
         }
     }
     impl Write for Fd {
+        // Aplikacja na Androida nie ma wyjścia, więc pisze do dziennika systemu (`adb logcat -s sowa`).
+        #[cfg(target_os = "android")]
+        fn write_all(&mut self, b: &[u8]) -> Result<()> {
+            for line in b.split(|x| *x == b'\n').filter(|l| !l.is_empty()) {
+                super::log(line);
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
         fn write_all(&mut self, mut b: &[u8]) -> Result<()> {
             while !b.is_empty() {
                 match count(unsafe { super::write(self.0, b.as_ptr() as *const _, b.len().min(1 << 30)) }) {
@@ -419,6 +451,16 @@ impl Float for f64 {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn log(line: &[u8]) {
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(level: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    let line = ffi::CString::new(line.split(|x| *x == 0).next().unwrap_or(line)).unwrap_or_default();
+    unsafe { __android_log_write(4, c"sowa".as_ptr(), line.as_ptr()) };
+}
+
 // ---------- początek i koniec ----------
 
 #[panic_handler]
@@ -432,17 +474,74 @@ extern "C" fn rust_eh_personality() -> ! {
     process::exit(101)
 }
 
-#[repr(C)]
-struct Action {
-    run: usize,
-    mask: u32,
-    flags: c_int,
+// Struktury sigaction i sigaltstack oraz liczby, które na każdym z tych systemów są inne.
+#[cfg(target_os = "macos")]
+mod signals {
+    use super::*;
+    #[repr(C)]
+    pub struct Action {
+        pub run: usize,
+        pub mask: u32,
+        pub flags: c_int,
+    }
+    #[repr(C)]
+    pub struct AltStack {
+        pub at: *mut u8,
+        pub size: usize,
+        pub flags: c_int,
+    }
+    pub const BUS: c_int = 10;
+    // SA_ONSTACK | SA_SIGINFO
+    pub const FLAGS: c_int = 0x41;
+    // Miejsce si_addr w siginfo_t, w słowach.
+    pub const ADDRESS: usize = 3;
+    pub fn action(run: usize) -> Action {
+        Action { run, mask: 0, flags: FLAGS }
+    }
+    // Najniższy adres stosu programu.
+    pub fn end() -> usize {
+        unsafe {
+            let t = pthread_self();
+            pthread_get_stackaddr_np(t) - pthread_get_stacksize_np(t)
+        }
+    }
 }
-#[repr(C)]
-struct AltStack {
-    at: *mut u8,
-    size: usize,
-    flags: c_int,
+#[cfg(target_os = "android")]
+mod signals {
+    use super::*;
+    #[repr(C)]
+    pub struct Action {
+        pub flags: c_int,
+        pub run: usize,
+        pub mask: u64,
+        pub restore: usize,
+    }
+    #[repr(C)]
+    pub struct AltStack {
+        pub at: *mut u8,
+        pub flags: c_int,
+        pub size: usize,
+    }
+    pub const BUS: c_int = 7;
+    pub const FLAGS: c_int = 0x0800_0004;
+    pub const ADDRESS: usize = 2;
+    pub fn action(run: usize) -> Action {
+        Action { flags: FLAGS, run, mask: 0, restore: 0 }
+    }
+    // Ustawia go android.rs, który tworzy ten stos.
+    pub static mut END: usize = 0;
+    pub fn end() -> usize {
+        unsafe { END }
+    }
+}
+use signals::{Action, AltStack};
+// Co robi aplikacja na Androida, gdy program się kończy. Ustawia to android.rs razem z końcem stosu.
+#[cfg(target_os = "android")]
+static mut LEAVE: fn() = || {};
+#[cfg(target_os = "android")]
+pub fn app(stack_end: usize, leave: fn()) {
+    // SAFETY: przed startem wątku programu.
+    unsafe { (signals::END, LEAVE) = (stack_end, leave) }
 }
 static mut ALT: [u8; 1 << 16] = [0; 1 << 16];
 
@@ -466,26 +565,28 @@ static mut POLISH: bool = false;
 // Przepełniony stos: system wysyła sygnał, a jego obsługa ma własny stos.
 extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
     unsafe {
-        let t = pthread_self();
-        let end = pthread_get_stackaddr_np(t) - pthread_get_stacksize_np(t);
-        // si_addr leży 24 bajty od początku siginfo_t.
-        let at = *info.add(3);
+        let end = signals::end();
+        let at = *info.add(signals::ADDRESS);
         let (more, size) = MORE;
         if at < end + (1 << 16) && at + (1 << 20) > end || at >= more && at < more + size {
             RESCUE();
             let text = if POLISH { "błąd programu: zbyt głęboka rekurencja\n" } else { "program error: recursion is too deep\n" };
+            #[cfg(target_os = "macos")]
             write(2, text.as_ptr() as *const c_void, text.len());
+            #[cfg(target_os = "android")]
+            log(text.trim_ascii_end().as_bytes());
             _exit(1);
         }
         signal(sig, 0);
     }
 }
 
-// Początek programu: `std::start!(f)` tworzy `main` dla systemu.
+// Początek programu: `std::start!(f)` tworzy `main` dla systemu. Na Androidzie woła je wątek z android.rs.
 #[macro_export]
 macro_rules! start {
     ($f:path) => {
-        #[unsafe(export_name = "main")]
+        #[cfg_attr(target_os = "macos", unsafe(export_name = "main"))]
+        #[cfg_attr(target_os = "android", unsafe(export_name = "sowa_main"))]
         extern "C" fn c_main() -> i32 {
             $crate::prepare();
             $f();
@@ -507,9 +608,8 @@ pub fn prepare() {
         POLISH = !lang.is_null() && CStr::from_ptr(lang) == c"pl";
         let alt = AltStack { at: &raw mut ALT as *mut u8, size: 1 << 16, flags: 0 };
         sigaltstack(&alt, ptr::null_mut());
-        // SA_ONSTACK | SA_SIGINFO
-        let a = Action { run: on_fault as *const () as usize, mask: 0, flags: 0x41 };
-        sigaction(10, &a, ptr::null_mut());
+        let a = signals::action(on_fault as *const () as usize);
+        sigaction(signals::BUS, &a, ptr::null_mut());
         sigaction(11, &a, ptr::null_mut());
     }
 }

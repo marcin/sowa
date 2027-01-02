@@ -30,6 +30,7 @@ fn builtin_record(name: String) -> List<BuiltinField> | NoKey
         BuiltinField(name: "errors", shape: "String"),
         BuiltinField(name: "code", shape: "Int")
       ]
+    "WindowSize" => return [BuiltinField(name: "width", shape: "Int"), BuiltinField(name: "height", shape: "Int")]
     "File" => return [BuiltinField(name: "name", shape: "String"), BuiltinField(name: "content", shape: "Bytes")]
     _ => return NoKey
 
@@ -123,7 +124,7 @@ fn cap_methods(cap: String) -> List<String>
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]
     "Files" => return ["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
-    "Window" => return ["is_open", "show", "set_title", "pressed", "held", "touched", "fingers"]
+    "Window" => return ["is_open", "show", "set_title", "pressed", "held", "touched", "fingers", "size"]
     "Speaker" => return ["play"]
     "Threads" => return ["map"]
     "Tcp" =>
@@ -167,6 +168,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Window", "held" => return IoMethod(params: [], result: ["List<String>"])
     "Window", "touched" => return IoMethod(params: [], result: ["List<Int>"])
     "Window", "fingers" => return IoMethod(params: [], result: ["List<Int>"])
+    "Window", "size" => return IoMethod(params: [], result: ["WindowSize"])
     "Speaker", "play" => return IoMethod(params: ["samples"], result: [])
     "Tcp", "url" => return IoMethod(params: [], result: ["String"])
     "Tcp", "needs_tls" => return IoMethod(params: [], result: ["Bool"])

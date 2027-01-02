@@ -153,10 +153,10 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 ## Co już działa
 
-<img src="examples/tetris/screenshot.png" alt="Tetris napisany w Sowie" width="260" align="right">
+<img src="examples/tetris/assets/screenshot.png" alt="Tetris napisany w Sowie" width="260" align="right">
 
 - [Faktury](examples/invoices/): mały projekt, od którego najlepiej zacząć.
-- [Tetris](examples/tetris/) i [mapa z Dooma](https://github.com/sowalang/doom): w oknie, a Tetris także w przeglądarce i jako [natywna aplikacja na iPhonie](#na-iphonie).
+- [Tetris](examples/tetris/) i [mapa z Dooma](https://github.com/sowalang/doom): w oknie, a Tetris także w przeglądarce i jako [natywna aplikacja na iPhonie i Androidzie](#na-telefonie).
 - [Tasman](https://github.com/sowalang/tasman1), gra logiczna z 1995 roku przepisana z Turbo Pascala: w oknie na macOS i w przeglądarce. W nową wersję, z regułami w Sowie, można zagrać na [tasman.pl](https://tasman.pl/).
 - [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
 - [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
@@ -189,9 +189,9 @@ Na dużych plikach Sowa sama dzieli pracę między wszystkie rdzenie. Blood domy
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount.percent(12)`, z warunkami z typów. Gdy potrzebuje tylko funkcji, `sowa build --target js` zapisuje je jako mały moduł JavaScriptu. [Jak to uruchomić](docs/browser.md)
 
-## Na iPhonie
+## Na telefonie
 
-`sowa build --target ios` buduje natywną aplikację, bez HTML-a, JavaScriptu i projektu w Xcode. Pierwszą jest [Tetris](examples/tetris/): 0,7 MB, a cała gra jest w Sowie. Budowanie działa na macOS na Apple Silicon i wymaga Sowy nowszej niż 0.3.4. Na własny telefon aplikację trzeba podpisać swoim kontem Apple. `Files`, `Server` i `Tcp` na iPhonie jeszcze nie działają. [Jak uruchomić Tetrisa](examples/tetris/README.md#uruchomienie)
+`sowa build --target ios` i `--target android` budują natywną aplikację, bez HTML-a, JavaScriptu i projektu w Xcode albo Android Studio. Pierwszą jest [Tetris](examples/tetris/): niecały 1 MB, a cała gra jest w Sowie. Budowanie działa na macOS na Apple Silicon, a `--target android` wymaga Sowy nowszej niż 0.3.5, Javy i Android SDK. Na własnego iPhone’a aplikację trzeba podpisać swoim kontem Apple. `Files`, `Server` i `Tcp` na telefonach jeszcze nie działają. [Jak uruchomić Tetrisa](examples/tetris/README.md#uruchomienie)
 
 ## Biblioteki
 
