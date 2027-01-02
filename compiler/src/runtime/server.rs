@@ -8,7 +8,7 @@
 //
 // Połączenie zostaje otwarte na następne żądania. Żądania wysłane jedno za drugim bez czekania (potok)
 // dostają odpowiedzi w tej samej kolejności, jednym zapisem.
-// Bez TLS, HTTP/2 i Transfer-Encoding: chunked w żądaniu. HTTPS robi reverse proxy przed aplikacją.
+// Bez TLS i HTTP/2. HTTPS robi reverse proxy przed aplikacją.
 //
 // Z `processes` w sowa.toml takich pętli jest kilka, każda w osobnym procesie (`processes` na końcu pliku).
 
@@ -33,6 +33,8 @@ pub enum Public {
 
 const HTTP_MAX_HEAD: usize = 16 << 10;
 const HTTP_MAX_BODY: usize = 1 << 20;
+// Opis kawałka treści: liczba bajtów i dopiski po średniku.
+const HTTP_MAX_CHUNK_LINE: usize = 256;
 // Bez postępu w zaczętym żądaniu albo w wysyłaniu odpowiedzi.
 const HTTP_STUCK: u64 = 5;
 // Bez żądania na otwartym połączeniu.
@@ -59,7 +61,7 @@ const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json";
 
 // Wariant Response → kod HTTP.
-pub const RESPONSES: [(&str, u16); 13] = [
+pub const RESPONSES: [(&str, u16); 14] = [
     ("Ok", 200),
     ("Created", 201),
     ("Accepted", 202),
@@ -70,6 +72,7 @@ pub const RESPONSES: [(&str, u16); 13] = [
     ("Forbidden", 403),
     ("NotFound", 404),
     ("MethodNotAllowed", 405),
+    ("UnsupportedMediaType", 415),
     ("InternalServerError", 500),
     ("BadGateway", 502),
     ("Unavailable", 503),
@@ -87,9 +90,10 @@ fn http_reason(code: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
-        411 => "Length Required",
         413 => "Content Too Large",
+        415 => "Unsupported Media Type",
         431 => "Request Header Fields Too Large",
+        501 => "Not Implemented",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Internal Server Error",
@@ -125,7 +129,8 @@ struct HttpReq<'a> {
     query: &'a str,
     // Wiersze nagłówków, razem z pustym na końcu.
     head: &'a [u8],
-    body: &'a str,
+    // Treść w kawałkach jest tu już sklejona.
+    body: std::borrow::Cow<'a, str>,
     // HTTP/1.1; w HTTP/1.0 o połączeniu, które zostaje otwarte, trzeba napisać w odpowiedzi.
     v11: bool,
     keep: bool,
@@ -205,6 +210,15 @@ impl<'a> HttpReq<'a> {
     }
 }
 
+// Miejsce w treści wysyłanej w kawałkach (`Transfer-Encoding: chunked`), do którego wszystko już przyszło i jest
+// sprawdzone: bajt żądania, od którego zaczyna się następny kawałek, i liczba bajtów treści przed nim. Dzięki temu
+// żądanie z tysięcy małych kawałków nie jest przy każdym pakiecie czytane od początku.
+#[derive(Clone, Copy, Default)]
+struct Chunks {
+    at: usize,
+    len: usize,
+}
+
 enum Got<'a> {
     // Żądanie nie przyszło jeszcze w całości: ile bajtów ma mieć (0, gdy tego nie wiadomo)
     // i czy klient czeka z treścią na „100 Continue”.
@@ -217,13 +231,15 @@ enum Got<'a> {
 
 // Czyta żądanie z początku `b`. Wszystko, co dwa serwery mogłyby odczytać różnie, jest tu błędem:
 // za reverse proxy taka różnica pozwala przemycić drugie żądanie w pierwszym.
-fn http_parse(b: &[u8]) -> Got<'_> {
+//
+// `had` to miejsce, do którego doszło poprzednie czytanie tego samego żądania. Po `Got::Part` jest w nim nowe.
+fn http_parse<'a>(b: &'a [u8], had: &mut Chunks) -> Got<'a> {
     // Pusty wiersz przed żądaniem: niektóre klienty kończą nim treść poprzedniego.
     let start = if b.starts_with(b"\r\n") { 2 } else { 0 };
     let part = || if b.len() - start > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) };
     let mut at = start;
     let (mut first, mut head) = (None, start);
-    let (mut len, mut hosts, mut keep, mut close, mut expect) = (None, 0, false, false, false);
+    let (mut len, mut hosts, mut keep, mut close, mut expect, mut chunked) = (None, 0, false, false, false, false);
     loop {
         // Wiersz kończy się CRLF. Inny znak sterujący niż tabulator to błąd, także samo CR i samo LF.
         let Some(n) = b[at..].iter().position(|&c| c < b' ' && c != b'\t' || c == 0x7f) else { return part() };
@@ -259,7 +275,13 @@ fn http_parse(b: &[u8]) -> Got<'_> {
             }
             len = Some(v.iter().fold(0usize, |n, d| n.saturating_mul(10).saturating_add((d - b'0') as usize)));
         } else if k.eq_ignore_ascii_case(b"transfer-encoding") {
-            return Got::Bad(411);
+            // Inne kodowanie, także razem z `chunked`, to 501. Powtórzony nagłówek to błąd.
+            if chunked {
+                return Got::Bad(400);
+            } else if !v.eq_ignore_ascii_case(b"chunked") {
+                return Got::Bad(501);
+            }
+            chunked = true;
         } else if k.eq_ignore_ascii_case(b"host") {
             hosts += 1;
         } else if k.eq_ignore_ascii_case(b"connection") {
@@ -271,17 +293,108 @@ fn http_parse(b: &[u8]) -> Got<'_> {
             expect = v.eq_ignore_ascii_case(b"100-continue");
         }
     }
-    let (Some((method, path, query, v11)), len) = (first, len.unwrap_or(0)) else { return Got::Bad(400) };
-    if hosts > 1 || v11 && hosts == 0 {
+    let Some((method, path, query, v11)) = first else { return Got::Bad(400) };
+    // Długość podana na dwa sposoby to błąd, a w HTTP/1.0 kawałków nie było.
+    if hosts > 1 || v11 && hosts == 0 || chunked && (len.is_some() || !v11) {
         return Got::Bad(400);
     }
-    if len > HTTP_MAX_BODY {
-        return Got::Bad(413);
-    }
-    let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
     let head = &b[head..at];
-    let Ok(body) = std::str::from_utf8(body) else { return Got::Bad(400) };
-    Got::Whole(HttpReq { method, path, query, head, body, v11, keep: !close && (v11 || keep) }, at + len)
+    let (body, end) = if chunked {
+        match http_chunks(b, at, had) {
+            Ok(x) => x,
+            Err(Got::Part(need, _)) => return Got::Part(need, expect),
+            Err(bad) => return bad,
+        }
+    } else {
+        let len = len.unwrap_or(0);
+        if len > HTTP_MAX_BODY {
+            return Got::Bad(413);
+        }
+        let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
+        (body.into(), at + len)
+    };
+    let body = match body {
+        std::borrow::Cow::Borrowed(x) => std::str::from_utf8(x).ok().map(Into::into),
+        std::borrow::Cow::Owned(x) => String::from_utf8(x).ok().map(Into::into),
+    };
+    let Some(body) = body else { return Got::Bad(400) };
+    Got::Whole(HttpReq { method, path, query, head, body, v11, keep: !close && (v11 || keep) }, end)
+}
+
+// Treść w kawałkach, która zaczyna się w `b` od `start`, i miejsce tuż za nią. Kawałek to wiersz z liczbą bajtów
+// (szesnastkowo), te bajty i CRLF, a ostatni ma zero bajtów. Dopisków po średniku i nagłówków po treści program nie
+// dostaje, ale muszą być poprawne.
+fn http_chunks<'a>(b: &'a [u8], start: usize, had: &mut Chunks) -> Result<(std::borrow::Cow<'a, [u8]>, usize), Got<'a>> {
+    let mut x = if had.at > start { *had } else { Chunks { at: start, len: 0 } };
+    let mut at = loop {
+        *had = x;
+        let Some((n, from)) = http_chunk(b, x.at)? else { return Err(Got::Part(0, false)) };
+        if n == 0 {
+            break from;
+        }
+        x.len += n;
+        x.at = from + n + 2;
+        // Opisy kawałków też zajmują pamięć, a mogą być dużo dłuższe niż sama treść.
+        if x.len > HTTP_MAX_BODY || x.at - start - x.len > HTTP_MAX_BODY {
+            return Err(Got::Bad(413));
+        }
+        match b.get(from + n..x.at) {
+            Some(b"\r\n") => {}
+            Some(_) => return Err(Got::Bad(400)),
+            // Po tym kawałku przyjdzie jeszcze co najmniej ostatni: `0`, CRLF i pusty wiersz.
+            None => return Err(Got::Part(x.at + 5, false)),
+        }
+    };
+    let trailer = at;
+    loop {
+        let Some(l) = http_line(b, at)? else {
+            return Err(if b.len() - trailer > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) });
+        };
+        at += l.len() + 2;
+        if at - trailer > HTTP_MAX_HEAD {
+            return Err(Got::Bad(431));
+        }
+        if l.is_empty() {
+            break;
+        }
+        if !l.iter().position(|&c| c <= b' ' || c == b':').is_some_and(|i| i > 0 && l[i] == b':') {
+            return Err(Got::Bad(400));
+        }
+    }
+    *had = Chunks::default();
+    let mut body = Vec::with_capacity(x.len);
+    let mut from = start;
+    while let Some((n @ 1.., i)) = http_chunk(b, from)? {
+        body.extend_from_slice(&b[i..i + n]);
+        from = i + n + 2;
+    }
+    Ok((body.into(), at))
+}
+
+// Długość kawałka, którego opis zaczyna się w `b` od `at`, i miejsce, od którego są jego bajty. None: opis nie
+// przyszedł jeszcze w całości.
+fn http_chunk<'a>(b: &[u8], at: usize) -> Result<Option<(usize, usize)>, Got<'a>> {
+    let Some(l) = http_line(b, at)? else {
+        return if b.len() - at > HTTP_MAX_CHUNK_LINE { Err(Got::Bad(400)) } else { Ok(None) };
+    };
+    let digits = l.iter().position(|&c| c == b';').unwrap_or(l.len());
+    if digits == 0 || l.len() > HTTP_MAX_CHUNK_LINE || !l[..digits].iter().all(u8::is_ascii_hexdigit) {
+        return Err(Got::Bad(400));
+    }
+    // Liczba, która nie mieści się w limicie, i tak skończy się błędem, więc dokładna nie jest potrzebna.
+    let n = l[..digits].iter().fold(0usize, |n, &d| (n * 16 + (d as char).to_digit(16).unwrap_or(0) as usize).min(HTTP_MAX_BODY + 1));
+    Ok(Some((n, at + l.len() + 2)))
+}
+
+// Wiersz od `at` do CRLF, bez niego. None: nie przyszedł jeszcze w całości.
+fn http_line<'a, 'b>(b: &'b [u8], at: usize) -> Result<Option<&'b [u8]>, Got<'a>> {
+    let b = b.get(at..).unwrap_or_default();
+    let Some(n) = b.iter().position(|&c| c < b' ' && c != b'\t' || c == 0x7f) else { return Ok(None) };
+    match b[n..] {
+        [b'\r', b'\n', ..] => Ok(Some(&b[..n])),
+        [b'\r'] => Ok(None),
+        _ => Err(Got::Bad(400)),
+    }
 }
 
 // Pierwszy wiersz żądania: metoda, ścieżka, zapytanie i czy to HTTP/1.1.
@@ -665,6 +778,8 @@ struct Conn {
     // Początek żądania, które nie przyszło jeszcze w całości, i liczba bajtów, od której jest co czytać.
     inp: Vec<u8>,
     need: usize,
+    // Ile treści w kawałkach jest już sprawdzone w `inp`.
+    chunks: Chunks,
     // Odpowiedzi, których system nie przyjął od razu, i ile z nich już wyszło.
     out: Vec<u8>,
     sent: usize,
@@ -964,7 +1079,7 @@ impl Srv<'_> {
                         self.conns.resize_with(fd as usize + 1, || None);
                     }
                     let (seen, no) = (self.now, false);
-                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, full: no, seen, asked: no, bye: no, began: None };
+                    let c = Conn { c, inp: vec![], need: 0, chunks: Chunks::default(), out: vec![], sent: 0, full: no, seen, asked: no, bye: no, began: None };
                     self.conns[fd as usize] = Some(Box::new(c));
                     self.open += 1;
                 }
@@ -1093,7 +1208,7 @@ impl Srv<'_> {
             return self.rest(got);
         }
         let Some(Parked { mut c, fd, req, rest, start }) = self.parked.remove(&t) else { return };
-        let Got::Whole(r, _) = http_parse(&req) else { return };
+        let Got::Whole(r, _) = http_parse(&req, &mut Chunks::default()) else { return };
         self.out.clear();
         let got = got.and_then(|res| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1137,10 +1252,13 @@ impl Srv<'_> {
     // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego.
     fn requests(&mut self, mut c: Box<Conn>, fd: c_int, b: &[u8]) {
         let (mut at, mut enough, asked) = (0, false, c.asked);
+        // Dotyczy tylko żądania, od którego zaczyna się `b`.
+        let mut chunks = std::mem::take(&mut c.chunks);
         self.out.clear();
         while at < b.len() && !c.bye && !enough {
-            match http_parse(&b[at..]) {
+            match http_parse(&b[at..], &mut chunks) {
                 Got::Part(need, ask) => {
+                    c.chunks = chunks;
                     if ask && !c.asked {
                         c.asked = true;
                         self.out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
@@ -1276,7 +1394,7 @@ impl Srv<'_> {
         self.alone = self.now + std::time::Duration::from_secs(1);
         self.single = true;
         for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
-            (c.asked, c.bye) = (asked, false);
+            (c.asked, c.bye, c.chunks) = (asked, false, Chunks::default());
             self.requests(c, fd, &b);
         }
         self.single = false;
@@ -1423,7 +1541,7 @@ impl Srv<'_> {
                 "method" => vsing(method),
                 "path" => s(r.path),
                 "query" => s(r.query),
-                "body" => s(if method == "Get" { "" } else { r.body }),
+                "body" => s(if method == "Get" { "" } else { &r.body }),
                 "headers" => found(t, |k| r.header(k))?,
                 "cookies" => found(t, |k| r.cookie(k))?,
                 k => return terr(t!("the server does not know the field {}.{} (it has method, path, query, body, headers and cookies)",

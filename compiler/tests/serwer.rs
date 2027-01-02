@@ -34,7 +34,7 @@ type Note
 
 type Response = Ok(body: Html | String | Note | List<Note>) | Created(body: Note) | NoContent
   | Redirect(to: String) | BadRequest(body: String) | NotFound(body: String)
-  | InternalServerError(body: String) | BadGateway(body: String) | Unavailable(body: String)
+  | UnsupportedMediaType(body: String) | InternalServerError(body: String) | BadGateway(body: String) | Unavailable(body: String)
 
 fn handle(req: Request, db: Db) -> Response
 
@@ -70,6 +70,7 @@ fn handle(req: Request, db: Db) -> Response
     Get,    ["search"]    => return search(req.query)
     Get,    ["go"]        => return Redirect(to: "/zażółć?a=1&b= x")
     Get,    ["go-to"]     => return Redirect(to: req.query)
+    Get,    ["415"]       => return UnsupportedMediaType(body: "tylko JSON")
     Get,    ["500"]       => return InternalServerError(body: "źle")
     Get,    ["502"]       => return BadGateway(body: "obok")
     Get,    ["503"]       => return Unavailable(body: "zajęte")
@@ -186,6 +187,7 @@ fn odpowiedzi() {
         ("GET /search?text=%ff", "", 400, TEXT, "zapytanie"),
         ("GET /search?text", "", 400, TEXT, "zapytanie"),
         ("GET /go", "", 303, "", ""),
+        ("GET /415", "", 415, TEXT, "tylko JSON"),
         ("GET /500", "", 500, TEXT, "źle"),
         ("GET /502", "", 502, TEXT, "obok"),
         ("GET /503", "", 503, TEXT, "zajęte"),
@@ -355,13 +357,90 @@ fn polaczenia() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Treść wysłana w kawałkach (`Transfer-Encoding: chunked`) to dla programu taka sama treść jak każda inna.
+#[test]
+fn tresc_w_kawalkach() {
+    let dir = project_for("serwer-kawalki");
+    let chunks = |sizes: &[usize], text: &str| {
+        let (mut out, mut at) = (String::new(), 0);
+        for n in sizes {
+            out += &format!("{:x}\r\n{}\r\n", n, &text[at..at + n]);
+            at += n;
+        }
+        assert_eq!(at, text.len());
+        out + "0\r\n\r\n"
+    };
+    let head = "PUT /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+    for (name, srv) in both(&dir) {
+        let mut c = srv.open();
+        for (text, want) in [
+            (chunks(&[], ""), ""),
+            (chunks(&[3], "abc"), "abc"),
+            (chunks(&[1, 10, 1], "abcdefghijkl"), "abcdefghijkl"),
+            // Wielkie cyfry, zera na początku, dopiski i nagłówki po treści.
+            ("000A;a=1;b=\"c d\"\r\n0123456789\r\n0;koniec\r\nX-Suma: 1\r\nY:\r\n\r\n".into(), "0123456789"),
+        ] {
+            c.send(head.to_string() + &text);
+            assert_eq!(c.answer("").body, want, "{}: {:?}", name, text);
+        }
+        // Litera rozcięta między dwa kawałki.
+        c.send([head.as_bytes(), b"1\r\n\xc5\r\n1\r\n\xbc\r\n0\r\n\r\n"].concat());
+        assert_eq!(c.answer("").body, "ż", "{}", name);
+
+        // Potok: następne żądanie zaczyna się tuż za ostatnim kawałkiem.
+        let one = head.to_string() + &chunks(&[2, 1], "raz");
+        c.send(one.clone() + &request("PUT /echo", "dwa") + &one.replace("chunked", "Chunked") + &request("GET /text?x", ""));
+        for want in ["raz", "dwa", "raz", "<b>x</b>"] {
+            assert_eq!(c.answer("").body, want, "{}", name);
+        }
+
+        // Po jednym bajcie, więc żądanie urywa się w każdym możliwym miejscu.
+        let text = head.to_string() + "2;x\r\nab\r\n1\r\nc\r\n0\r\nX: 1\r\n\r\n" + &request("PUT /echo", "dalej");
+        for b in text.bytes() {
+            c.send([b]);
+        }
+        assert_eq!((c.answer("").body, c.answer("").body), ("abc".into(), "dalej".into()), "{}", name);
+
+        // Klient, który przed wysłaniem treści czeka na zgodę.
+        c.send(head.replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n"));
+        let mut go = [0; 25];
+        c.0.read_exact(&mut go).unwrap();
+        assert_eq!(&go, b"HTTP/1.1 100 Continue\r\n\r\n", "{}", name);
+        c.send(chunks(&[3], "abc"));
+        assert_eq!(c.answer("").body, "abc", "{}", name);
+
+        // Największa treść, jednym kawałkiem i w wielu małych.
+        let max = "a".repeat(1 << 20);
+        for n in [1 << 20, 16] {
+            c.send(head.to_string() + &chunks(&vec![n; (1 << 20) / n], &max));
+            assert_eq!(c.answer("").body.len(), 1 << 20, "{}", name);
+        }
+
+        // Żądanie z 20 tysięcy kawałków, z których każdy przychodzi osobno, nie jest czytane za każdym razem od początku.
+        let t = Instant::now();
+        c.send(head);
+        for _ in 0..20_000 {
+            c.send("1\r\na\r\n");
+        }
+        c.send("0\r\n\r\n");
+        assert_eq!(c.answer("").body.len(), 20_000, "{}", name);
+        assert!(t.elapsed().as_secs() < 10, "{}: {:?}", name, t.elapsed());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Wszystko, co dwa serwery mogłyby odczytać różnie, jest błędem i kończy połączenie.
 #[test]
 fn niepoprawne_zadania() {
     let dir = project_for("serwer-niepoprawne");
     let long = format!("GET / HTTP/1.1\r\nHost: x\r\nX: {}\r\n\r\n", "a".repeat(17_000));
     let open = "a".repeat(17_000);
-    let cases: [(&[u8], u16); 24] = [
+    let chunked = "PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let chunk_line = format!("{}1;{}", chunked, "a".repeat(300));
+    let trailer = format!("{}0\r\nX: {}", chunked, "a".repeat(17_000));
+    // Dopiski do kawałków dłuższe niż największa treść.
+    let notes = chunked.to_string() + &format!("1;{}\r\na\r\n", "b".repeat(250)).repeat(4_200);
+    let cases: [(&[u8], u16); 39] = [
         (b"GET / HTTP/1.1\r\n\r\n", 400),
         (b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 400),
         (b"GET / HTTP/1.1\nHost: a\n\n", 400),
@@ -381,7 +460,22 @@ fn niepoprawne_zadania() {
         (b"PUT /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 1, 1\r\n\r\na", 400),
         (b"PUT /echo HTTP/1.1\r\nHost: a\r\nContent-Length: +1\r\n\r\na", 400),
         (b"PUT /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\n\xff", 400),
-        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 411),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n\xff\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 1\r\n\r\n1\r\na\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.0\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0x1\r\na\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1 \r\na\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\na\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nab\r\n0\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nbez dwukropka\r\n\r\n", 400),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n100001\r\n", 413),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffffffffffff\r\n", 413),
+        (b"PUT /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n", 501),
+        (chunk_line.as_bytes(), 400),
+        (trailer.as_bytes(), 431),
+        (notes.as_bytes(), 413),
         (b"PUT /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 1048577\r\n\r\n", 413),
         (b"PUT /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999999999999999999\r\n\r\n", 413),
         (long.as_bytes(), 431),
@@ -574,7 +668,7 @@ fn bledy_kompilacji() {
     // Nieznaną odpowiedź zgłasza miejsce, w którym dostaje ją serwer.
     let errs = checked("teapot", &["check"], OK, "", " | Teapot(body: Html)");
     let all = "Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, \
-        InternalServerError, BadGateway, Unavailable";
+        UnsupportedMediaType, InternalServerError, BadGateway, Unavailable";
     assert_eq!(errs, [format!("impl/web.impl.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
 }
 
