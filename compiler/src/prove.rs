@@ -168,21 +168,29 @@ fn misfits_in<'e, 'a>(env: &'e Env<'a>, takes: &Takes, name: &str, info: &'e FnI
             (r.w, r.most) = (World::new(WORK / 20), PATHS / 16);
         }
         r.open_sites = open.unwrap_or_default();
-        let done = r.explore(&go).is_ok() && !r.settled();
-        r.watch.filter(|_| done)
+        let all = r.explore(&go).is_ok();
+        let settled = r.settled();
+        (r.watch.filter(|_| all || settled), settled)
     };
     // Najpierw sam kod funkcji i typy wyników wołanych funkcji. Ich ciała tylko wtedy, gdy to nie starczyło.
-    let Some(mut seen) = watched(None) else {
+    let (Some(mut seen), _) = watched(None) else {
         if !calls.is_empty() {
             out.unsure.push(Diag::new(file, d.line, t!("{}: {}, so only the program checks the conditions in types here", "{}: {}, więc warunków w typach pilnuje tu dopiero program", name, many())));
         }
         return out;
     };
     let open: Vec<_> = seen.iter().filter(|(_, l)| !l.ok && !l.bad).map(|(at, _)| at.clone()).collect();
-    if open.iter().any(|(_, at)| !at.is_empty()) && let Some(more) = watched(Some(open)) {
+    if open.iter().any(|(_, at)| !at.is_empty()) && let (Some(more), settled) = watched(Some(open)) {
         for (k, l) in &mut seen {
             // Miejsce, do którego z ciałami funkcji nic już nie dochodzi, jest nieosiągalne.
             let m = more.get(k);
+            if let Some(m) = m && !m.ok {
+                l.what.clone_from(&m.what);
+            }
+            // Reszty ścieżek już nie przejrzał, więc wie tylko, co opisać.
+            if settled {
+                continue;
+            }
             (l.ok, l.bad) = (l.ok || m.is_none_or(|m| m.ok), l.bad || m.is_some_and(|m| m.bad));
         }
     }
@@ -1860,6 +1868,10 @@ impl<'e, 'a> Run<'e, 'a> {
                                 let known = self.fields(&a.head).unwrap_or_default();
                                 if new.keys().all(|f| known.iter().any(|(k, _)| k == f)) {
                                     let is = self.kind(&v, a);
+                                    // Wariant, który wykluczyło już `is`.
+                                    if self.proves(&is.clone().not()) {
+                                        continue;
+                                    }
                                     self.under(&is, |r| r.build(&a.head, new.clone(), Some(&v)));
                                 }
                             }

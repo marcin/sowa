@@ -332,7 +332,7 @@ Wariant ma w `with` te same reguły co rekord. Gdy `x` może być jednym z kilku
 | nie pasuje do któregoś albo tego nie wiadomo | uwaga: `…, a nie wiadomo, czy n pasuje` |
 | pasuje do każdego | nic |
 
-`match`, `as` i `is` zawężają wariant, więc po nich liczy się już tylko ten jeden.
+`match`, `as` i `is` zawężają wariant, więc po nich liczy się już tylko ten jeden. Po `if x is Refund` z `return` w środku liczą się pozostałe.
 
 ### Odrzucone
 

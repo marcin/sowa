@@ -1,0 +1,4 @@
+test Wystarcza ta sama i nowsza wersja, a starsza nie
+  load.gitlib.enough("0.3.1", "0.3.1")
+  load.gitlib.enough("0.3.2", "0.3.1")
+  not load.gitlib.enough("0.3.0", "0.3.1")
