@@ -2,7 +2,7 @@
 // `// błąd: fragment`. Korzystają z niego background.rs i kompilator_w_sowie.rs.
 #![allow(dead_code)]
 
-const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://example.com\" }\nweb = { type = \"Server\" }\n";
+const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://webid.pl\" }\nweb = { type = \"Server\" }\n";
 const SPEC: &str = "type Request\n  path: String\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, db: Db) -> Response\n\nfn main(db: Db, api: Http, web: Server)\n";
 
 // Każdy zapis pracy w tle: wyrażenie, blok, `return` bez wartości, `or return` i zapis po wysłaniu.

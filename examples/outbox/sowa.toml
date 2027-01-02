@@ -4,7 +4,7 @@ name = "outbox"
 
 [resources]
 db   = { type = "Db", url = "sqlite:outbox.db" }
-ksef = { type = "Http", url = "https://ksef.example.com", only = ["outbox"] }
+ksef = { type = "Http", url = "https://ksef.webid.pl", only = ["outbox"] }
 web  = { type = "Server", listen = "127.0.0.1:7778" }
 
 [resources.test]

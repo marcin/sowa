@@ -1284,7 +1284,7 @@ Koszt: biblioteka może oddawać typ z tej, której program nie woła, np. `shop
 
 ## Biblioteka `sojob` (2027-01-02)
 
-**Stan: pierwsza wersja** jest w [sowalang/sojob](https://github.com/sowalang/sojob). Zadania leżą w tabeli PostgreSQL, a wykonuje je osobny proces.
+**Stan: pierwsza wersja** jest w [sowalang/sojob](https://github.com/sowalang/sojob). Zadania leżą w tabeli PostgreSQL, a wykonuje je serwer w [`background`](#praca-w-tle-obok-serwera-2027-01-02) albo osobny proces.
 
 ### Problem
 
@@ -1310,6 +1310,8 @@ Porównaliśmy kilkanaście bibliotek. W Rails 8 nowe aplikacje dostają [Solid 
 - **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) wystarczy jej `Tcp`, które dostaje od aplikacji.
 - **Kolejka to jedna tabela `sojob_jobs`** w bazie aplikacji. Tylko wtedy zadanie i dane mogą być w jednej transakcji.
 - **Pętla jest w aplikacji:** `next`, a potem `done`, `failed` albo `give_up`. Czytający widzi w kodzie, co się dzieje po błędzie.
+- **W `background` zadanie bierze `try_next`.** Nie czeka: gdy żadnego nie ma, od razu oddaje `NoJob`. `next` wstrzymałoby tam zatrzymanie serwera.
+- **`try_next` oddaje też błąd połączenia**, a `next` go ukrywa, bo pyta dalej samo. W `background` następne pytanie i tak jest po sekundzie, a program może zapisać w logu, że baza nie odpowiada.
 - **Rodzaje zadań to warianty** (`SendInvoice(number: Int) | SendReminder(number: Int)`) zapisane w JSON-ie, więc `match` pilnuje, że każdy ma swój kod.
 - **Jeden klucz to jedno zadanie, a ponowne `add` nie gubi zmiany.** Gdy zadanie trwa, po zakończeniu uruchamia się jeszcze raz. Koszt: drugie kliknięcie „wyślij” w trakcie wysyłania też uruchamia je drugi raz.
 - **`key` i `request` dla obcych serwerów.** Zadanie może wykonać się dwa razy, więc serwer musi rozpoznać powtórkę. `key` służy do rzeczy, które mają się stać raz, a `request` do takich, które się powtarzają.
@@ -1324,13 +1326,15 @@ Porównaliśmy kilkanaście bibliotek. W Rails 8 nowe aplikacje dostają [Solid 
 | rozpoznawanie spóźnionego procesu po numerze próby | `retry` liczy próby od nowa, więc stary proces mógł skończyć cudze zadanie |
 | blokady doradcze (advisory locks), jak w GoodJob | trzymają się połączenia i nie działają z PgBouncerem w trybie transakcyjnym |
 | zapis każdego kroku, jak w [DBOS](https://github.com/dbos-inc/dbos-transact-py) i [Temporal](https://github.com/temporalio/temporal) | trzeba znać zasady, według których kod po restarcie wznawia się w środku. Kroki da się zrobić przez `add` w `done` |
+| `try_next` oddaje `NoJob` także wtedy, gdy baza nie odpowiada | awaria bazy wyglądałaby jak pusta kolejka |
+| `next` z limitem czekania, np. `next(db, clock, 0)` | czytający musi wiedzieć, co znaczy `0`, a praca w tle dostałaby niepotrzebny `Clock` |
+| w przykładzie pętla w `background` aż do `NoJob` | przy długiej kolejce serwer nie zatrzymałby się, dopóki nie zrobi jej całej. Bez pętli robi jedno zadanie na sekundę, a gdy to za mało, jest osobny proces |
 | kolejka jako kolekcja w `src/` aplikacji | każdy program pisałby sam te same zapytania, a o pomyłkę łatwo |
 
 ### Otwarte pytania
 
 - **Testy aplikacji.** Atrapa bazy musi znać treść zapytań `sojob`. Czy biblioteka powinna dać gotowe odpowiedzi dla `postgres.fake`?
 - **Zadania o stałej porze**, np. codziennie o 6:00, i zadania z opóźnieniem.
-- **Praca w procesie serwera.** Serwer umie już robić coś w tle ([`background`](#praca-w-tle-obok-serwera-2027-01-02)), ale `next` czeka w środku na zadanie i wstrzymałby zatrzymanie serwera. Potrzebna jest funkcja, która bierze zadanie albo od razu mówi, że go nie ma.
 
 ## Praca w tle obok serwera (2027-01-02)
 
@@ -1361,7 +1365,8 @@ Co wybrać:
 | Sytuacja | Rozwiązanie |
 |---|---|
 | jeden serwer | `background` i lista rzeczy do wysłania w bazie |
-| kilka serwerów z jedną bazą albo ponawianie z coraz dłuższą przerwą | `sojob` w osobnym procesie |
+| kilka serwerów z jedną bazą albo ponawianie z coraz dłuższą przerwą | `background` i `sojob.try_next` |
+| więcej niż jedno zadanie na sekundę albo zadania, które długo liczą | `sojob.next` w osobnym procesie |
 | coś, co wolno zgubić, np. odświeżenie kursów walut | samo `background` |
 
 ### Zapis po wysyłce wstrzymuje innych
@@ -1397,6 +1402,5 @@ Odczyty nie czekają w żadnym wariancie. Ostatni wiersz to [examples/outbox](..
 ### Otwarte pytania
 
 - **Uwaga z `sowa check`**, gdy praca w tle czyta kolekcję przez `all`, a zapisuje w niej po wysyłce. Dziś o tym, że wstrzyma to innych, mówi tylko dokumentacja.
-- **`sojob` w `background`.** Wymaga funkcji, która nie czeka na zadanie ([wyżej](#biblioteka-sojob-2027-01-02)).
 - **Kilka prac w jednym serwerze.** Dziś funkcja w `background` woła je po kolei, więc wolna opóźnia następne.
 - **Test zatrzymania.** W `tests/` nie da się go zapisać. Zatrzymanie sprawdzają tylko testy kompilatora.
