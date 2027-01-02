@@ -5,22 +5,25 @@ type Node = TypeNode(name: String, line: Int) | PatternNode(name: String, line: 
 type Pass = Qualify(known: Known) | Rename(place: String, own: Names, links: Map<String, String>)
   | Literals(money: Map<Int, Bool>, int_float: Map<Int, Bool>, int_money: Map<Int, Bool>, kept: Map<Int, Bool>)
   desc
-    Co zmienia przejście. Qualify: `orders.total` w kodzie to jedna nazwa. Rename: własne nazwy
+    Co zmienia przejście. Qualify: `orders.status.count` w kodzie to jedna nazwa. Rename: własne nazwy
     dostają przedrostek place, a nazwy z biblioteki `pg` przedrostek z links. Literals: rodzaj liczb, z kluczem Expr.id.
 
 type Names
   desc
-    Co definiuje katalog albo biblioteka; true to nazwa publiczna. dir to katalog projektu, a przy
-    bibliotece NoName. own to nazwa biblioteki z jej sowa.toml.
+    Co definiuje plik z katalogu, katalog albo biblioteka (wtedy dir to NoName); true to nazwa publiczna.
+    own to nazwa biblioteki z jej sowa.toml, inside to pliki i katalogi w tym katalogu, a short to typy,
+    które nazywają się jak plik, i ich nazwa bez powtórzenia: Invoice to billing.Invoice.
 
   fns: Map<String, Bool>
   types: Map<String, Bool>
   variants: Map<String, OwnVariant>
   own: String
   dir: MaybeName
+  inside: List<String>
+  short: Map<String, String>
 
 type Known
-  desc Katalogi albo biblioteki. places to numer na liście, bo słownik kopiowałby całe Names.
+  desc Pliki i katalogi albo biblioteki. places to numer na liście, bo słownik kopiowałby całe Names.
 
   places: Map<String, Int>
   list: List<Names>
@@ -37,6 +40,9 @@ fn steps_nodes(steps: List<Stmt>) -> List<Node>
 fn change_file(pass: Pass, file: SourceFile) -> SourceFile
 
 fn change_steps(pass: Pass, steps: List<Stmt>) -> List<Stmt>
+
+fn full_name(own: Names, place: String, name: String) -> String
+  desc Nazwa z miejsca `place` tak, jak widzi ją reszta programu.
 
 fn type_public(own: Names, name: String) -> Bool | NoKey
   desc Czy typ albo wariant jest publiczny; NoKey, gdy nie ma go w `own`.

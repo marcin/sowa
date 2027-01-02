@@ -27,20 +27,20 @@ fn source_extension(key: String) -> String
 
 // Plik z rozszerzeniem z innego katalogu nie wczytałby się i nic by o tym nie mówiło.
 fn misplaced(root: String, files: Files) -> List<Diag>
-  toml = read_toml(root, files) as Map<String, List<TomlEntry>> or empty_map()
+  toml = read_toml(root, files) as Map<String, List<load.toml.TomlEntry>> or empty_map()
   var out = misplaced_in(root, "", toml, files)
-  for e in section(toml, "libraries")
+  for e in load.toml.section(toml, "libraries")
     match library_dir(e)
       LibraryDir d =>
         path = d.path
         lib = plain(under(root, path))
-        lib_toml = read_toml(lib, files) as Map<String, List<TomlEntry>> or empty_map()
+        lib_toml = read_toml(lib, files) as Map<String, List<load.toml.TomlEntry>> or empty_map()
         out = out + misplaced_in(lib, path, lib_toml, files)
       NoKey => _ = e
   return out
 
 // path to ścieżka biblioteki z sowa.toml, a w samym projekcie pusty tekst.
-fn misplaced_in(root: String, path: String, toml: Map<String, List<TomlEntry>>, files: Files) -> List<Diag>
+fn misplaced_in(root: String, path: String, toml: Map<String, List<load.toml.TomlEntry>>, files: Files) -> List<Diag>
   var out = []
   for key in ["src", "impl", "tests"]
     dir = setting(toml, key, key)
@@ -146,11 +146,11 @@ fn under(dir: String, path: String) -> String
     return dir + path
   return dir + "/" + path
 
-fn setting(toml: Map<String, List<TomlEntry>>, key: String, default: String) -> String
-  for e in section(toml, "project")
+fn setting(toml: Map<String, List<load.toml.TomlEntry>>, key: String, default: String) -> String
+  for e in load.toml.section(toml, "project")
     if e.key == key
       match e.value
-        TomlText t => return t.text
+        load.toml.TomlText t => return t.text
         _ => return default
   return default
 
@@ -166,15 +166,15 @@ fn read_error(path: String, error: NotText | FileError, files: Files) -> String
         return "Is a directory (os error 21)"
       return "Permission denied (os error 13)"
 
-fn read_toml(root: String, files: Files) -> Map<String, List<TomlEntry>> | LoadError
+fn read_toml(root: String, files: Files) -> Map<String, List<load.toml.TomlEntry>> | LoadError
   path = under(root, "sowa.toml")
   match files.read(path)
     String source =>
-      match parse_toml(source)
+      match load.toml.parse_toml(source)
         Map toml => return toml
-        BadToml e => return NotLoaded(diags: [toml_diag(e.line, e.message)])
-    NotText => return NotLoaded(diags: [toml_diag(0, names.both(read_error(path, NotText, files)))])
-    FileError e => return NotLoaded(diags: [toml_diag(0, names.both(read_error(path, e, files)))])
+        load.toml.BadToml e => return NotLoaded(diags: [toml_diag(e.line, e.message)])
+    NotText => return NotLoaded(diags: [toml_diag(0, names.text.both(read_error(path, NotText, files)))])
+    FileError e => return NotLoaded(diags: [toml_diag(0, names.text.both(read_error(path, e, files)))])
 
 fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   toml = try read_toml(root, files)
@@ -182,7 +182,7 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   impl_dir = setting(toml, "impl", "impl")
   tests_dir = setting(toml, "tests", "tests")
   docs_dir = setting(toml, "docs", "docs")
-  cases = read_cases(section(toml, "test"))
+  cases = read_cases(load.toml.section(toml, "test"))
   var read = Sources(files: [], tests: [], diags: cases.diags + program_diags(toml), next_id: first_id, reals: false)
   for key in ["src", "impl", "tests"]
     dir = clean(setting(toml, key, key))
@@ -211,7 +211,7 @@ fn rust_code(project: Project, files: Files) -> MaybeRust
 fn with_rust(project: Project, first_id: Int) -> Read
   if project.rust == NoRust
     return Read(project: project, next_id: first_id, reals: false)
-  bodies = rust_bodies(project, first_id)
+  bodies = load.rustlib.rust_bodies(project, first_id)
   done = project with lib_files: project.lib_files + bodies.files
   return Read(project: done, next_id: bodies.next_id, reals: false)
 
@@ -220,7 +220,7 @@ type Cases
   diags: List<Diag>
 
 // Sekcja [test]: ustawienia sowa test. Bez niej 10 przypadków: funkcja może być wolna, a te wywołania są automatyczne.
-fn read_cases(entries: List<TomlEntry>) -> Cases
+fn read_cases(entries: List<load.toml.TomlEntry>) -> Cases
   var cases = 10
   var diags = []
   for e in entries
@@ -241,14 +241,14 @@ fn read_cases(entries: List<TomlEntry>) -> Cases
   return Cases(cases: cases, diags: diags)
 
 // Sekcja [program]: limity czasu i pamięci działającego programu. Tu są tylko błędy, wartości czyta lower.
-fn program_diags(toml: Map<String, List<TomlEntry>>) -> List<Diag>
+fn program_diags(toml: Map<String, List<load.toml.TomlEntry>>) -> List<Diag>
   var server = false
-  for e in section(toml, "resources")
-    if (toml_text(e.value, "type") as String or "") == "Server"
+  for e in load.toml.section(toml, "resources")
+    if (load.toml.toml_text(e.value, "type") as String or "") == "Server"
       server = true
   keys = ["max_seconds", "max_memory_mb", "max_request_seconds"]
   var diags = []
-  for e in section(toml, "program")
+  for e in load.toml.section(toml, "program")
     given = int_value(e.value)
     if not contains(keys, e.key)
       diags = diags + [toml_diag(e.line, Text(
@@ -267,9 +267,9 @@ fn program_diags(toml: Map<String, List<TomlEntry>>) -> List<Diag>
       ))]
   return diags
 
-fn int_value(value: TomlValue) -> Int
+fn int_value(value: load.toml.TomlValue) -> Int
   match value
-    TomlInt n => return n.value
+    load.toml.TomlInt n => return n.value
     _ => return 0
 
 type Sources
@@ -290,14 +290,14 @@ fn read_sources(before: Sources, place: String, dir: String, key: String, files:
         id = out.next_id
         out = out with reals: out.reals || has_real(source)
         match (parse(source, path, without_end(name, extension), key == "impl", is_tests, id))
-          syntax.ParsedFile p =>
+          syntax.parser.ParsedFile p =>
             if is_tests
               out = out with tests: out.tests + [p.file], next_id: p.next_id
             else
               out = out with files: out.files + [p.file], next_id: p.next_id
           Diag d => out = out with diags: out.diags + [d]
-      NotText => out = out with diags: out.diags + [Diag(file: path, line: 0, message: names.both(read_error(path, NotText, files)))]
-      FileError e => out = out with diags: out.diags + [Diag(file: path, line: 0, message: names.both(read_error(under(place, name), e, files)))]
+      NotText => out = out with diags: out.diags + [Diag(file: path, line: 0, message: names.text.both(read_error(path, NotText, files)))]
+      FileError e => out = out with diags: out.diags + [Diag(file: path, line: 0, message: names.text.both(read_error(under(place, name), e, files)))]
   return out
 
 // Funkcje z ciałem z tests/, np. atrapa serwera. Są zwykłym kodem, tylko program ich nie woła, więc przechodzą
@@ -306,7 +306,7 @@ fn with_helpers(read: Sources) -> Sources
   var known = empty_map()
   for f in read.files
     for p in item_places(f)
-      known = put(known, names.full(f, p.name), true)
+      known = put(known, names.env.full(f, p.name), true)
   var helpers = []
   var tests = []
   for f in read.tests
@@ -319,7 +319,7 @@ fn with_helpers(read: Sources) -> Sources
 // Ciało funkcji, która jest już w src/ albo w impl/, zgłosi check.
 fn is_helper(known: Map<String, Bool>, file: SourceFile, item: Item) -> Bool
   match item
-    FnDecl d => return d.body is Body && not has_key(known, names.full(file, d.name))
+    FnDecl d => return d.body is Body && not has_key(known, names.env.full(file, d.name))
     TypeDecl => return false
 
 // Ścieżka z sowa.toml bez `./` na początku: tak stoi w komunikatach.
@@ -333,10 +333,10 @@ fn clean(dir: String) -> String
       out = drop_prefix(out, "/")
   return out
 
-fn parse(source: String, path: String, module: String, is_impl: Bool, is_tests: Bool, id: Int) -> syntax.ParsedFile | Diag
+fn parse(source: String, path: String, module: String, is_impl: Bool, is_tests: Bool, id: Int) -> syntax.parser.ParsedFile | Diag
   if is_tests
-    return syntax.parse_tests(source, path, module, id)
-  return syntax.parse_file(source, path, module, is_impl, id)
+    return syntax.parser.parse_tests(source, path, module, id)
+  return syntax.parser.parse_file(source, path, module, is_impl, id)
 
 // Float i Money poza literałem z kropką biorą się z typu albo z funkcji.
 fn has_real(source: String) -> Bool
@@ -355,7 +355,7 @@ fn read_docs(root: String, dir: String, first_id: Int, files: Files) -> Docs
   var reals = false
   for name in walk(place, ".md", files)
     source = files.read(under(place, name)) as String or ""
-    read = read_doc(name, dir + "/" + name, source, id)
+    read = load.docs.read_doc(name, dir + "/" + name, source, id)
     id = read.next_id
     reals = reals || len(read.doc.blocks.filter(b => has_real(b.code))) > 0
     docs = docs + [read.doc]
@@ -365,16 +365,16 @@ fn read_docs(root: String, dir: String, first_id: Int, files: Files) -> Docs
 fn read_rules(paths: List<String>, root: String, files: Files) -> List<PathRule>
   for path in paths
     match files.read(under(root, path))
-      String source => return path_rules(source)
+      String source => return load.docs.path_rules(source)
       NotText => _ = path
       FileError => _ = path
   return []
 
 // Co leży pod każdym odcinkiem ścieżek `static`. Kończy się na pierwszym, który nie jest katalogiem.
-fn static_kinds(toml: Map<String, List<TomlEntry>>, impl_dir: String, root: String, files: Files) -> Map<String, PathKind>
+fn static_kinds(toml: Map<String, List<load.toml.TomlEntry>>, impl_dir: String, root: String, files: Files) -> Map<String, PathKind>
   var out = empty_map()
-  for e in section(toml, "resources") + section(toml, "resources.test")
-    path = toml_text(e.value, "static") as String or ""
+  for e in load.toml.section(toml, "resources") + load.toml.section(toml, "resources.test")
+    path = load.toml.toml_text(e.value, "static") as String or ""
     if starts_with(path, impl_dir + "/")
       var dir = impl_dir
       for x in split(drop_prefix(path, impl_dir + "/"), "/")
@@ -401,7 +401,7 @@ fn with_main_resources(project: Project) -> Project
   var toml = project.toml
   var place = 0
   for p in main_params(project.files)
-    shape = names.type_text(p.shape)
+    shape = names.text.type_text(p.shape)
     // W testach zegar i losowanie potrzebują ustawień (now, seed), żeby wynik był zawsze ten sam.
     if contains(["Terminal", "Window", "Speaker", "Threads", "Clock", "Random"], shape)
       toml = add_resource(toml, "resources", p.name, shape, place)
@@ -421,12 +421,12 @@ fn main_params(sources: List<SourceFile>) -> List<Param>
           TypeDecl => _ = item
   return []
 
-fn add_resource(toml: Map<String, List<TomlEntry>>, name: String, key: String, shape: String, place: Int) -> Map<String, List<TomlEntry>>
-  entries = section(toml, name)
+fn add_resource(toml: Map<String, List<load.toml.TomlEntry>>, name: String, key: String, shape: String, place: Int) -> Map<String, List<load.toml.TomlEntry>>
+  entries = load.toml.section(toml, name)
   if len(entries.filter(e => e.key == key)) > 0
     return toml
-  value = TomlTable(fields: [TomlField(name: "type", value: TomlText(text: shape))])
-  entry = TomlEntry(key: key, value: value, line: 0)
+  value = load.toml.TomlTable(fields: [load.toml.TomlField(name: "type", value: load.toml.TomlText(text: shape))])
+  entry = load.toml.TomlEntry(key: key, value: value, line: 0)
   var out = []
   for e in entries
     if len(out) == place
@@ -436,37 +436,39 @@ fn add_resource(toml: Map<String, List<TomlEntry>>, name: String, key: String, s
     out = out + [entry]
   return put(toml, name, out)
 
-fn sorted_sections(toml: Map<String, List<TomlEntry>>) -> Map<String, List<TomlEntry>>
+fn sorted_sections(toml: Map<String, List<load.toml.TomlEntry>>) -> Map<String, List<load.toml.TomlEntry>>
   var out = empty_map()
   for name in sort_by(keys(toml), k => k)
-    out = put(out, name, section(toml, name))
+    out = put(out, name, load.toml.section(toml, name))
   return out
 
-// Katalogi w src/: nazwa z src/orders/total.sowa stoi w reszcie programu jako orders.total. Definicje
-// z katalogu dostają nazwę z kropką, a następne etapy widzą zwykłe funkcje i typy.
+// Katalogi w src/: funkcja count z src/orders/status.sowa stoi w reszcie programu jako orders.status.count,
+// a typ Status, który nazywa się jak ten plik, jako orders.Status. Definicje z katalogu dostają nazwę
+// z kropką, a następne etapy widzą zwykłe funkcje i typy.
 
 fn attach_dirs(project: Project) -> Project | LoadError
   dirs = all_dirs(project.files)
-  // `{orders.total}` to odnośnik tylko wtedy, gdy jest katalog orders.
+  // `{orders.status.count}` to odnośnik tylko wtedy, gdy jest katalog orders.
   docs = project.docs.map(d => d with refs: d.refs.filter(r => is_reference(dirs, r.name)))
   diags = dir_problems(project)
   if len(diags) > 0
     return NotLoaded(diags: diags)
   if len(dirs) == 0
     return project with docs: docs
-  root_files = project.files.filter(f => names.dir_of(f) == "")
-  root = names_of(root_files, SpecFile, "")
-  var known = nothing_known()
-  for d in dirs
-    known = add_names(known, d, dir_names(project, d, root, root_files))
-  repeated = repeated_names(project, root, known)
+  root = load.naming.names_of(project.files.filter(f => names.env.file_place(f) == ""), load.naming.SpecFile, "")
+  var own = load.naming.nothing_known()
+  for place in distinct(sort_by(project.files.map(f => names.env.file_place(f)).filter(p => p != ""), p => p))
+    own = load.naming.add_names(own, place, file_names(project, place, root))
+  mains = main_types(project, own)
+  repeated = taken_types(own, mains) + repeated_names(project, root, own)
   if len(repeated) > 0
     return NotLoaded(diags: repeated)
+  known = with_dirs(project, dirs, own, mains)
   checked = project with docs: docs, dirs: dirs
   wrong = all_misused(known, checked)
   if len(wrong) > 0
     return NotLoaded(diags: wrong)
-  return qualify_all(known, checked)
+  return qualify_all(known, own, checked)
 
 fn is_reference(dirs: List<String>, name: String) -> Bool
   return not contains(name, ".") || contains(dirs, at(split(name, "."), 0))
@@ -506,20 +508,30 @@ type Place
 fn dir_problems(project: Project) -> List<Diag>
   var out = []
   var dirs = []
+  var bad = []
   for f in project.files
     for d in places_of(f)
       if not contains(dirs, d.path)
         out = out + place_problems(project, f, d)
         dirs = dirs + [d.path]
+    // Plik wprost w src/ nie wchodzi do nazwy, więc może nazywać się dowolnie. src/ i impl/ mają tę samą nazwę pliku.
+    parts = split(f.module, "/")
+    name = at(parts, len(parts) - 1)
+    if len(parts) > 1 && not load.naming.good_name(name) && not contains(bad, f.module)
+      bad = bad + [f.module]
+      out = out + [Diag(file: f.path, line: 0, message: Text(
+        en: "file name " + names.text.quote(name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+        pl: "nazwa pliku " + names.text.quote(name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+      ))]
   return out
 
 fn place_problems(project: Project, file: SourceFile, dir: Place) -> List<Diag>
   root = root_dir(project, file)
   var out = []
-  if not good_name(dir.name)
+  if not load.naming.good_name(dir.name)
     message = Text(
-      en: "directory name " + names.quote(dir.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
-      pl: "nazwa katalogu " + names.quote(dir.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+      en: "directory name " + names.text.quote(dir.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa katalogu " + names.text.quote(dir.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
     )
     out = out + [Diag(file: file.path, line: 0, message: message)]
   if dir.path == "rust" && any_rust(project)
@@ -530,7 +542,7 @@ fn place_problems(project: Project, file: SourceFile, dir: Place) -> List<Diag>
     out = out + [Diag(file: file.path, line: 0, message: message)]
   // Przy powtórzonym wpisie wystarczy pierwszy.
   var reported = false
-  for e in section(project.toml, "libraries")
+  for e in load.toml.section(project.toml, "libraries")
     if e.key == dir.path && not is_rust(e) && not reported
       out = out + [toml_diag(e.line, Text(
         en: e.key + " is also the directory " + root + "/" + e.key + "; give the library another name: " + free_entry(project, e),
@@ -546,36 +558,112 @@ fn root_dir(project: Project, file: SourceFile) -> String
     return project.impl_dir
   return project.src_dir
 
-fn dir_names(project: Project, dir: String, root: Names, root_files: List<SourceFile>) -> Names
-  own_files = project.files.filter(f => names.dir_of(f) == dir)
-  defined = names_of(own_files, AnyFile, "")
-  // Typy z src/ są potrzebne, żeby odróżnić je w unii od nowych wariantów.
-  all = names_of(own_files + root_files, AnyFile, "")
+// Nazwy z jednego pliku z katalogu: w nim samym stoją bez przedrostka.
+fn file_names(project: Project, place: String, root: load.nodes.Names) -> load.nodes.Names
+  own_files = project.files.filter(f => names.env.file_place(f) == place)
+  defined = load.naming.names_of(own_files, load.naming.AnyFile, "")
   var variants = empty_map()
-  for v in keys(all.variants)
-    // Nazwa z kropką w unii to typ z innego katalogu albo biblioteki.
-    if has_key(defined.variants, v) && not has_key(root.types, v) && not contains(v, ".")
-      variants = put(variants, v, try_variant(all, v))
-  return defined with variants: variants, dir: Named(name: project.src_dir + "/" + on_disk(dir))
+  for v in keys(defined.variants)
+    // Nazwa w unii to nowy wariant, chyba że jest typem wprost z src/ albo ma kropkę, czyli jest z innego pliku albo biblioteki.
+    if not has_key(root.types, v) && not contains(v, ".")
+      variants = put(variants, v, try_variant(defined, v))
+  var short = empty_map()
+  for name in keys(defined.types) + keys(variants)
+    full = names.env.joined(place, name)
+    if full != place + "." + name
+      short = put(short, name, full)
+  return defined with variants: variants, dir: Named(name: at(own_files, 0).path), short: short
 
-fn try_variant(all: Names, name: String) -> OwnVariant
-  return get(all.variants, name) as OwnVariant or OwnVariant(public: true, owner: "")
+// Typ albo wariant, który nazywa się jak swój plik, więc w kodzie stoi wprost po nazwie katalogu.
+type MainType
+  dir: String
+  file: String
+  name: String
+  path: String
+  line: Int
 
-fn repeated_names(project: Project, root: Names, known: Known) -> List<Diag>
+fn main_types(project: Project, own: load.nodes.Known) -> List<MainType>
+  var out = []
+  for place in keys(own.places)
+    there = load.naming.find_names(own, place) as load.nodes.Names or load.naming.no_names()
+    dir = names.env.prefix_of(place)
+    for name in sort_by(keys(there.short), n => n)
+      found = type_place(project.files.filter(f => names.env.file_place(f) == place), name)
+      out = out + [MainType(dir: dir, file: drop_prefix(place, dir + "."), name: name, path: found.file, line: found.line)]
+  return out
+
+// Miejsce, w którym plik definiuje typ albo wariant.
+type TypePlace
+  file: String
+  line: Int
+
+fn type_place(files: List<SourceFile>, name: String) -> TypePlace
+  for f in files
+    types = f.items.filter(i => i is TypeDecl)
+    for p in item_places(f with items: types) + term_places(f)
+      if p.name == name
+        return TypePlace(file: f.path, line: p.line)
+  return TypePlace(file: "", line: 0)
+
+// Skróconą nazwę zajął drugi plik o podobnej nazwie (in_voice i invoice) albo plik o nazwie katalogu.
+fn taken_types(own: load.nodes.Known, mains: List<MainType>) -> List<Diag>
+  var taken = empty_map()
+  var out = []
+  for m in mains
+    full = m.dir + "." + m.name
+    there = load.naming.find_names(own, m.dir) as load.nodes.Names or load.naming.no_names()
+    if load.nodes.type_public(there, m.name) is Bool
+      taken = put(taken, full, dir_name(there))
+    match get(taken, full)
+      String path => out = out + [Diag(file: m.path, line: m.line, message: Text(
+        en: full + " is already in " + path + "; use another name",
+        pl: full + " jest już w " + path + "; zmień nazwę",
+      ))]
+      NoKey => taken = put(taken, full, m.path)
+  return out
+
+fn dir_name(there: load.nodes.Names) -> String
+  match there.dir
+    Named d => return d.name
+    NoName => return ""
+
+// To, co można napisać po nazwie pliku albo katalogu. W katalogu są typy, które nazywają się jak ich plik.
+fn with_dirs(project: Project, dirs: List<String>, own: load.nodes.Known, mains: List<MainType>) -> load.nodes.Known
+  places = distinct(sort_by(keys(own.places) + dirs, p => p))
+  var out = load.naming.nothing_known()
+  for place in places
+    empty = load.naming.no_names() with dir: Named(name: project.src_dir + "/" + on_disk(place))
+    there = load.naming.find_names(own, place) as load.nodes.Names or empty
+    var types = there.types
+    var variants = there.variants
+    for m in mains.filter(m => m.dir == place)
+      from = load.naming.find_names(own, place + "." + m.file) as load.nodes.Names or empty
+      match get(from.variants, m.name)
+        load.nodes.OwnVariant v => variants = put(variants, m.name, load.nodes.OwnVariant(public: v.public, owner: m.file + "." + v.owner))
+        NoKey => types = put(types, m.name, true)
+    inside = places.filter(p => names.env.prefix_of(p) == place).map(p => drop_prefix(p, place + "."))
+    out = load.naming.add_names(out, place, there with types: types, variants: variants, inside: inside)
+  return out
+
+fn try_variant(all: load.nodes.Names, name: String) -> load.nodes.OwnVariant
+  return get(all.variants, name) as load.nodes.OwnVariant or load.nodes.OwnVariant(public: true, owner: "")
+
+fn repeated_names(project: Project, root: load.nodes.Names, known: load.nodes.Known) -> List<Diag>
   var out = []
   for f in project.files
-    d = names.dir_of(f)
+    d = names.env.file_place(f)
     if d != ""
-      own = find_names(known, d) as Names or no_names()
+      own = load.naming.find_names(known, d) as load.nodes.Names or load.naming.no_names()
+      dir = on_disk(names.env.prefix_of(d))
       end = Text(
-        en: " is already directly in " + project.src_dir + "/, so in directory " + on_disk(d) + " it needs another name",
-        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + on_disk(d) + " musi nazywać się inaczej",
+        en: " is already directly in " + project.src_dir + "/, so in directory " + dir + " it needs another name",
+        pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + dir + " musi nazywać się inaczej",
       )
       for p in item_places(f)
-        if is_public(root, p.name)
-          out = out + [Diag(file: f.path, line: p.line, message: names.with_start(p.name, end))]
+        if load.naming.is_public(root, p.name)
+          out = out + [Diag(file: f.path, line: p.line, message: names.text.with_start(p.name, end))]
       for p in term_places(f)
-        if is_public(root, p.name) && has_key(own.variants, p.name)
+        if load.naming.is_public(root, p.name) && has_key(own.variants, p.name)
           out = out + [Diag(file: f.path, line: p.line, message: Text(
             en: "variant " + p.name + end.en,
             pl: "wariant " + p.name + end.pl,
@@ -606,38 +694,37 @@ fn term_places(file: SourceFile) -> List<DocMark>
       FnDecl => out = out
   return out
 
-fn all_misused(known: Known, project: Project) -> List<Diag>
+fn all_misused(known: load.nodes.Known, project: Project) -> List<Diag>
   var out = []
   for f in project.files + project.tests
-    out = out + foreign_variants(known, f) + misused(known, f.path, file_nodes(f))
+    out = out + load.naming.foreign_variants(known, f) + load.naming.misused(known, f.path, load.nodes.file_nodes(f))
   for d in project.docs
     for b in d.blocks
       match b.steps
-        DocBody s => out = out + misused(known, project.docs_dir + "/" + d.rel, steps_nodes(s.steps))
+        DocBody s => out = out + load.naming.misused(known, project.docs_dir + "/" + d.rel, load.nodes.steps_nodes(s.steps))
         DocError => out = out
   return sort_by(sort_by(out, d => d.line), d => d.file)
 
-fn qualify_all(known: Known, project: Project) -> Project
-  pass = Qualify(known: known)
-  var docs = change_docs(pass, project.docs)
-  return project with files: project.files.map(f => qualify(pass, known, f)), tests: project.tests.map(f => qualify(pass, known, f)), docs: docs
+// `own` to pliki, których własne nazwy dostają przedrostek; przy bibliotekach nie ma żadnych.
+fn qualify_all(known: load.nodes.Known, own: load.nodes.Known, project: Project) -> Project
+  pass = load.nodes.Qualify(known: known)
+  docs = change_docs(pass, project.docs).map(d => d with refs: d.refs.map(r => r with name: load.naming.short_name(known, r.name)))
+  return project with files: project.files.map(f => qualify(pass, own, f)), tests: project.tests.map(f => qualify(pass, own, f)), docs: docs
 
-fn change_docs(pass: Pass, docs: List<DocFile>) -> List<DocFile>
+fn change_docs(pass: load.nodes.Pass, docs: List<DocFile>) -> List<DocFile>
   return docs.map(d => d with blocks: d.blocks.map(b => b with steps: change_doc(pass, b.steps)))
 
-fn change_doc(pass: Pass, steps: DocSteps) -> DocSteps
+fn change_doc(pass: load.nodes.Pass, steps: DocSteps) -> DocSteps
   match steps
-    DocBody b => return DocBody(steps: change_steps(pass, b.steps))
+    DocBody b => return DocBody(steps: load.nodes.change_steps(pass, b.steps))
     DocError => return steps
 
-fn qualify(pass: Pass, known: Known, file: SourceFile) -> SourceFile
-  changed = change_file(pass, file)
-  // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
-  match find_names(known, names.dir_of(file))
-    Names own =>
-      if own.dir is NoName
-        return changed
-      return change_file(Rename(place: names.dir_of(file), own: own, links: empty_map()), changed)
+fn qualify(pass: load.nodes.Pass, own: load.nodes.Known, file: SourceFile) -> SourceFile
+  changed = load.nodes.change_file(pass, file)
+  place = names.env.file_place(file)
+  // W tests/ może być plik, którego nie ma w src/, np. z samymi blokami `test`.
+  match load.naming.find_names(own, place)
+    load.nodes.Names here => return load.nodes.change_file(load.nodes.Rename(place: place, own: here, links: empty_map()), changed)
     NoKey => return changed
 
 // Biblioteki z [libraries]. Kopie ich funkcji i typów dostają nazwy z kropką i trafiają do lib_files,
@@ -655,7 +742,7 @@ type Part
 
 // Wpis z [libraries] i numer jego biblioteki na liście wczytanych.
 type LibraryUse
-  entry: TomlEntry
+  entry: load.toml.TomlEntry
   lib: Int
 
 type Uses
@@ -668,10 +755,10 @@ type Wanted
   users: List<LibraryUse>
 
 // Adres repozytorium albo katalog. path to ścieżka od aplikacji, która leży w root.
-fn origin_of(entry: TomlEntry, root: String, path: String) -> String
-  match git_library(entry)
-    GitLibrary g => return same_url(g.url)
-    GitError => return plain(under(root, path))
+fn origin_of(entry: load.toml.TomlEntry, root: String, path: String) -> String
+  match load.gitlib.git_library(entry)
+    load.gitlib.GitLibrary g => return load.gitlib.same_url(g.url)
+    load.gitlib.GitError => return plain(under(root, path))
 
 fn attach_libraries(read: Read, files: Files) -> Read | LoadError
   app = read.project
@@ -733,7 +820,7 @@ type Parts
 fn read_parts(app: Project, first_id: Int, files: Files) -> Parts
   var out = Parts(parts: [], own: Uses(list: [], diags: []), next_id: first_id)
   var before = []
-  for e in section(app.toml, "libraries")
+  for e in load.toml.section(app.toml, "libraries")
     wrong = wrong_key(app, e, before)
     before = before + [e.key]
     if len(wrong) > 0
@@ -752,7 +839,7 @@ fn add_diags(uses: Uses, diags: List<Diag>) -> Uses
   return uses with diags: uses.diags + diags
 
 // Błąd wpisu, który widać bez zaglądania do biblioteki. before to klucze wpisów nad nim.
-fn wrong_key(project: Project, entry: TomlEntry, before: List<String>) -> List<Diag>
+fn wrong_key(project: Project, entry: load.toml.TomlEntry, before: List<String>) -> List<Diag>
   if contains(before, entry.key)
     message = Text(
       en: "[libraries] " + entry.key + " repeats; if it is another library, write " + free_entry(project, entry),
@@ -775,7 +862,7 @@ fn find_part(parts: List<Part>, origin: String) -> Int | NoKey
   return NoKey
 
 // Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
-fn add_use(uses: Uses, entry: TomlEntry, lib: Int) -> Uses
+fn add_use(uses: Uses, entry: load.toml.TomlEntry, lib: Int) -> Uses
   same = uses.list.filter(u => u.lib == lib)
   done = uses with list: uses.list + [LibraryUse(entry: entry, lib: lib)]
   if len(same) == 0
@@ -817,7 +904,7 @@ fn part_uses(root: String, parts: List<Part>, user: Int, before: List<Wanted>) -
   part = at(parts, user)
   var out = PartUses(uses: Uses(list: [], diags: []), wanted: before)
   var keys_before = []
-  for e in section(part.project.toml, "libraries")
+  for e in load.toml.section(part.project.toml, "libraries")
     wrong = wrong_key(part.project, e, keys_before)
     keys_before = keys_before + [e.key]
     form = wrong_source(part, e)
@@ -839,12 +926,12 @@ fn part_uses(root: String, parts: List<Part>, user: Int, before: List<Wanted>) -
             out = out with uses: add_use(out.uses, e, i)
   return out
 
-fn wrong_source(part: Part, entry: TomlEntry) -> Text
+fn wrong_source(part: Part, entry: load.toml.TomlEntry) -> Text
   form = wrong_form(entry)
   match branch_of(entry)
-    GitLibrary g => return only_released(g)
+    load.gitlib.GitLibrary g => return only_released(g)
     NoKey => _ = form
-  if form.en != "" || is_git(entry) || not starts_with(part.origin, "https://")
+  if form.en != "" || load.gitlib.is_git(entry) || not starts_with(part.origin, "https://")
     return form
   path = checked_dir(entry).path
   return Text(
@@ -877,7 +964,7 @@ fn joined(base: String, path: String) -> String
 
 type Pinned
   user: Int
-  lib: GitLibrary
+  lib: load.gitlib.GitLibrary
 
 // Dlaczego wpis aplikacji nie wystarcza bibliotekom, które używają tej samej biblioteki.
 fn unmet(app: Project, own: List<LibraryUse>, parts: List<Part>, want: Wanted) -> List<Diag>
@@ -885,35 +972,35 @@ fn unmet(app: Project, own: List<LibraryUse>, parts: List<Part>, want: Wanted) -
   here = entry_of(own, parts, want.origin)
   var pins = []
   for u in want.users
-    match git_library(u.entry)
-      GitLibrary g => pins = pins + [Pinned(user: u.lib, lib: g)]
-      GitError => _ = u
+    match load.gitlib.git_library(u.entry)
+      load.gitlib.GitLibrary g => pins = pins + [Pinned(user: u.lib, lib: g)]
+      load.gitlib.GitError => _ = u
   if len(pins) == 0
     // Biblioteka z katalogu nie ma wersji.
-    if here is TomlEntry
+    if here is load.toml.TomlEntry
       return []
     return [missing_dir(app, own, parts, first)]
   start = at(pins, 0)
   var name = own_key(first.entry)
   match here
-    TomlEntry e => name = e.key
+    load.toml.TomlEntry e => name = e.key
     NoKey => _ = name
   var need = start
   for x in pins
-    if series(x.lib.version) != series(start.lib.version)
-      place = here as TomlEntry or at(own, x.user).entry
+    if load.gitlib.series(x.lib.version) != load.gitlib.series(start.lib.version)
+      place = here as load.toml.TomlEntry or at(own, x.user).entry
       return [different_series(place, name, own, start, x)]
-    if newer(x.lib.version, need.lib.version)
+    if load.gitlib.newer(x.lib.version, need.lib.version)
       need = x
   user = at(own, need.user).entry
   again = "sowa add " + need.lib.url + " " + need.lib.version
-  entry = here as TomlEntry or return [library_diag(user, Text(
+  entry = here as load.toml.TomlEntry or return [library_diag(user, Text(
     en: "it uses " + name + " " + need.lib.version + ", and sowa.toml does not have it; run " + again,
     pl: "używa " + name + " " + need.lib.version + ", a nie ma jej w sowa.toml; uruchom " + again,
   ))]
-  have = git_library(entry) as GitLibrary or return []
-  if not enough(have.version, need.lib.version)
-    newest = series(need.lib.version)
+  have = load.gitlib.git_library(entry) as load.gitlib.GitLibrary or return []
+  if not load.gitlib.enough(have.version, need.lib.version)
+    newest = load.gitlib.series(need.lib.version)
     return [library_diag(entry, Text(
       en: user.key + " needs version " + need.lib.version + " or a newer " + newest + ", and this is " + have.version + "; run " + again,
       pl: user.key + " potrzebuje wersji " + need.lib.version + " albo nowszej " + newest + ", a tu jest " + have.version + "; uruchom " + again,
@@ -927,7 +1014,7 @@ fn unmet(app: Project, own: List<LibraryUse>, parts: List<Part>, want: Wanted) -
       ))]
   return []
 
-fn entry_of(own: List<LibraryUse>, parts: List<Part>, origin: String) -> TomlEntry | NoKey
+fn entry_of(own: List<LibraryUse>, parts: List<Part>, origin: String) -> load.toml.TomlEntry | NoKey
   i = try find_part(parts, origin)
   return at(own, i).entry
 
@@ -938,13 +1025,13 @@ fn missing_dir(app: Project, own: List<LibraryUse>, parts: List<Part>, user: Lib
   from_app = dir_text(dir with path: joined(at(parts, user.lib).path, dir.path))
   var entry = name + " = { " + from_app + " }"
   if contains(used, name)
-    entry = other_key(name, used) + " = { " + from_app + ", name = " + names.quote(name) + " }"
+    entry = other_key(name, used) + " = { " + from_app + ", name = " + names.text.quote(name) + " }"
   return library_diag(at(own, user.lib).entry, Text(
     en: "it uses the library " + name + ", and sowa.toml does not have it; add " + entry,
     pl: "używa biblioteki " + name + ", a nie ma jej w sowa.toml; dopisz " + entry,
   ))
 
-fn different_series(place: TomlEntry, name: String, own: List<LibraryUse>, first: Pinned, other: Pinned) -> Diag
+fn different_series(place: load.toml.TomlEntry, name: String, own: List<LibraryUse>, first: Pinned, other: Pinned) -> Diag
   a = at(own, first.user).entry.key
   b = at(own, other.user).entry.key
   one = first.lib.version
@@ -1037,7 +1124,7 @@ type Linked
 fn link(project: Project, all: List<Dep>) -> Linked
   var libs = []
   var copies = project.lib_files
-  var known = nothing_known()
+  var known = load.naming.nothing_known()
   var builtin = empty_map()
   for d in all
     own = library_names(d.lib.proj)
@@ -1047,28 +1134,28 @@ fn link(project: Project, all: List<Dep>) -> Linked
       for name in other_calls(copy, own, d.links)
         if not has_key(builtin, name)
           builtin = put(builtin, name, d.place)
-      copies = copies + [change_file(Rename(place: d.place, own: own, links: d.links), copy)]
+      copies = copies + [load.nodes.change_file(load.nodes.Rename(place: d.place, own: own, links: d.links), copy)]
     if d.listed
       libs = libs + [d.lib]
-      known = add_names(known, d.place, own)
+      known = load.naming.add_names(known, d.place, own)
   if len(libs) == 0
     return Linked(project: project, diags: [])
   done = project with libs: libs, lib_files: copies
   diags = by_place(hidden_builtins(project, builtin) + all_misused(known, done))
   if len(diags) > 0
     return Linked(project: done, diags: diags)
-  return Linked(project: qualify_all(known, done), diags: [])
+  return Linked(project: qualify_all(known, load.naming.nothing_known(), done), diags: [])
 
 // Wywołania funkcji, których biblioteka nie ma ani u siebie, ani w innych bibliotekach: to funkcje wbudowane.
-fn other_calls(file: SourceFile, own: Names, links: Map<String, String>) -> List<String>
+fn other_calls(file: SourceFile, own: load.nodes.Names, links: Map<String, String>) -> List<String>
   var out = []
-  for n in file_nodes(file)
+  for n in load.nodes.file_nodes(file)
     match n
-      ExprNode e =>
+      load.nodes.ExprNode e =>
         match e.expr.kind
           Call c =>
-            in_library = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || has_key(links, names.library_of(c.name))
-            if not in_library && not starts_with(c.name, rust_call())
+            in_library = has_key(own.fns, c.name) || load.nodes.type_public(own, c.name) is Bool || has_key(links, names.env.library_of(c.name))
+            if not in_library && not starts_with(c.name, load.rustlib.rust_call())
               out = out + [c.name]
           _ => _ = n
       _ => _ = n
@@ -1091,15 +1178,15 @@ fn hidden_builtins(project: Project, builtin: Map<String, String>) -> List<Diag>
         TypeDecl => _ = item
   return out
 
-fn library_names(project: Project) -> Names
-  own = names_of(project.files, ModuleFile(module: project.name), project.name)
+fn library_names(project: Project) -> load.nodes.Names
+  own = load.naming.names_of(project.files, load.naming.ModuleFile(module: project.name), project.name)
   if len(project.libs) == 0
     return own
   // Typ z innej biblioteki w unii nie jest nowym wariantem.
   others = project.libs.map(l => code_name(l.name, l.proj))
   var variants = empty_map()
   for v in keys(own.variants)
-    if not contains(others, names.library_of(v))
+    if not contains(others, names.env.library_of(v))
       variants = put(variants, v, try_variant(own, v))
   return own with variants: variants
 
@@ -1126,7 +1213,7 @@ fn app_of(root: String, files: Files) -> LibraryPlace | NoKey
     return NoKey
   app = first_parts(parts, count)
   for e in git_entries(app, files)
-    if plain(under(app, git_place(e))) == plain(root)
+    if plain(under(app, load.gitlib.git_place(e))) == plain(root)
       return LibraryPlace(app: app, key: e.key)
   return NoKey
 
@@ -1139,9 +1226,9 @@ fn first_parts(parts: List<String>, count: Int) -> String
     return "."
   return join(out, "/")
 
-fn git_entries(root: String, files: Files) -> List<TomlEntry>
-  toml = read_toml(root, files) as Map<String, List<TomlEntry>> or return []
-  return section(toml, "libraries").filter(e => is_git(e))
+fn git_entries(root: String, files: Files) -> List<load.toml.TomlEntry>
+  toml = read_toml(root, files) as Map<String, List<load.toml.TomlEntry>> or return []
+  return load.toml.section(toml, "libraries").filter(e => load.gitlib.is_git(e))
 
 fn library_in(place: LibraryPlace, files: Files) -> Project | LoadError
   match load(place.app, files)
@@ -1163,29 +1250,29 @@ fn plain(path: String) -> String
   return join(out, "/")
 
 // Jak biblioteka nazywa się u siebie: `name`, a bez niego klucz.
-fn own_key(entry: TomlEntry) -> String
-  return toml_text(entry.value, "name") as String or entry.key
+fn own_key(entry: load.toml.TomlEntry) -> String
+  return load.toml.toml_text(entry.value, "name") as String or entry.key
 
 // Biblioteka w Ruście stoi w kodzie za `rust.`, więc nie zajmuje swojej nazwy.
-fn is_rust(entry: TomlEntry) -> Bool
+fn is_rust(entry: load.toml.TomlEntry) -> Bool
   dir = library_dir(entry) as LibraryDir or return false
   return dir.rust
 
 // Czy program używa biblioteki w Ruście: wtedy `rust` jest zajęte.
 fn any_rust(project: Project) -> Bool
-  return len(section(project.toml, "libraries").filter(e => is_rust(e))) > 0
+  return len(load.toml.section(project.toml, "libraries").filter(e => is_rust(e))) > 0
 
 // Czy nazwę ma w aplikacji coś poza wpisem `entry`: katalog w src/, inna biblioteka albo `rust.`.
-fn taken(project: Project, entry: TomlEntry, name: String) -> Bool
-  others = section(project.toml, "libraries").filter(x => x.line != entry.line && (x.key == name || own_key(x) == name))
+fn taken(project: Project, entry: load.toml.TomlEntry, name: String) -> Bool
+  others = load.toml.section(project.toml, "libraries").filter(x => x.line != entry.line && (x.key == name || own_key(x) == name))
   in_code = not is_rust(entry) && (contains(project.dirs, name) || (name == "rust" && any_rust(project)))
   return in_code || len(others) > 0
 
 // Wpis z inną nazwą dla biblioteki, której nazwa jest zajęta: `sales_lib = { path = "../sales", name = "sales" }`.
-fn free_entry(project: Project, entry: TomlEntry) -> String
+fn free_entry(project: Project, entry: load.toml.TomlEntry) -> String
   name = own_key(entry)
   dir = library_dir(entry) as LibraryDir or LibraryDir(rust: false, path: "...", git: "")
-  return other_key(name, section(project.toml, "libraries").map(x => x.key)) + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
+  return other_key(name, load.toml.section(project.toml, "libraries").map(x => x.key)) + " = { " + dir_text(dir) + ", name = " + names.text.quote(name) + " }"
 
 // Pierwsza wolna nazwa dla biblioteki name: sales_lib, sales_lib2 i tak dalej.
 fn other_key(name: String, used: List<String>) -> String
@@ -1197,10 +1284,10 @@ fn other_key(name: String, used: List<String>) -> String
     i = i + 1
   return key
 
-fn library_diag(entry: TomlEntry, message: Text) -> Diag
-  return toml_diag(entry.line, names.with_start("[libraries] " + entry.key + ": ", message))
+fn library_diag(entry: load.toml.TomlEntry, message: Text) -> Diag
+  return toml_diag(entry.line, names.text.with_start("[libraries] " + entry.key + ": ", message))
 
-fn library_error(entry: TomlEntry, message: Text) -> LoadError
+fn library_error(entry: load.toml.TomlEntry, message: Text) -> LoadError
   return NotLoaded(diags: [library_diag(entry, message)])
 
 // Katalog biblioteki z wpisu: `path = "…"`, gdy jej kod jest w Ruście, `rust = "…"`, a przy `git = "…"` miejsce w .sowa/libs/.
@@ -1210,32 +1297,32 @@ type LibraryDir
   path: String
   git: String
 
-fn library_dir(entry: TomlEntry) -> LibraryDir | NoKey
-  if is_git(entry)
-    place = git_place(entry)
-    match git_library(entry)
-      GitLibrary g => return LibraryDir(rust: false, path: place, git: git_text(g))
-      GitError => return LibraryDir(rust: false, path: place, git: "")
-  match toml_text(entry.value, "path")
+fn library_dir(entry: load.toml.TomlEntry) -> LibraryDir | NoKey
+  if load.gitlib.is_git(entry)
+    place = load.gitlib.git_place(entry)
+    match load.gitlib.git_library(entry)
+      load.gitlib.GitLibrary g => return LibraryDir(rust: false, path: place, git: load.gitlib.git_text(g))
+      load.gitlib.GitError => return LibraryDir(rust: false, path: place, git: "")
+  match load.toml.toml_text(entry.value, "path")
     String path => return LibraryDir(rust: false, path: path, git: "")
-    NoKey => return LibraryDir(rust: true, path: try toml_text(entry.value, "rust"), git: "")
+    NoKey => return LibraryDir(rust: true, path: try load.toml.toml_text(entry.value, "rust"), git: "")
 
 fn dir_text(dir: LibraryDir) -> String
   if dir.git != ""
     return dir.git
   if dir.rust
-    return "rust = " + names.quote(dir.path)
-  return "path = " + names.quote(dir.path)
+    return "rust = " + names.text.quote(dir.path)
+  return "path = " + names.text.quote(dir.path)
 
 // Katalog z wpisu, który nie ma innych pól niż name. Pusta ścieżka to zły wpis. Pola wpisu z gita sprawdza git_library.
-fn checked_dir(entry: TomlEntry) -> LibraryDir
+fn checked_dir(entry: load.toml.TomlEntry) -> LibraryDir
   bad = LibraryDir(rust: false, path: "", git: "")
   match entry.value
-    TomlTable t =>
+    load.toml.TomlTable t =>
       dir = library_dir(entry) as LibraryDir or return bad
       if dir.git != ""
         return dir
-      if len(t.fields) > 1 && (len(t.fields) > 2 || toml_text(entry.value, "name") is NoKey)
+      if len(t.fields) > 1 && (len(t.fields) > 2 || load.toml.toml_text(entry.value, "name") is NoKey)
         return bad
       var path = dir.path
       while without_end(path, "/") != path
@@ -1244,13 +1331,13 @@ fn checked_dir(entry: TomlEntry) -> LibraryDir
     _ => return bad
 
 // Dlaczego wpis jest zły; pusty tekst, gdy wskazuje katalog albo wersję z gita.
-fn wrong_form(entry: TomlEntry) -> Text
-  if is_git(entry)
-    match git_library(entry)
-      BadLibrary e => return e.message
-      GitLibrary => return names.no_text()
+fn wrong_form(entry: load.toml.TomlEntry) -> Text
+  if load.gitlib.is_git(entry)
+    match load.gitlib.git_library(entry)
+      load.gitlib.BadLibrary e => return e.message
+      load.gitlib.GitLibrary => return names.text.no_text()
   if checked_dir(entry).path != ""
-    return names.no_text()
+    return names.text.no_text()
   return Text(
     en: "give the library directory: " + entry.key + " = { path = \"../" + entry.key + "\" }",
     pl: "podaj katalog biblioteki: " + entry.key + " = { path = \"../" + entry.key + "\" }",
@@ -1260,14 +1347,14 @@ type LibraryRead
   part: Part
   next_id: Int
 
-fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
+fn read_library(project: Project, entry: load.toml.TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
   wrong = wrong_form(entry)
   if wrong.en != ""
     return library_error(entry, wrong)
-  match git_library(entry)
-    GitError => return read_checked(project, entry, first_id, files)
-    GitLibrary g =>
-      path = git_place(entry)
+  match load.gitlib.git_library(entry)
+    load.gitlib.GitError => return read_checked(project, entry, first_id, files)
+    load.gitlib.GitLibrary g =>
+      path = load.gitlib.git_place(entry)
       root = plain(under(project.root, path))
       // Program w Sowie nie uruchomi gita, więc pierwszy raz źródła pobiera kompilator w Ruście.
       if files.list(root) is not List<String>
@@ -1277,8 +1364,8 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
         ))
       if not is_project(root, files)
         return library_error(entry, Text(en: "there is no " + path + "/sowa.toml", pl: "nie ma " + path + "/sowa.toml"))
-      match verified(root, path, g, files)
-        BadLibrary e => return library_error(entry, e.message)
+      match load.gitlib.verified(root, path, g, files)
+        load.gitlib.BadLibrary e => return library_error(entry, e.message)
         List known =>
           read = try read_checked(project, entry, first_id, files)
           // Kod spoza policzonych plików, np. przy src = "../..", nie byłby objęty hashem.
@@ -1290,7 +1377,7 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
               ))
           return read
 
-fn read_checked(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
+fn read_checked(project: Project, entry: load.toml.TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
   path = checked_dir(entry).path
   root = plain(under(project.root, path))
   if not is_project(root, files)
@@ -1311,7 +1398,7 @@ fn read_checked(project: Project, entry: TomlEntry, first_id: Int, files: Files)
       return LibraryRead(part: part, next_id: r.next_id)
 
 // Dlaczego wpis projektu źle nazywa bibliotekę lib; pusty tekst, gdy dobrze.
-fn wrongly_named(project: Project, entry: TomlEntry, lib: Project) -> Text
+fn wrongly_named(project: Project, entry: load.toml.TomlEntry, lib: Project) -> Text
   dir = checked_dir(entry)
   other = wrong_language(entry, dir, lib.rust is not NoRust, lib.name)
   if other.en != ""
@@ -1319,9 +1406,9 @@ fn wrongly_named(project: Project, entry: TomlEntry, lib: Project) -> Text
   return wrong_name(project, entry, lib.name, dir)
 
 // Kod w Ruście ma być widać we wpisie, bo kompilator go nie sprawdza.
-fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool, lib_name: String) -> Text
+fn wrong_language(entry: load.toml.TomlEntry, dir: LibraryDir, rust: Bool, lib_name: String) -> Text
   if dir.rust == rust
-    return names.no_text()
+    return names.text.no_text()
   if dir.git != ""
     sample = lib_name + " = { rust = \"../" + lib_name + "\" }"
     return Text(
@@ -1329,8 +1416,8 @@ fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool, lib_name: Strin
       pl: "biblioteka z kodem w Ruście nie może być jeszcze z gita, bo rust/Cargo.toml nikt nie sprawdza; wskaż jej katalog: " + sample,
     )
   var name = ""
-  match toml_text(entry.value, "name")
-    String n => name = ", name = " + names.quote(n)
+  match load.toml.toml_text(entry.value, "name")
+    String n => name = ", name = " + names.text.quote(n)
     NoKey => name = ""
   right = entry.key + " = { " + dir_text(dir with rust: rust) + name + " }"
   if rust
@@ -1343,18 +1430,18 @@ fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool, lib_name: Strin
     pl: "biblioteka w " + dir.path + " nie ma rust/Cargo.toml, więc jest w Sowie; napisz " + right,
   )
 
-fn wrong_name(project: Project, entry: TomlEntry, name: String, dir: LibraryDir) -> Text
+fn wrong_name(project: Project, entry: load.toml.TomlEntry, name: String, dir: LibraryDir) -> Text
   start = Text(en: "the library in " + dir.path + " is named " + name, pl: "biblioteka w " + dir.path + " nazywa się " + name)
   plain_entry = name + " = { " + dir_text(dir) + " }"
-  if toml_text(entry.value, "name") is NoKey
+  if load.toml.toml_text(entry.value, "name") is NoKey
     if name == entry.key
-      return names.no_text()
+      return names.text.no_text()
     message = Text(
       en: start.en + ", and in [libraries] it must have the same name",
       pl: start.pl + ", a w [libraries] musi mieć tę samą nazwę",
     )
     if taken(project, entry, name)
-      renamed = entry.key + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
+      renamed = entry.key + " = { " + dir_text(dir) + ", name = " + names.text.quote(name) + " }"
       return Text(
         en: message.en + "; " + name + " is already taken, so write " + renamed,
         pl: message.pl + "; " + name + " jest już zajęte, więc napisz " + renamed,
@@ -1370,12 +1457,12 @@ fn wrong_name(project: Project, entry: TomlEntry, name: String, dir: LibraryDir)
       en: "another name is only for conflicts, and " + name + " is free; write " + plain_entry,
       pl: "inną nazwę daje się tylko przy konflikcie, a " + name + " jest wolne; napisz " + plain_entry,
     )
-  if not good_name(entry.key)
+  if not load.naming.good_name(entry.key)
     return Text(
-      en: "library name " + names.quote(entry.key) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
-      pl: "nazwa biblioteki " + names.quote(entry.key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+      en: "library name " + names.text.quote(entry.key) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa biblioteki " + names.text.quote(entry.key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
     )
-  return names.no_text()
+  return names.text.no_text()
 
 fn is_library(project: Project) -> Bool
   return not_library(project).en == ""
@@ -1391,7 +1478,7 @@ fn not_library(project: Project) -> Text
       en: "there is no " + project.src_dir + "/" + project.name + ".sowa with what the library provides",
       pl: "nie ma " + project.src_dir + "/" + project.name + ".sowa z tym, co biblioteka udostępnia",
     )
-  return names.no_text()
+  return names.text.no_text()
 
 fn has_main(file: SourceFile) -> Bool
   for item in file.items
@@ -1406,17 +1493,17 @@ fn is_main_file(project: Project, file: SourceFile) -> Bool
   return not file.is_impl && file.module == project.name
 
 // Gałąź z wpisu; NoKey, gdy wpis wskazuje co innego albo jest zły.
-fn branch_of(entry: TomlEntry) -> GitLibrary | NoKey
-  lib = git_library(entry) as GitLibrary or return NoKey
-  if is_branch(lib)
+fn branch_of(entry: load.toml.TomlEntry) -> load.gitlib.GitLibrary | NoKey
+  lib = load.gitlib.git_library(entry) as load.gitlib.GitLibrary or return NoKey
+  if load.gitlib.is_branch(lib)
     return lib
   return NoKey
 
 fn unreleased(project: Project) -> List<Diag>
   var out = []
-  for e in section(project.toml, "libraries")
+  for e in load.toml.section(project.toml, "libraries")
     match branch_of(e)
-      GitLibrary g =>
+      load.gitlib.GitLibrary g =>
         out = out + [library_diag(e, Text(
           en: "branch " + g.version + " is only for development, because its code can change any time; write a released version: sowa add " + g.url,
           pl: "gałąź " + g.version + " jest tylko na czas pracy, bo jej kod może się w każdej chwili zmienić; wpisz wydaną wersję: sowa add " + g.url,
@@ -1429,10 +1516,10 @@ fn branch_warnings(project: Project, files: Files) -> List<Diag>
   // Bibliotece zgłasza to jako błąd library_rules.
   if is_library(project)
     return out
-  for e in section(project.toml, "libraries")
+  for e in load.toml.section(project.toml, "libraries")
     match branch_of(e)
-      GitLibrary g =>
-        code = g.version + " (commit " + branch_commit(plain(under(project.root, git_place(e))), files) + ")"
+      load.gitlib.GitLibrary g =>
+        code = g.version + " (commit " + load.gitlib.branch_commit(plain(under(project.root, load.gitlib.git_place(e))), files) + ")"
         out = out + [library_diag(e, Text(
           en: "code from branch " + code + ", only for development; sowa build needs a released version",
           pl: "kod z gałęzi " + code + ", tylko na czas pracy; sowa build wymaga wydanej wersji",
@@ -1441,7 +1528,7 @@ fn branch_warnings(project: Project, files: Files) -> List<Diag>
   return out
 
 // Aplikacja dostaje bibliotekę razem z tymi, których ona używa, więc niewydany kod trafiłby do cudzych programów.
-fn only_released(lib: GitLibrary) -> Text
+fn only_released(lib: load.gitlib.GitLibrary) -> Text
   return Text(
     en: "a library can use only released versions of other libraries, and this is branch " + lib.version + "; run sowa add " + lib.url,
     pl: "biblioteka może używać tylko wydanych wersji innych bibliotek, a to gałąź " + lib.version + "; uruchom sowa add " + lib.url,
@@ -1449,16 +1536,16 @@ fn only_released(lib: GitLibrary) -> Text
 
 fn library_rules(project: Project) -> List<Diag>
   var out = []
-  for e in section(project.toml, "libraries")
+  for e in load.toml.section(project.toml, "libraries")
     match branch_of(e)
-      GitLibrary g => out = out + [library_diag(e, only_released(g))]
+      load.gitlib.GitLibrary g => out = out + [library_diag(e, only_released(g))]
       NoKey => _ = e
-  if not good_name(project.name)
+  if not load.naming.good_name(project.name)
     out = out + [toml_diag(0, Text(
-      en: "library name " + names.quote(project.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
-      pl: "nazwa biblioteki " + names.quote(project.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+      en: "library name " + names.text.quote(project.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa biblioteki " + names.text.quote(project.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
     ))]
-  own_libraries = section(project.toml, "libraries")
+  own_libraries = load.toml.section(project.toml, "libraries")
   if len(own_libraries) > 0 && project.rust is not NoRust
     out = out + [toml_diag(at(own_libraries, 0).line, Text(
       en: "a Rust library cannot use Sowa libraries",
@@ -1472,19 +1559,19 @@ fn library_rules(project: Project) -> List<Diag>
             problem = library_cap(project, p.shape)
             if problem.en != ""
               message = Text(
-                en: problem.en + ", and " + p.name + " has type " + names.type_text(p.shape),
-                pl: problem.pl + ", a " + p.name + " ma typ " + names.type_text(p.shape),
+                en: problem.en + ", and " + p.name + " has type " + names.text.type_text(p.shape),
+                pl: problem.pl + ", a " + p.name + " ma typ " + names.text.type_text(p.shape),
               )
               out = out + [Diag(file: f.path, line: p.line, message: message)]
         TypeDecl => _ = item
-  out = out + rust_rules(project)
+  out = out + load.rustlib.rust_rules(project)
   // Aplikacja nie zapisze typu, którego nie widzi, więc nie może go dostać z publicznej funkcji.
   own = library_names(project)
   for f in project.files.filter(f => is_main_file(project, f))
-    for n in file_nodes(untested(f))
+    for n in load.nodes.file_nodes(untested(f))
       match n
-        TypeNode t =>
-          if type_public(own, t.name) == false
+        load.nodes.TypeNode t =>
+          if load.nodes.type_public(own, t.name) == false
             message = Text(
               en: t.name + " is internal, but the public spec of the library uses it; move it to " + f.path,
               pl: t.name + " jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do " + f.path,
@@ -1499,11 +1586,11 @@ fn library_rules(project: Project) -> List<Diag>
 fn library_cap(project: Project, shape: TypeExpr) -> Text
   allowed = ["Http", "Tcp", "Clock"]
   if not is_cap_type(shape)
-    return names.no_text()
+    return names.text.no_text()
   if project.rust is not NoRust
     return Text(en: "a Rust library cannot take permissions", pl: "biblioteka w Ruście nie może brać uprawnień")
-  if contains(allowed, names.type_text(shape))
-    return names.no_text()
+  if contains(allowed, names.text.type_text(shape))
+    return names.text.no_text()
   return Text(
     en: "a library can take only " + join(allowed, ", "),
     pl: "biblioteka może brać tylko " + join(allowed, ", "),
@@ -1511,7 +1598,7 @@ fn library_cap(project: Project, shape: TypeExpr) -> Text
 
 fn is_cap_type(shape: TypeExpr) -> Bool
   match shape
-    NamedType t => return names.is_cap(t.name)
+    NamedType t => return names.builtin.is_cap(t.name)
     UnionType => return false
 
 // `0.5` to Float, chyba że typ obok wymaga Money. `1` w miejscu na Float to Float, a w miejscu na Money kwota.
@@ -1525,11 +1612,11 @@ fn with_literals(read: Read) -> Project
   var checked = bodies
   if len(project.files) == 0
     checked = []
-  env = names.build(project.files + project.lib_files)
-  found = checking.money_literals(env, checking.scenery(env, project), all, checked)
-  pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money, kept: found.kept)
+  env = names.env.build(project.files + project.lib_files)
+  found = checking.literals.money_literals(env, checking.literals.scenery(env, project), all, checked)
+  pass = load.nodes.Literals(money: found.money, int_float: found.int_float, int_money: found.int_money, kept: found.kept)
   docs = change_docs(pass, project.docs)
-  return project with files: project.files.map(f => change_file(pass, f)), tests: project.tests.map(f => change_file(pass, f)), docs: docs
+  return project with files: project.files.map(f => load.nodes.change_file(pass, f)), tests: project.tests.map(f => load.nodes.change_file(pass, f)), docs: docs
 
 fn doc_bodies(docs: List<DocFile>) -> List<List<Stmt>>
   var out = []
@@ -1542,14 +1629,14 @@ fn doc_bodies(docs: List<DocFile>) -> List<List<Stmt>>
 
 fn has_decimal(files: List<SourceFile>, docs: List<List<Stmt>>) -> Bool
   for f in files
-    if len(file_nodes(f).filter(n => is_decimal(n))) > 0
+    if len(load.nodes.file_nodes(f).filter(n => is_decimal(n))) > 0
       return true
   for d in docs
-    if len(steps_nodes(d).filter(n => is_decimal(n))) > 0
+    if len(load.nodes.steps_nodes(d).filter(n => is_decimal(n))) > 0
       return true
   return false
 
-fn is_decimal(node: Node) -> Bool
+fn is_decimal(node: load.nodes.Node) -> Bool
   match node
-    ExprNode e => return e.expr.kind is DecLit
+    load.nodes.ExprNode e => return e.expr.kind is DecLit
     _ => return false

@@ -1,21 +1,21 @@
-fn type_of(s: State, e: Expr) -> MaybeType
+fn type_of(s: checking.State, e: Expr) -> MaybeType
   match e.kind
-    IntLit => return names.named(int_kind(s.literals, e.id))
+    IntLit => return names.text.named(int_kind(s.literals, e.id))
     DecLit =>
       if s.literals.active && not has_key(s.literals.found.money, e.id)
-        return names.named("Float")
-      return names.named("Money")
-    FloatLit => return names.named("Float")
-    StrLit => return names.named("String")
-    BoolLit => return names.named("Bool")
-    NotOp => return names.named("Bool")
-    IsType => return names.named("Bool")
-    HtmlLit => return names.named("Html")
-    ListLit l => return list_of(joined(s, l.items))
-    Ident i => return local_shape(s, i.name)
+        return names.text.named("Float")
+      return names.text.named("Money")
+    FloatLit => return names.text.named("Float")
+    StrLit => return names.text.named("String")
+    BoolLit => return names.text.named("Bool")
+    NotOp => return names.text.named("Bool")
+    IsType => return names.text.named("Bool")
+    HtmlLit => return names.text.named("Html")
+    ListLit l => return checking.shapes.list_of(joined(s, l.items))
+    Ident i => return checking.state.local_shape(s, i.name)
     FieldOf f =>
       owner = type_of(s, f.object) as TypeExpr or return NoType
-      return field_type(s.env, owner, f.name)
+      return checking.shapes.field_type(s.env, owner, f.name)
     Call c => return call_type(s, c)
     MethodCall m => return method_type(s, m)
     Binary b => return binary_type(s, b)
@@ -25,22 +25,22 @@ fn type_of(s: State, e: Expr) -> MaybeType
     TryOp t => return try_type(s, t.value)
     Lambda l => return own_type(l)
 
-fn int_kind(literals: LiteralPass, id: Int) -> String
+fn int_kind(literals: checking.state.LiteralPass, id: Int) -> String
   if literals.active && has_key(literals.found.int_float, id)
     return "Float"
   if literals.active && has_key(literals.found.int_money, id)
     return "Money"
   return "Int"
 
-fn local_type(s: State, e: Expr) -> MaybeType
+fn local_type(s: checking.State, e: Expr) -> MaybeType
   shape = type_of(s, e)
-  if cap_in(shape) != ""
+  if checking.shapes.cap_in(shape) != ""
     return NoType
   return shape
 
-fn kind_of(s: State, e: Expr) -> String
+fn kind_of(s: checking.State, e: Expr) -> String
   shape = type_of(s, e) as TypeExpr or return ""
-  return base(s.env, shape)
+  return checking.shapes.base(s.env, shape)
 
 // `try` zamiast wyniku lambdy jest już błędem, więc drugiego o tej samej lambdzie nie ma.
 fn own_type(l: Lambda) -> MaybeType
@@ -48,75 +48,75 @@ fn own_type(l: Lambda) -> MaybeType
     ExprBody b =>
       if b.value.kind is TryOp
         return NoType
-    BlockBody => return names.named("lambda")
-  return names.named("lambda")
+    BlockBody => return names.text.named("lambda")
+  return names.text.named("lambda")
 
-fn lambda_type(s: State, lambda: Expr, item: MaybeType) -> MaybeType
+fn lambda_type(s: checking.State, lambda: Expr, item: MaybeType) -> MaybeType
   l = lambda.kind as Lambda or return NoType
   body = l.body as ExprBody or return NoType
-  return type_of((s with overlay: s.overlay + [Local(name: l.param, shape: item)]), body.value)
+  return type_of((s with overlay: s.overlay + [checking.state.Local(name: l.param, shape: item)]), body.value)
 
 // ---------- wywołania ----------
 
-fn call_type(s: State, c: Call) -> MaybeType
-  match names.find_fn(s.env, c.name)
-    names.FnEntry f => return f.decl.result
+fn call_type(s: checking.State, c: Call) -> MaybeType
+  match names.env.find_fn(s.env, c.name)
+    names.env.FnEntry f => return f.decl.result
     NoKey => return builtin_type(s, c)
 
-fn builtin_type(s: State, c: Call) -> MaybeType
-  if names.record_fields(s.env, c.name) is not NoKey || has_key(s.env.variants, c.name)
-    return names.named(c.name)
+fn builtin_type(s: checking.State, c: Call) -> MaybeType
+  if names.env.record_fields(s.env, c.name) is not NoKey || has_key(s.env.variants, c.name)
+    return names.text.named(c.name)
   match c.name
-    "run_main" => return names.named("ProgramResult")
-    "len" => return names.named("Int")
-    "floor" => return names.named("Int")
-    "bit_and" => return names.named("Int")
-    "bit_or" => return names.named("Int")
-    "bit_xor" => return names.named("Int")
-    "shift_left" => return names.named("Int")
-    "shift_right" => return names.named("Int")
-    "to_float" => return names.named("Float")
-    "sqrt" => return names.named("Float")
-    "to_money" => return names.named("Money")
+    "run_main" => return names.text.named("ProgramResult")
+    "len" => return names.text.named("Int")
+    "floor" => return names.text.named("Int")
+    "bit_and" => return names.text.named("Int")
+    "bit_or" => return names.text.named("Int")
+    "bit_xor" => return names.text.named("Int")
+    "shift_left" => return names.text.named("Int")
+    "shift_right" => return names.text.named("Int")
+    "to_float" => return names.text.named("Float")
+    "sqrt" => return names.text.named("Float")
+    "to_money" => return names.text.named("Money")
     "round" => return number_type(s, arg_type(s, c, 0))
     "abs" => return number_type(s, arg_type(s, c, 0))
     "min" => return one_of_type(s, c)
     "max" => return one_of_type(s, c)
-    "sum" => return number_type(s, elem_in(s.env, arg_type(s, c, 0)))
-    "bytes" => return names.named("Bytes")
-    "to_bytes" => return names.named("Bytes")
-    "slice" => return names.named("Bytes")
-    "empty_map" => return names.named("Map")
+    "sum" => return number_type(s, checking.shapes.elem_in(s.env, arg_type(s, c, 0)))
+    "bytes" => return names.text.named("Bytes")
+    "to_bytes" => return names.text.named("Bytes")
+    "slice" => return names.text.named("Bytes")
+    "empty_map" => return names.text.named("Map")
     "drop_key" => return arg_type(s, c, 0)
-    "has_key" => return names.named("Bool")
+    "has_key" => return names.text.named("Bool")
     "get" => return get_type(s, c)
     "put" => return put_type(s, c)
     "replace_at" => return replaced_type(s, c)
     "keys" =>
-      found = entry_in(s.env, arg_type(s, c, 0)) as Entry or return names.named("List")
-      return list_of(found.key)
+      found = checking.shapes.entry_in(s.env, arg_type(s, c, 0)) as checking.shapes.Entry or return names.text.named("List")
+      return checking.shapes.list_of(found.key)
     "values" =>
-      found = entry_in(s.env, arg_type(s, c, 0)) as Entry or return names.named("List")
-      return list_of(found.value)
+      found = checking.shapes.entry_in(s.env, arg_type(s, c, 0)) as checking.shapes.Entry or return names.text.named("List")
+      return checking.shapes.list_of(found.value)
     "group_by" => return groups_type(s, c)
-    "segments" => return list_of(names.named("String"))
-    "split" => return list_of(names.named("String"))
-    "chars" => return list_of(names.named("String"))
+    "segments" => return checking.shapes.list_of(names.text.named("String"))
+    "split" => return checking.shapes.list_of(names.text.named("String"))
+    "chars" => return checking.shapes.list_of(names.text.named("String"))
     "at" =>
       items = arg_type(s, c, 0) as TypeExpr or return NoType
-      if base(s.env, items) == "Bytes"
-        return names.named("Int")
-      return elem(s.env, items)
+      if checking.shapes.base(s.env, items) == "Bytes"
+        return names.text.named("Int")
+      return checking.shapes.elem(s.env, items)
     "distinct" => return arg_type(s, c, 0)
     "sort_by" => return arg_type(s, c, 0)
     _ =>
       if gives_text(c.name)
-        return names.named("String")
+        return names.text.named("String")
       if gives_bool(c.name)
-        return names.named("Bool")
+        return names.text.named("Bool")
       // Funkcja z błędem w wyniku, np. parse_int.
-      found = names.builtin_try(c.name) as names.BuiltinTry or return NoType
-      return UnionType(alts: [named_or_list(found.result), names.named(found.error)])
+      found = names.builtin.builtin_try(c.name) as names.builtin.BuiltinTry or return NoType
+      return UnionType(alts: [named_or_list(found.result), names.text.named(found.error)])
 
 fn gives_text(name: String) -> Bool
   texts = ["password_hash", "to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
@@ -125,137 +125,137 @@ fn gives_text(name: String) -> Bool
 fn gives_bool(name: String) -> Bool
   return contains(["starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email", "password_matches"], name)
 
-fn arg_type(s: State, c: Call, place: Int) -> MaybeType
+fn arg_type(s: checking.State, c: Call, place: Int) -> MaybeType
   if place >= len(c.args)
     return NoType
   return type_of(s, at(c.args, place).value)
 
-fn number_type(s: State, shape: MaybeType) -> MaybeType
+fn number_type(s: checking.State, shape: MaybeType) -> MaybeType
   known = shape as TypeExpr or return NoType
-  kind = base(s.env, known)
-  if is_num(kind)
-    return names.named(kind)
+  kind = checking.shapes.base(s.env, known)
+  if checking.shapes.is_num(kind)
+    return names.text.named(kind)
   return NoType
 
 // Wynik min i max.
-fn one_of_type(s: State, c: Call) -> MaybeType
+fn one_of_type(s: checking.State, c: Call) -> MaybeType
   a = arg_type(s, c, 0) as TypeExpr or return NoType
   b = arg_type(s, c, 1) as TypeExpr or return NoType
-  return number_of(base(s.env, a), base(s.env, b))
+  return checking.shapes.number_of(checking.shapes.base(s.env, a), checking.shapes.base(s.env, b))
 
-fn get_type(s: State, c: Call) -> MaybeType
-  found = entry_in(s.env, arg_type(s, c, 0)) as Entry or return NoType
+fn get_type(s: checking.State, c: Call) -> MaybeType
+  found = checking.shapes.entry_in(s.env, arg_type(s, c, 0)) as checking.shapes.Entry or return NoType
   match found.value
-    UnionType u => return UnionType(alts: u.alts + [names.named("NoKey")])
-    NamedType => return UnionType(alts: [found.value, names.named("NoKey")])
+    UnionType u => return UnionType(alts: u.alts + [names.text.named("NoKey")])
+    NamedType => return UnionType(alts: [found.value, names.text.named("NoKey")])
 
-fn put_type(s: State, c: Call) -> MaybeType
+fn put_type(s: checking.State, c: Call) -> MaybeType
   map = arg_type(s, c, 0) as TypeExpr or return NoType
-  known = entry(s.env, map)
+  known = checking.shapes.entry(s.env, map)
   // Słownik z empty_map() bierze typ z wpisów, a słownik z sygnatury już go ma.
-  if known is Entry && not is_guessed(map)
+  if known is checking.shapes.Entry && not checking.shapes.is_guessed(map)
     return map
   key = loose(s, (arg_type(s, c, 1) as TypeExpr or return NoType))
   value = loose(s, (arg_type(s, c, 2) as TypeExpr or return NoType))
   match known
-    Entry old => return map_of(grow(s.env, old.key, key), grow(s.env, old.value, value))
-    NoEntry => return map_of(key, value)
+    checking.shapes.Entry old => return checking.shapes.map_of(grow(s.env, old.key, key), grow(s.env, old.value, value))
+    checking.shapes.NoEntry => return checking.shapes.map_of(key, value)
 
 // Typ zgadnięty z literału rośnie z nowym elementem, a typ z sygnatury zostaje.
-fn replaced_type(s: State, c: Call) -> MaybeType
+fn replaced_type(s: checking.State, c: Call) -> MaybeType
   items = arg_type(s, c, 0) as TypeExpr or return NoType
-  item = elem(s.env, items) as TypeExpr or return items
-  if not is_guessed(items)
+  item = checking.shapes.elem(s.env, items) as TypeExpr or return items
+  if not checking.shapes.is_guessed(items)
     return items
   value = loose(s, (arg_type(s, c, 2) as TypeExpr or return NoType))
-  return list_of(grow(s.env, item, value))
+  return checking.shapes.list_of(grow(s.env, item, value))
 
-fn groups_type(s: State, c: Call) -> MaybeType
+fn groups_type(s: checking.State, c: Call) -> MaybeType
   items = arg_type(s, c, 0) as TypeExpr or return NoType
   if len(c.args) < 2
-    return names.named("Map")
-  key = lambda_type(s, at(c.args, 1).value, elem(s.env, items)) as TypeExpr or return names.named("Map")
-  return map_of(key, items)
+    return names.text.named("Map")
+  key = lambda_type(s, at(c.args, 1).value, checking.shapes.elem(s.env, items)) as TypeExpr or return names.text.named("Map")
+  return checking.shapes.map_of(key, items)
 
-fn method_type(s: State, m: MethodCall) -> MaybeType
+fn method_type(s: checking.State, m: MethodCall) -> MaybeType
   owner = type_of(s, m.object) as TypeExpr or return NoType
-  cap = cap_of(owner)
+  cap = checking.shapes.cap_of(owner)
   if cap == ""
     return list_method_type(s, m, owner)
   match cap + "." + m.name
-    "Clock.now" => return names.named("DateTime")
-    "Clock.today" => return names.named("Date")
-    "Random.int" => return names.named("Int")
+    "Clock.now" => return names.text.named("DateTime")
+    "Clock.today" => return names.text.named("Date")
+    "Random.int" => return names.text.named("Int")
     "Random.choice" =>
       if len(m.args) == 0
         return NoType
-      return elem_in(s.env, type_of(s, at(m.args, 0).value))
+      return checking.shapes.elem_in(s.env, type_of(s, at(m.args, 0).value))
     "Db.get" => return row_type(m)
     "DbRead.get" => return row_type(m)
     "Db.all" => return rows_type(m)
     "DbRead.all" => return rows_type(m)
     "Threads.map" => return threads_type(s, m)
     _ =>
-      found = names.io_method(cap, m.name) as names.IoMethod or return NoType
+      found = names.builtin.io_method(cap, m.name) as names.builtin.IoMethod or return NoType
       if len(found.result) == 0
         return NoType
       if len(found.result) == 1
         return named_or_list(at(found.result, 0))
       return UnionType(alts: found.result.map(x => named_or_list(x)))
 
-fn threads_type(s: State, m: MethodCall) -> MaybeType
+fn threads_type(s: checking.State, m: MethodCall) -> MaybeType
   if len(m.args) < 2
-    return names.named("List")
-  return list_of(lambda_type(s, at(m.args, 1).value, elem_in(s.env, type_of(s, at(m.args, 0).value))))
+    return names.text.named("List")
+  return checking.shapes.list_of(lambda_type(s, at(m.args, 1).value, checking.shapes.elem_in(s.env, type_of(s, at(m.args, 0).value))))
 
-fn list_method_type(s: State, m: MethodCall, owner: TypeExpr) -> MaybeType
-  if base(s.env, owner) != "List"
+fn list_method_type(s: checking.State, m: MethodCall, owner: TypeExpr) -> MaybeType
+  if checking.shapes.base(s.env, owner) != "List"
     return NoType
   if m.name == "filter" || m.name == "reverse"
     return owner
   if m.name != "map"
     return NoType
   if len(m.args) == 0
-    return names.named("List")
-  return list_of(lambda_type(s, at(m.args, 0).value, elem(s.env, owner)))
+    return names.text.named("List")
+  return checking.shapes.list_of(lambda_type(s, at(m.args, 0).value, checking.shapes.elem(s.env, owner)))
 
 fn row_type(m: MethodCall) -> MaybeType
   if len(m.types) == 0
     return NoType
-  return UnionType(alts: [at(m.types, 0), names.named("NoRow")])
+  return UnionType(alts: [at(m.types, 0), names.text.named("NoRow")])
 
 fn rows_type(m: MethodCall) -> MaybeType
   if len(m.types) == 0
     return NoType
-  return list_of(at(m.types, 0))
+  return checking.shapes.list_of(at(m.types, 0))
 
 // Typ z tabel w names/builtin, np. "Int" albo "List<Int>".
 fn named_or_list(name: String) -> TypeExpr
   if starts_with(name, "List<")
-    return list_of(names.named(remove(drop_prefix(name, "List<"), ">")))
-  return names.named(name)
+    return checking.shapes.list_of(names.text.named(remove(drop_prefix(name, "List<"), ">")))
+  return names.text.named(name)
 
-fn binary_type(s: State, b: Binary) -> MaybeType
+fn binary_type(s: checking.State, b: Binary) -> MaybeType
   if contains(["==", "!=", "<", ">", "<=", ">=", "&&", "||"], b.op)
-    return names.named("Bool")
+    return names.text.named("Bool")
   left = type_of(s, b.left) as TypeExpr or return NoType
   right = type_of(s, b.right) as TypeExpr or return NoType
-  x = base(s.env, left)
-  y = base(s.env, right)
-  if is_num(x) && is_num(y)
-    return number_of(x, y)
+  x = checking.shapes.base(s.env, left)
+  y = checking.shapes.base(s.env, right)
+  if checking.shapes.is_num(x) && checking.shapes.is_num(y)
+    return checking.shapes.number_of(x, y)
   if b.op != "+" || x != y
     return NoType
   if x == "String" || x == "Bytes"
-    return names.named(x)
+    return names.text.named(x)
   if x != "List"
     return NoType
-  if elem(s.env, left) is NoType || blend(s.env, right, left)
+  if checking.shapes.elem(s.env, left) is NoType || checking.shapes.blend(s.env, right, left)
     return right
   return left
 
 // `try f(...)` daje pierwszy wariant wyniku: resztę, czyli błędy, zabiera try.
-fn try_type(s: State, call: Expr) -> MaybeType
+fn try_type(s: checking.State, call: Expr) -> MaybeType
   shape = type_of(s, call) as TypeExpr or return NoType
   match shape
     NamedType => return shape
@@ -265,22 +265,22 @@ fn try_type(s: State, call: Expr) -> MaybeType
       // Wartość w słowniku też może być unią, więc z wyniku get znika tylko NoKey.
       if len(u.alts) == 2
         return at(u.alts, 0)
-      return UnionType(alts: without_last(u.alts))
+      return UnionType(alts: checking.shapes.without_last(u.alts))
 
-fn is_builtin_get(s: State, call: Expr) -> Bool
+fn is_builtin_get(s: checking.State, call: Expr) -> Bool
   match call.kind
     Call c => return c.name == "get" && not has_key(s.env.fns, "get")
     _ => return false
 
 // ---------- typy zgadnięte z wartości ----------
 
-fn types_of(s: State, items: List<Expr>) -> List<Typed>
+fn types_of(s: checking.State, items: List<Expr>) -> List<Typed>
   var seen = empty_map()
   var out = []
   for x in items
     match type_of(s, x)
       TypeExpr shape =>
-        text = names.type_text(shape)
+        text = names.text.type_text(shape)
         if not has_key(seen, text)
           seen = put(seen, text, true)
           out = out + [Typed(shape: shape, source: x)]
@@ -288,7 +288,7 @@ fn types_of(s: State, items: List<Expr>) -> List<Typed>
   return out
 
 // Wspólny typ elementów listy zapisanej w kodzie. Bywa długa, a typów jest w niej kilka: każdy raz.
-fn joined(s: State, items: List<Expr>) -> MaybeType
+fn joined(s: checking.State, items: List<Expr>) -> MaybeType
   found = types_of(s, items)
   if len(found) == 0
     return NoType
@@ -300,45 +300,45 @@ fn joined(s: State, items: List<Expr>) -> MaybeType
   return out
 
 // Bez warunków, a wariant to cała unia, w której go zapisano.
-fn loose(s: State, shape: TypeExpr) -> TypeExpr
+fn loose(s: checking.State, shape: TypeExpr) -> TypeExpr
   match shape
     UnionType => return shape
     NamedType t =>
-      match names.find_variant(s.env, t.name)
-        names.VariantEntry v =>
+      match names.env.find_variant(s.env, t.name)
+        names.env.VariantEntry v =>
           if v.line != 0
             home = get(s.homes, t.name) as String or return shape
-            return names.named(home)
+            return names.text.named(home)
         NoKey => _ = t
-      kind = base(s.env, shape)
+      kind = checking.shapes.base(s.env, shape)
       if kind == "" || kind == "List" || kind == "Map"
         return shape
-      return names.named(kind)
+      return names.text.named(kind)
 
 // Wspólny typ dwóch zgadniętych: szerszy z nich, a gdy żaden nie obejmuje drugiego, unia.
 fn grow(env: names.Env, a: TypeExpr, b: TypeExpr) -> TypeExpr
-  if clash(env, a, b) == Fits
+  if checking.shapes.clash(env, a, b) == checking.shapes.Fits
     return a
-  if clash(env, b, a) == Fits
+  if checking.shapes.clash(env, b, a) == checking.shapes.Fits
     return b
-  return UnionType(alts: names.alts(a) + names.alts(b))
+  return UnionType(alts: names.text.alts(a) + names.text.alts(b))
 
-fn misfit(s: State, want: TypeExpr, e: Expr) -> Misfit
-  have = type_of(s, e) as TypeExpr or return Misfit(have: "", hint: names.no_text())
-  match clash(s.env, want, have)
-    Fits => return Misfit(have: "", hint: names.no_text())
-    Differs d => return Misfit(have: shown(s.env, have), hint: mixed(d.want, d.have))
+fn misfit(s: checking.State, want: TypeExpr, e: Expr) -> Misfit
+  have = type_of(s, e) as TypeExpr or return Misfit(have: "", hint: names.text.no_text())
+  match checking.shapes.clash(s.env, want, have)
+    checking.shapes.Fits => return Misfit(have: "", hint: names.text.no_text())
+    checking.shapes.Differs d => return Misfit(have: checking.shapes.shown(s.env, have), hint: checking.shapes.mixed(d.want, d.have))
 
-fn to_real(s: State, real: TypeExpr, e: Expr) -> Text
+fn to_real(s: checking.State, real: TypeExpr, e: Expr) -> Text
   int = int_in(s, e)
   if int == ""
     return Text(
-      en: "; " + convert(s.env, real, "n") + " converts an Int, and a constant is written with a point, e.g. 3.0",
-      pl: "; Int zamienia " + convert(s.env, real, "n") + ", a stałą zapisuje się z kropką, np. 3.0",
+      en: "; " + checking.shapes.convert(s.env, real, "n") + " converts an Int, and a constant is written with a point, e.g. 3.0",
+      pl: "; Int zamienia " + checking.shapes.convert(s.env, real, "n") + ", a stałą zapisuje się z kropką, np. 3.0",
     )
-  return Text(en: "; write " + convert(s.env, real, int), pl: "; napisz " + convert(s.env, real, int))
+  return Text(en: "; write " + checking.shapes.convert(s.env, real, int), pl: "; napisz " + checking.shapes.convert(s.env, real, int))
 
-fn int_in(s: State, e: Expr) -> String
+fn int_in(s: checking.State, e: Expr) -> String
   match e.kind
     ListLit l =>
       for x in l.items
@@ -348,37 +348,37 @@ fn int_in(s: State, e: Expr) -> String
       return ""
     _ =>
       if kind_of(s, e) == "Int"
-        return names.expr_text(e)
+        return names.text.expr_text(e)
       return ""
 
 // ---------- błędy bez obsługi ----------
 
-fn unhandled(s: State, e: Expr, want: MaybeType, what: Text) -> Text
+fn unhandled(s: checking.State, e: Expr, want: MaybeType, what: Text) -> Text
   match e.kind
     Call c =>
-      tries = has_key(s.env.fns, c.name) || names.builtin_try(c.name) is not NoKey
+      tries = has_key(s.env.fns, c.name) || names.builtin.builtin_try(c.name) is not NoKey
       return unhandled_call(s, e, want, what, tries)
     MethodCall m =>
       found = operation(s, m.object, m.name) as Operation or return unhandled_call(s, e, want, what, false)
       return unhandled_call(s, e, want, what, is_io(found.cap))
     FieldOf => return no_value(s, e, want, what)
-    _ => return names.no_text()
+    _ => return names.text.no_text()
 
 fn is_io(cap: String) -> Bool
   return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Tcp", "Clock", "Random"], cap)
 
-fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -> Text
-  shape = type_of(s, e) as TypeExpr or return names.no_text()
-  left = errors_left(s.env, names.leaves(s.env, shape), room_in(s.env, want))
+fn unhandled_call(s: checking.State, e: Expr, want: MaybeType, what: Text, tries: Bool) -> Text
+  shape = type_of(s, e) as TypeExpr or return names.text.no_text()
+  left = errors_left(s.env, names.env.leaves(s.env, shape), room_in(s.env, want))
   if len(left) == 0
-    return names.no_text()
-  value = names.type_text(at(names.alts(shape), 0))
-  var how = names.no_text()
-  if tries && can_try(s.lambda)
+    return names.text.no_text()
+  value = names.text.type_text(at(names.text.alts(shape), 0))
+  var how = names.text.no_text()
+  if tries && checking.state.can_try(s.lambda)
     how = Text(en: "`try` before the call, ", pl: "`try` przed wywołaniem, ")
   return Text(
-    en: what.en + " gets " + names.type_text(shape) + "; handle " + join(left, ", ") + ": " + how.en + "`as " + value + " or …` or `match`",
-    pl: what.pl + " dostaje " + names.type_text(shape) + "; obsłuż " + join(left, ", ") + ": " + how.pl + "`as " + value + " or …` albo `match`",
+    en: what.en + " gets " + names.text.type_text(shape) + "; handle " + join(left, ", ") + ": " + how.en + "`as " + value + " or …` or `match`",
+    pl: what.pl + " dostaje " + names.text.type_text(shape) + "; obsłuż " + join(left, ", ") + ": " + how.pl + "`as " + value + " or …` albo `match`",
   )
 
 // Wartością jest pierwsza możliwość, która nie jest wariantem. Rekord po niej to błąd.
@@ -389,36 +389,36 @@ fn errors_left(env: names.Env, leaves: List<String>, room: List<String>) -> List
     if not has_value && not has_key(env.variants, x)
       has_value = true
     else
-      if names.may_be_error(env, x) && not has_room(env, room, x)
+      if names.env.may_be_error(env, x) && not has_room(env, room, x)
         left = left + [x]
   if has_value
     return left
   return []
 
 fn has_room(env: names.Env, room: List<String>, leaf: String) -> Bool
-  have = base(env, names.named(leaf))
-  return contains(room, leaf) || (have != "" && len(room.filter(w => base(env, names.named(w)) == have)) > 0)
+  have = checking.shapes.base(env, names.text.named(leaf))
+  return contains(room, leaf) || (have != "" && len(room.filter(w => checking.shapes.base(env, names.text.named(w)) == have)) > 0)
 
 fn room_in(env: names.Env, want: MaybeType) -> List<String>
   match want
-    TypeExpr t => return names.leaves(env, t)
+    TypeExpr t => return names.env.leaves(env, t)
     NoType => return []
 
 // Pole, które może mieć NoValue albo NoField, w miejscu, w którym one się nie mieszczą. Pola, które ta sama
 // funkcja sprawdza przez `is`, `==` albo `match`, to nie dotyczy: checker nie śledzi przebiegu programu.
-fn no_value(s: State, e: Expr, want: MaybeType, what: Text) -> Text
+fn no_value(s: checking.State, e: Expr, want: MaybeType, what: Text) -> Text
   if len(s.body) == 0
-    return names.no_text()
-  shape = type_of(s, e) as TypeExpr or return names.no_text()
-  leaves = names.leaves(s.env, shape)
+    return names.text.no_text()
+  shape = type_of(s, e) as TypeExpr or return names.text.no_text()
+  leaves = names.env.leaves(s.env, shape)
   room = room_in(s.env, want)
   left = leaves.filter(x => is_none(x) && not contains(room, x))
   values = leaves.filter(x => not is_none(x))
   if len(left) == 0 || len(values) == 0
-    return names.no_text()
-  text = names.expr_text(e)
+    return names.text.no_text()
+  text = names.text.expr_text(e)
   if contains(s.matched, text) || is_tested(s.body, text)
-    return names.no_text()
+    return names.text.no_text()
   return Text(
     en: what.en + " gets " + join(leaves, " | ") + " from " + text + "; handle " + join(left, " and ") + ": `as " + at(values, 0) + " or …` or `match`",
     pl: what.pl + " dostaje " + join(leaves, " | ") + " z " + text + "; obsłuż " + join(left, " i ") + ": `as " + at(values, 0) + " or …` albo `match`",
@@ -428,26 +428,26 @@ fn is_none(leaf: String) -> Bool
   return leaf == "NoValue" || leaf == "NoField"
 
 fn is_tested(body: List<Stmt>, text: String) -> Bool
-  for x in syntax.exprs(body)
+  for x in syntax.walk.exprs(body)
     match x.kind
       IsType i =>
-        if names.expr_text(i.value) == text
+        if names.text.expr_text(i.value) == text
           return true
       Binary b =>
-        if (b.op == "==" || b.op == "!=") && (names.expr_text(b.left) == text || names.expr_text(b.right) == text)
+        if (b.op == "==" || b.op == "!=") && (names.text.expr_text(b.left) == text || names.text.expr_text(b.right) == text)
           return true
       _ => _ = x
   return false
 
-fn operation(s: State, object: Expr, name: String) -> MaybeOperation
-  cap = cap_in(type_of(s, object))
+fn operation(s: checking.State, object: Expr, name: String) -> MaybeOperation
+  cap = checking.shapes.cap_in(type_of(s, object))
   if is_io(cap)
-    found = names.io_method(cap, name) as names.IoMethod or return NoOperation
+    found = names.builtin.io_method(cap, name) as names.builtin.IoMethod or return NoOperation
     return Operation(cap: cap, params: found.params, silent: len(found.result) == 0)
   if cap == "Http"
-    sent = names.http_method(name) as List<String> or return NoOperation
+    sent = names.builtin.http_method(name) as List<String> or return NoOperation
     return Operation(cap: cap, params: sent, silent: false)
-  if not starts_with(cap, "Db") || not contains(names.cap_methods(cap), name)
+  if not starts_with(cap, "Db") || not contains(names.builtin.cap_methods(cap), name)
     return NoOperation
-  params = names.db_method(name) as List<String> or return NoOperation
+  params = names.builtin.db_method(name) as List<String> or return NoOperation
   return Operation(cap: cap, params: params, silent: name == "save" || name == "delete")

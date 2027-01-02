@@ -94,8 +94,8 @@ fn types() -> List<String>
     join(shapes.map(s => area(s)), " ") + " " + to_json(shapes) + " " + to_string(shapes),
     to_string(50 is Percent) + to_string(101 is Percent) + to_string("Ala" is Name) + to_string("ala" is Name) + to_string(5 is not Percent),
     to_string(120 as Percent or 100) + to_string(20 as Percent or 100) + to_string(tried(7)) + to_string(tried(700)),
-    to_string(shop.state([])) + to_json(shop.state([])) + to_json(shop.state([shop.Item(name: "a", price: 1.1), shop.Item(name: "b", price: 2)])),
-    to_string(shop.state([shop.Item(name: "a", price: 1.1)])) + to_json(shop.Item(name: "a", price: 1.1)),
+    to_string(shop.cart.state([])) + to_json(shop.cart.state([])) + to_json(shop.cart.state([shop.cart.Item(name: "a", price: 1.1), shop.cart.Item(name: "b", price: 2)])),
+    to_string(shop.cart.state([shop.cart.Item(name: "a", price: 1.1)])) + to_json(shop.cart.Item(name: "a", price: 1.1)),
     place([4, 5], 5) + place([4, 5], 6),
   ]
 

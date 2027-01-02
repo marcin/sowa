@@ -7,7 +7,7 @@ fn assemble(funcs: List<MaybeFunc>, helpers: Helpers) -> Code
     match maybe
       NoFunc => _ = id
       Func f =>
-        piece = translate(f, helpers)
+        piece = machine.emit.translate(f, helpers)
         start = len(words)
         starts = put(starts, id, start)
         refs = refs + piece.refs.map(r => r with at: r.at + start)
@@ -26,23 +26,23 @@ fn add_thunks(code: Code, helpers: Helpers) -> Code
       out = out with words: out.words + thunk_start(thunk)
       if thunk is KeepThunk
         // blr s0
-        out = out with words: out.words + [3594452992 + s0() * 32] // d63f0000
+        out = out with words: out.words + [3594452992 + machine.encode.s0() * 32] // d63f0000
       else
         // Rodzaj w s1, adres w s0.
         call = start + len(thunk_start(thunk)) + 2
         help = Reference(at: call, page: false, symbol: HelpSymbol(id: helpers.free))
         out = out with refs: out.refs + [help]
-        out = out with words: out.words + copy_int(0, s0()) + copy_int(1, s1()) + [2483027968] // 94000000
+        out = out with words: out.words + machine.encode.copy_int(0, machine.encode.s0()) + machine.encode.copy_int(1, machine.encode.s1()) + [2483027968] // 94000000
       out = out with words: out.words + thunk_end(thunk)
   return out
 
 fn thunk_start(thunk: Thunk) -> List<Int>
   pairs = thunk_pairs(thunk, 2835349504, 1828716544) // a9000000, 6d000000
-  return add_int(sp(), sp(), -thunk_frame(thunk)) + pairs + store(SizeX, 30, sp(), 128)
+  return machine.encode.add_int(machine.encode.sp(), machine.encode.sp(), -thunk_frame(thunk)) + pairs + machine.encode.store(SizeX, 30, machine.encode.sp(), 128)
 
 fn thunk_end(thunk: Thunk) -> List<Int>
   pairs = thunk_pairs(thunk, 2839543808, 1832910848) // a9400000, 6d400000
-  return load(SizeX, 30, sp(), 128) + pairs + add_int(sp(), sp(), thunk_frame(thunk)) + [return_word()]
+  return machine.encode.load(SizeX, 30, machine.encode.sp(), 128) + pairs + machine.encode.add_int(machine.encode.sp(), machine.encode.sp(), thunk_frame(thunk)) + [machine.encode.return_word()]
 
 fn thunk_frame(thunk: Thunk) -> Int
   match thunk
@@ -65,7 +65,7 @@ fn thunk_pairs(thunk: Thunk, int_op: Int, float_op: Int) -> List<Int>
   return out
 
 fn thunk_pair(op: Int, r: Int, place: Int) -> Int
-  return op + place * 32768 + (r + 1) * 1024 + sp() * 32 + r
+  return op + place * 32768 + (r + 1) * 1024 + machine.encode.sp() * 32 + r
 
 // ---------- adresy ----------
 
@@ -84,14 +84,14 @@ fn link(code: Code, bases: Bases) -> List<Int> | LinkError
       pages = to / 4096 - from / 4096
       if pages < -1048576 || pages >= 1048576
         return LinkError(message: Text(en: "the program data is too far from the code", pl: "dane programu za daleko od kodu"))
-      p = low_part(pages, 2097152)
+      p = machine.encode.low_part(pages, 2097152)
       patches = patches + [Patch(at: r.at, value: p % 4 * 536870912 + p / 4 * 32)]
       patches = patches + [Patch(at: r.at + 1, value: to % 4096 * 1024)]
     else
       words = (to - from) / 4
       if words < -33554432 || words >= 33554432
         return LinkError(message: Text(en: "the program is larger than 128 MB", pl: "program większy niż 128 MB"))
-      patches = patches + [Patch(at: r.at, value: low_part(words, 67108864))]
+      patches = patches + [Patch(at: r.at, value: machine.encode.low_part(words, 67108864))]
   var out = []
   // Następna liczba do dodania.
   var k = 0
@@ -149,7 +149,7 @@ type Label
   name: String
 
 fn code_text(code: Code) -> String
-  words = code.words.map(w => hex_word(w) + "\n")
+  words = code.words.map(w => machine.encode.hex_word(w) + "\n")
   refs = code.refs.map(r => reference_text(r))
   var labels = code.thunks.map(t => Label(at: t.at, name: thunk_name(t.thunk)))
   for id in keys(code.starts)

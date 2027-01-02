@@ -1,8 +1,8 @@
-fn no_names() -> Names
-  return Names(fns: empty_map(), types: empty_map(), variants: empty_map(), own: "", dir: NoName)
+fn no_names() -> load.nodes.Names
+  return load.nodes.Names(fns: empty_map(), types: empty_map(), variants: empty_map(), own: "", dir: NoName, inside: [], short: empty_map())
 
-fn names_of(files: List<SourceFile>, public: Public, own: String) -> Names
-  env = names.build(files)
+fn names_of(files: List<SourceFile>, public: Public, own: String) -> load.nodes.Names
+  env = names.env.build(files)
   var fns = empty_map()
   for f in env.fn_list
     fns = put(fns, f.decl.name, place_public(f.spec, public) || place_public(f.imp, public))
@@ -15,23 +15,23 @@ fn names_of(files: List<SourceFile>, public: Public, own: String) -> Names
       Rhs r =>
         for name in r.alts.map(a => term_name(a))
           // Linia 0 to wariant wbudowany: w unii biblioteki zostaje sobą.
-          match names.find_variant(env, name)
-            names.VariantEntry v =>
+          match names.env.find_variant(env, name)
+            names.env.VariantEntry v =>
               if v.line != 0
-                variants = put(variants, name, OwnVariant(public: shown, owner: t.decl.name))
+                variants = put(variants, name, load.nodes.OwnVariant(public: shown, owner: t.decl.name))
             NoKey => _ = name
       RecordBody => _ = shown
-  return Names(fns: fns, types: types, variants: variants, own: own, dir: NoName)
+  return load.nodes.Names(fns: fns, types: types, variants: variants, own: own, dir: NoName, inside: [], short: empty_map())
 
 fn term_name(term: TypeExpr) -> String
   match term
     NamedType t => return t.name
     UnionType => return ""
 
-fn place_public(place: names.MaybeFn, public: Public) -> Bool
+fn place_public(place: names.env.MaybeFn, public: Public) -> Bool
   match place
-    names.FnSource f => return file_public(f.file, public)
-    names.NoFn => return false
+    names.env.FnSource f => return file_public(f.file, public)
+    names.env.NoFn => return false
 
 fn file_public(file: SourceFile, public: Public) -> Bool
   match public
@@ -39,30 +39,30 @@ fn file_public(file: SourceFile, public: Public) -> Bool
     SpecFile => return not file.is_impl
     ModuleFile m => return not file.is_impl && file.module == m.module
 
-fn nothing_known() -> Known
-  return Known(places: empty_map(), list: [])
+fn nothing_known() -> load.nodes.Known
+  return load.nodes.Known(places: empty_map(), list: [])
 
-fn add_names(known: Known, place: String, own: Names) -> Known
-  return Known(places: put(known.places, place, len(known.list)), list: known.list + [own])
+fn add_names(known: load.nodes.Known, place: String, own: load.nodes.Names) -> load.nodes.Known
+  return load.nodes.Known(places: put(known.places, place, len(known.list)), list: known.list + [own])
 
-fn find_names(known: Known, place: String) -> Names | NoKey
+fn find_names(known: load.nodes.Known, place: String) -> load.nodes.Names | NoKey
   match get(known.places, place)
     Int i => return at(known.list, i)
     NoKey => return NoKey
 
-fn is_public(own: Names, name: String) -> Bool
-  return get(own.fns, name) == true || type_public(own, name) == true
+fn is_public(own: load.nodes.Names, name: String) -> Bool
+  return get(own.fns, name) == true || load.nodes.type_public(own, name) == true
 
 fn good_name(name: String) -> Bool
-  return matches(name, "^[a-z][a-z0-9_]*$") && not syntax.is_keyword(name)
+  return matches(name, "^[a-z][a-z0-9_]*$") && not syntax.parser.is_keyword(name)
 
-fn misused(known: Known, path: String, nodes: List<Node>) -> List<Diag>
+fn misused(known: load.nodes.Known, path: String, nodes: List<load.nodes.Node>) -> List<Diag>
   var out = []
   for n in nodes
     match n
-      TypeNode t => out = out + problem(known, path, t.name, t.line, AsTypeName)
-      PatternNode p => out = out + problem(known, path, p.name, p.line, AsTypeName)
-      ExprNode e =>
+      load.nodes.TypeNode t => out = out + problem(known, path, t.name, t.line, AsTypeName)
+      load.nodes.PatternNode p => out = out + problem(known, path, p.name, p.line, AsTypeName)
+      load.nodes.ExprNode e =>
         match e.expr.kind
           MethodCall m => out = out + problem(known, path, qualified_name(known, m.object, m.name), e.expr.line, AsCall(typed: len(m.types) > 0))
           FieldOf f => out = out + problem(known, path, qualified_name(known, f.object, f.name), e.expr.line, AsValue)
@@ -72,7 +72,7 @@ fn misused(known: Known, path: String, nodes: List<Node>) -> List<Diag>
 // Jak kod używa nazwy.
 type Use = AsTypeName | AsValue | AsCall(typed: Bool)
 
-fn problem(known: Known, path: String, name: String, line: Int, use: Use) -> List<Diag>
+fn problem(known: load.nodes.Known, path: String, name: String, line: Int, use: Use) -> List<Diag>
   if not contains(name, ".")
     return []
   message = refusal(known, name, use)
@@ -80,7 +80,7 @@ fn problem(known: Known, path: String, name: String, line: Int, use: Use) -> Lis
     return []
   return [Diag(file: path, line: line, message: message)]
 
-fn place_name(known: Known, object: Expr) -> String
+fn place_name(known: load.nodes.Known, object: Expr) -> String
   name = written_name(object)
   if has_key(known.places, name)
     return name
@@ -98,33 +98,40 @@ fn written_name(object: Expr) -> String
     _ => return ""
 
 // `orders` i `total` z `orders.total` jako jedna nazwa; pusta, gdy przed kropką nie stoi nic z `known`.
-fn qualified_name(known: Known, object: Expr, name: String) -> String
+fn qualified_name(known: load.nodes.Known, object: Expr, name: String) -> String
   place = place_name(known, object)
   if place == ""
     return ""
   return place + "." + name
 
 // Typ i wzorzec to od razu cała nazwa, więc początek z `known` może być krótszy: `orders` w `orders.zly.Status`.
-fn known_start(known: Known, name: String) -> String
-  place = names.prefix_of(name)
+fn known_start(known: load.nodes.Known, name: String) -> String
+  place = names.env.prefix_of(name)
   if place == "" || has_key(known.places, place)
     return place
   return known_start(known, place)
 
+fn short_name(known: load.nodes.Known, name: String) -> String
+  if not contains(name, ".")
+    return name
+  place = known_start(known, name)
+  own = find_names(known, place) as load.nodes.Names or return name
+  return load.nodes.full_name(own, place, drop_prefix(name, place + "."))
+
 // Dlaczego nie wolno tak użyć nazwy; pusty tekst, gdy wolno.
-fn refusal(known: Known, name: String, use: Use) -> Text
+fn refusal(known: load.nodes.Known, name: String, use: Use) -> Text
   // Początek dłuższej nazwy, np. `orders.old` z `orders.old.total(x)`. W `orders.old(x)` to już funkcja.
   if use is AsValue && has_key(known.places, name)
-    return names.no_text()
+    return names.text.no_text()
   place = known_start(known, name)
   own = drop_prefix(name, place + ".")
   match find_names(known, place)
-    NoKey => return names.no_text()
-    Names there =>
-      message = denied(there, place, own)
+    NoKey => return names.text.no_text()
+    load.nodes.Names there =>
+      message = denied(known, there, place, own)
       if message.en != ""
         return message
-      is_fn = type_public(there, own) is NoKey
+      is_fn = load.nodes.type_public(there, own) is NoKey
       match use
         AsCall c =>
           if c.typed
@@ -143,22 +150,28 @@ fn refusal(known: Known, name: String, use: Use) -> Text
         AsTypeName =>
           if is_fn
             return Text(en: name + " is a function, not a type", pl: name + " to funkcja, a nie typ")
-      return names.no_text()
+      return names.text.no_text()
 
-fn denied(there: Names, place: String, name: String) -> Text
-  shown = type_public(there, name)
-  if shown is Bool || (not has_key(there.fns, name) && is_upper_start(drop_prefix(name, names.prefix_of(name) + ".")))
-    return denied_as(there, place, name, shown, there.types, type_words())
-  return denied_as(there, place, name, get(there.fns, name), there.fns, function_words())
+fn denied(known: load.nodes.Known, there: load.nodes.Names, place: String, name: String) -> Text
+  shown = load.nodes.type_public(there, name)
+  if shown is Bool || (not has_key(there.fns, name) && names.env.starts_upper(last_part(name)))
+    return denied_as(known, there, place, name, shown, there.types, type_words())
+  return denied_as(known, there, place, name, get(there.fns, name), there.fns, function_words())
+
+// `Status` z `orders.Status`.
+fn last_part(name: String) -> String
+  return drop_prefix(name, names.env.prefix_of(name) + ".")
 
 // Słowa o typie albo o funkcji. Po polsku zależą od rodzaju i przypadka.
 type Words
+  is_type: Bool
   what: Text
   internal: Text
   many: Text
 
 fn type_words() -> Words
   return Words(
+    is_type: true,
     what: Text(en: "type", pl: "typu"),
     internal: Text(en: "internal", pl: "wewnętrzny"),
     many: Text(en: "types", pl: "typy"),
@@ -166,45 +179,63 @@ fn type_words() -> Words
 
 fn function_words() -> Words
   return Words(
+    is_type: false,
     what: Text(en: "function", pl: "funkcji"),
     internal: Text(en: "internal", pl: "wewnętrzna"),
     many: Text(en: "functions", pl: "funkcje"),
   )
 
-fn denied_as(there: Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, words: Words) -> Text
+fn denied_as(known: load.nodes.Known, there: load.nodes.Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, words: Words) -> Text
   match shown
     Bool b =>
       if b
-        return names.no_text()
+        return names.text.no_text()
       return Text(
         en: name + " is " + words.internal.en + " in library " + place + "; only " + words.many.en + " from its src/" + there.own + ".sowa are public",
         pl: name + " jest " + words.internal.pl + " w bibliotece " + place + "; publiczne są tylko " + words.many.pl + " z jej src/" + there.own + ".sowa",
       )
     NoKey =>
-      has = join(keys(all).filter(k => get(all, k) == true), ", ")
+      has = join(sort_by(keys(all).filter(k => get(all, k) == true), k => k), ", ")
       match there.dir
         Named d =>
+          var what = Text(en: words.what.en + " ", pl: words.what.pl + " ")
+          // W samym katalogu nie ma funkcji, więc mogła to być też zła nazwa pliku.
+          if not words.is_type && len(keys(there.fns)) == 0 && len(there.inside) > 0
+            what = Text(en: "", pl: "")
+          advice = place_advice(elsewhere(known, place, last_part(name), words.is_type), some(has, "", join(there.inside, ", ")))
           return Text(
-            en: d.name + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has none") + "); a variable cannot have the same name as a directory",
-            pl: "w " + d.name + " nie ma " + words.what.pl + " " + name + " (" + some(has, "są: ", "nie ma tam żadnych") + "); zmienna nie może nazywać się jak katalog",
+            en: d.name + " has no " + what.en + name + " (" + advice.en + "); a variable cannot have the same name as a directory",
+            pl: "w " + d.name + " nie ma " + what.pl + name + " (" + advice.pl + "); zmienna nie może nazywać się jak katalog",
           )
         NoName => return Text(
           en: "library " + place + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has no public ones") + ")",
           pl: "biblioteka " + place + " nie ma " + words.what.pl + " " + name + " (" + some(has, "ma: ", "nie ma żadnych publicznych") + ")",
         )
 
+// Ta sama nazwa w innym pliku, najpierw w tym katalogu: orders.count to orders.status.count.
+fn elsewhere(known: load.nodes.Known, place: String, name: String, is_type: Bool) -> List<String>
+  var found = []
+  for p in keys(known.places)
+    there = find_names(known, p) as load.nodes.Names or no_names()
+    if (is_type && load.nodes.type_public(there, name) is Bool) || (not is_type && has_key(there.fns, name))
+      found = found + [load.nodes.full_name(there, p, name)]
+  all = distinct(sort_by(found, f => f))
+  near = all.filter(f => starts_with(f, place + "."))
+  if len(near) > 0
+    return near
+  return all
+
+fn place_advice(found: List<String>, has: String) -> Text
+  if len(found) > 0
+    return Text(en: "found " + join(found, " and "), pl: "jest " + join(found, " i "))
+  return Text(en: some(has, "it has: ", "it has none"), pl: some(has, "są: ", "nie ma tam żadnych"))
+
 fn some(found: String, start: String, otherwise: String) -> String
   if found == ""
     return otherwise
   return start + found
 
-fn is_upper_start(name: String) -> Bool
-  if name == ""
-    return false
-  first = at(chars(name), 0)
-  return lower(first) != first
-
-fn foreign_variants(known: Known, file: SourceFile) -> List<Diag>
+fn foreign_variants(known: load.nodes.Known, file: SourceFile) -> List<Diag>
   var out = []
   for item in file.items
     match item
@@ -217,18 +248,18 @@ fn foreign_variants(known: Known, file: SourceFile) -> List<Diag>
       FnDecl => out = out
   return out
 
-fn foreign_variant(known: Known, path: String, term: TypeExpr) -> List<Diag>
+fn foreign_variant(known: load.nodes.Known, path: String, term: TypeExpr) -> List<Diag>
   match term
     UnionType => return []
     NamedType t =>
       if not contains(t.name, ".")
         return []
-      place = names.prefix_of(t.name)
-      there = find_names(known, place) as Names or return []
-      variant = get(there.variants, drop_prefix(t.name, place + ".")) as OwnVariant or return []
+      place = names.env.prefix_of(t.name)
+      there = find_names(known, place) as load.nodes.Names or return []
+      variant = get(there.variants, drop_prefix(t.name, place + ".")) as load.nodes.OwnVariant or return []
       if not variant.public
         return []
       return [Diag(file: path, line: t.line, message: Text(
-        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + place + "." + variant.owner,
-        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + place + "." + variant.owner,
+        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + load.nodes.full_name(there, place, variant.owner),
+        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + load.nodes.full_name(there, place, variant.owner),
       ))]

@@ -62,7 +62,7 @@ Strona może też zawołać pojedynczą funkcję z `src/`, bez uruchamiania cał
   const show = () => {
     let text;
     try {
-      text = `Rabat: ${app.sales.discount(quantity.valueAsNumber)}%`;
+      text = `Rabat: ${app.sales.discount.percent(quantity.valueAsNumber)}%`;
     } catch (e) {
       if (e.param !== "quantity") throw e;
       text = "Podaj liczbę sztuk od 1 do 1000";
@@ -74,9 +74,9 @@ Strona może też zawołać pojedynczą funkcję z `src/`, bez uruchamiania cał
 </script>
 ```
 
-Dla 12 sztuk strona pokazuje `Rabat: 5%`. Dla 0 sztuk `discount` rzuca wyjątek, bo `Quantity` to liczba od 1 do 1000: warunki z typów działają też tutaj. Strona pokazuje wtedy `Podaj liczbę sztuk od 1 do 1000`.
+Dla 12 sztuk strona pokazuje `Rabat: 5%`. Dla 0 sztuk `percent` rzuca wyjątek, bo `Quantity` to liczba od 1 do 1000: warunki z typów działają też tutaj. Strona pokazuje wtedy `Podaj liczbę sztuk od 1 do 1000`.
 
-- **Które funkcje:** wszystkie z `src/`, które nie mają uprawnień. Ich listę wypisuje `sowa build`. Funkcja z `src/sales/` to `app.sales.discount`, z `src/sales/reports/` to `app.sales.reports.total`, a wprost z `src/` to `app.sell`. W bibliotece są to funkcje z `src/<nazwa>.sowa`, a `main` nie jest potrzebny.
+- **Które funkcje:** wszystkie z `src/`, które nie mają uprawnień. Ich listę wypisuje `sowa build`. Funkcja `percent` z `src/sales/discount.sowa` to `app.sales.discount.percent`, a `sell` z pliku wprost w `src/` to `app.sell`. W bibliotece są to funkcje z `src/<nazwa>.sowa`, a `main` nie jest potrzebny.
 - **Dane mają taki kształt jak w JSON-ie:** rekord to obiekt, lista to tablica, `Money` to liczba, data to tekst, `NoValue` to `null`, wariant bez danych to tekst `"Issued"`, a z danymi obiekt `{ $v: "Circle", r: 2 }`.
 - **Błąd z typu wyniku to zwykły wynik,** np. `"Unknown"`. Wyjątek oznacza zły argument albo błąd programu.
 - **Przy złym argumencie `e.param` to nazwa parametru,** np. `"quantity"`, więc formularz wie, przy którym polu pokazać własny tekst. `e.message` ma dokładny opis dla programisty. Błąd programu nie ma `e.param`.
@@ -87,7 +87,7 @@ Dla 12 sztuk strona pokazuje `Rabat: 5%`. Dla 0 sztuk `discount` rzuca wyjątek,
 Gdy strona potrzebuje tylko kilku funkcji, wystarczy jeden mały plik bez WebAssembly:
 
 ```sh
-sowa build --target js --only sales.discount examples/shop
+sowa build --target js --only sales.discount.percent examples/shop
 ```
 
 `examples/shop/.sowa/app.js` to zwykły moduł. Zamiast `load` jest `import`, a dalej wszystko działa tak samo jak [wyżej](#wołanie-funkcji-z-javascriptu): te same dane, warunki z typów i `e.param`.
@@ -96,7 +96,7 @@ sowa build --target js --only sales.discount examples/shop
 <script type="module">
   import { sales } from "./app.js";
 
-  document.title = `Rabat: ${sales.discount(12)}%`;
+  document.title = `Rabat: ${sales.discount.percent(12)}%`;
 </script>
 ```
 

@@ -32,7 +32,7 @@ fn allocate(f: Func) -> Homes
   )
   // Pierwsze wołanie, które nie leży przed bieżącym odcinkiem.
   var call = 0
-  for range in live_ranges(f)
+  for range in machine.ranges.live_ranges(f)
     while call < len(calls) && at(calls, call) < range.from
       call = call + 1
     crosses = call < len(calls) && at(calls, call) < range.to
@@ -40,7 +40,7 @@ fn allocate(f: Func) -> Homes
     friend = get(friends, range.reg) as Int or -1
     // Najlepiej rejestr, z którego albo do którego wartość i tak trzeba przepisać.
     wanted = [get(scan.regs, friend) as Int or -1, get(hints, range.reg) as Int or -1, get(hints, friend) as Int or -1]
-    entry = Active(reg: range.reg, class: at(f.regs, range.reg), p: 0, to: range.to, cost: use_cost(range))
+    entry = Active(reg: range.reg, class: at(f.regs, range.reg), p: 0, to: range.to, cost: machine.ranges.use_cost(range))
     scan = settle(scan, entry, crosses, wanted)
   var homes = []
   while len(homes) < len(f.regs)
@@ -138,13 +138,13 @@ fn without_last(list: List<Int>) -> List<Int>
 // Rejestry, w których wartość przychodzi albo ma się znaleźć: parametry, argumenty i wyniki.
 fn register_hints(f: Func) -> Map<Int, Int>
   var out = empty_map()
-  for p in argument_places(f, f.params.map(r => InReg(reg: r)))
+  for p in machine.passing.argument_places(f, f.params.map(r => InReg(reg: r)))
     out = put(out, at(f.params, len(out)), p)
   for id in f.order
     for ins in at(f.blocks, id).ins
       match ins
         CallFn i =>
-          places = argument_places(f, i.args)
+          places = machine.passing.argument_places(f, i.args)
           var k = 0
           for a in i.args
             match a
@@ -155,7 +155,7 @@ fn register_hints(f: Func) -> Map<Int, Int>
             Reg r => out = first_hint(out, r.reg, 0)
             NoReg => _ = ins
         Ret =>
-          for r in reads(ins)
+          for r in machine.registers.reads(ins)
             out = first_hint(out, r, 0)
         _ => _ = ins
   return out

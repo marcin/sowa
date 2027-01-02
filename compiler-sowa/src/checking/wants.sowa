@@ -1,20 +1,20 @@
 desc Typ miejsca, w którym stoi wyrażenie, przekazany w głąb: do literałów i do list, które łączą Int i Float.
 
-fn want(s: State, e: Expr, shape: TypeExpr) -> State
+fn want(s: checking.State, e: Expr, shape: TypeExpr) -> checking.State
   desc
     Miejsce, w którym stoi e, ma typ shape. Literał z kropką staje się kwotą, gdy shape dopuszcza Money, a nie
     dopuszcza Float (przebieg money_literals). Miejsce na Int i Float przyjmuje je razem.
 
-fn want_result(s: State, e: Expr) -> State
+fn want_result(s: checking.State, e: Expr) -> checking.State
   desc Wartość `return`: dostaje typ wyniku funkcji.
 
-fn want_same(s: State, items: List<Expr>) -> State
+fn want_same(s: checking.State, items: List<Expr>) -> checking.State
   desc Strony działania albo porównania i elementy listy: każda dostaje typ pozostałych.
 
-fn want_args(s: State, name: String, args: List<Arg>) -> State
+fn want_args(s: checking.State, name: String, args: List<Arg>) -> checking.State
   desc Argumenty funkcji i pola konstruktora: literał dostaje typ parametru albo pola.
 
-fn mix(s: State, e: Expr, what: Text, items: List<Expr>) -> State
+fn mix(s: checking.State, e: Expr, what: Text, items: List<Expr>) -> checking.State
   desc
     Elementy listy albo strony `+`, w których Int stoi obok Float albo Money. W przebiegu money_literals
     literały nie mają jeszcze typu.

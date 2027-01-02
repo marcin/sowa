@@ -1,35 +1,35 @@
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
-  match lower.lower_program(p, env, checking.resource_names(p, "resources"), fakes, true, helper_names(), files)
-    lower.CannotLower e => return BuildError(message: e.text)
-    lower.Lowered l =>
-      if l.program.ones > image.max_ones()
+  match lower.program.lower_program(p, env, checking.tests.resource_names(p, "resources"), fakes, true, helper_names(), files)
+    lower.state.CannotLower e => return BuildError(message: e.text)
+    lower.state.Lowered l =>
+      if l.program.ones > image.image.max_ones()
         return BuildError(message: Text(en: "too many variants without fields", pl: "za dużo wariantów bez pól"))
-      match image.read_template(templates, ".", image.kind_of(resource_types(p)))
+      match image.image.read_template(templates, ".", image.image.kind_of(resource_types(p)))
         FileError => return BuildError(message: Text(
           en: "cannot read the program template",
           pl: "nie da się przeczytać szablonu programu",
         ))
-        image.Template t => return try finished(t, l.program, name)
+        image.image.Template t => return try finished(t, l.program, name)
 
-fn finished(t: image.Template, l: Program, name: String) -> Bytes | BuildError
-  code = machine.assemble(tidy.tidy_funcs(l.funcs), helpers())
-  bases = machine.Bases(code: t.code, data: image.data_base(t, len(code.words)), ones: t.ones, helpers: t.helpers)
-  match machine.link(code, bases)
-    machine.LinkError e => return BuildError(message: e.message)
+fn finished(t: image.image.Template, l: Program, name: String) -> Bytes | BuildError
+  code = machine.code.assemble(tidy.tidy.tidy_funcs(l.funcs), helpers())
+  bases = machine.code.Bases(code: t.code, data: image.image.data_base(t, len(code.words)), ones: t.ones, helpers: t.helpers)
+  match machine.code.link(code, bases)
+    machine.code.LinkError e => return BuildError(message: e.message)
     List words =>
-      match image.linked(t, words, image.placed(l.data, l.places, code.starts), name)
-        image.BadImage bad => return BuildError(message: bad.message)
+      match image.image.linked(t, words, image.image.placed(l.data, l.places, code.starts), name)
+        image.image.BadImage bad => return BuildError(message: bad.message)
         Bytes b => return b
 
 // Typy zasobów programu z sowa.toml.
 fn resource_types(p: load.Project) -> List<String>
   var out = []
-  for e in load.section(p.toml, "resources")
+  for e in load.toml.section(p.toml, "resources")
     match e.value
-      load.TomlTable t =>
+      load.toml.TomlTable t =>
         for f in t.fields
           match f.value
-            load.TomlText x =>
+            load.toml.TomlText x =>
               if f.name == "type"
                 out = out + [x.text]
             _ => _ = f
@@ -53,5 +53,5 @@ fn helper_names() -> List<String>
     "b_password_hash_ b_password_matches_",
   ], " "), " ")
 
-fn helpers() -> machine.Helpers
-  return machine.Helpers(free: 0, err_int: 1, err_mul: 2, err_fin: 3, err_rem: 4, err_div: 5, err_at: 6)
+fn helpers() -> machine.code.Helpers
+  return machine.code.Helpers(free: 0, err_int: 1, err_mul: 2, err_fin: 3, err_rem: 4, err_div: 5, err_at: 6)

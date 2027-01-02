@@ -6,7 +6,7 @@ fn argument_places(f: Func, args: List<Operand>) -> List<Int>
 fn early_exits(f: Func) -> List<Int>
   desc Wyniki znane, zanim powstanie ramka.
 
-fn take_params(frame: Frame) -> List<Int>
+fn take_params(frame: machine.Frame) -> List<Int>
   desc Przenosi parametry z rejestrów, w których przyszły, do ich domów.
 
-fn pass_args(frame: Frame, args: List<Operand>) -> List<Int>
+fn pass_args(frame: machine.Frame, args: List<Operand>) -> List<Int>

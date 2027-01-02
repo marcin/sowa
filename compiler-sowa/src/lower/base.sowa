@@ -1,62 +1,62 @@
 desc Wartości początkowe i małe działania na stanie, których potrzebuje każdy plik.
 
-fn new_val(kind: Kind, at: At, tok: Int) -> Val
+fn new_val(kind: lower.state.Kind, at: lower.state.At, tok: Int) -> lower.state.Val
   desc Wartość bez znanego zakresu.
-  example new_val(KText, AtNone, 3).tok == 3
+  example new_val(lower.state.KText, lower.state.AtNone, 3).tok == 3
 
-fn never_val() -> Val
+fn never_val() -> lower.state.Val
   desc Wartość kodu, który nigdy nie dochodzi do końca.
 
-fn unit_val() -> Val
+fn unit_val() -> lower.state.Val
   desc Unit: funkcja nic nie zwraca.
 
-fn int_val(reg: Int) -> Val
+fn int_val(reg: Int) -> lower.state.Val
   desc Int w rejestrze.
 
-fn bool_val(reg: Int) -> Val
+fn bool_val(reg: Int) -> lower.state.Val
   desc Bool w rejestrze.
 
-fn num_val(n: Int) -> Val
+fn num_val(n: Int) -> lower.state.Val
   desc Liczba znana już teraz.
   example num_val(7).lo == 7
 
-fn within(v: Val, lo: Int, hi: Int) -> Val
+fn within(v: lower.state.Val, lo: Int, hi: Int) -> lower.state.Val
   desc Ta sama liczba z węższym zakresem.
 
-fn no_ret() -> RetTo
+fn no_ret() -> lower.state.RetTo
   desc Miejsce wyniku, zanim zacznie się funkcja.
 
-fn no_scopes() -> Scopes
+fn no_scopes() -> lower.state.Scopes
   desc Jeden zakres bez zmiennych.
 
-fn new_low(moved: moves.Moves) -> Low
+fn new_low(moved: moves.Moves) -> lower.state.Low
   desc Stan przed pierwszą funkcją. Opisy 0–3 to wartości Dyn, String, Bytes i linie z wejścia.
 
-fn cannot(s: Low, text: Text) -> Low
+fn cannot(s: lower.state.Low, text: Text) -> lower.state.Low
   desc Tego kompilator nie umie. Kod powstaje dalej, a program na końcu się nie zbuduje. Liczy się pierwszy powód.
 
-fn bug(s: Low, text: String) -> Low
+fn bug(s: lower.state.Low, text: String) -> lower.state.Low
   desc Stan, który nie powinien się zdarzyć (w Ruście unreachable! i panic!).
 
-fn new_rep(s: Low, d: Desc) -> Low
+fn new_rep(s: lower.state.Low, d: lower.state.Desc) -> lower.state.Low
   desc Nowy opis zwalniania. Jego numer to `s.rep_count` sprzed wywołania.
 
-fn keep_rep(s: Low, id: Int, d: Desc) -> Low
+fn keep_rep(s: lower.state.Low, id: Int, d: lower.state.Desc) -> lower.state.Low
   desc Opis zwalniania pod zarezerwowanym numerem.
 
-fn rep_desc(s: Low, id: Int) -> Desc
+fn rep_desc(s: lower.state.Low, id: Int) -> lower.state.Desc
   desc Opis zwalniania o tym numerze.
 
-fn new_type(s: Low, d: Desc) -> Low
+fn new_type(s: lower.state.Low, d: lower.state.Desc) -> lower.state.Low
   desc Nowy opis typu do sprawdzania. Jego numer to `s.type_count` sprzed wywołania.
 
-fn keep_type(s: Low, id: Int, d: Desc) -> Low
+fn keep_type(s: lower.state.Low, id: Int, d: lower.state.Desc) -> lower.state.Low
   desc Opis typu pod zarezerwowanym numerem.
 
-fn type_desc(s: Low, id: Int) -> Desc
+fn type_desc(s: lower.state.Low, id: Int) -> lower.state.Desc
   desc Opis typu o tym numerze.
 
-fn keep_func(s: Low, id: Int, f: Func) -> Low
+fn keep_func(s: lower.state.Low, id: Int, f: Func) -> lower.state.Low
   desc Gotowa funkcja pod zarezerwowanym numerem.
 
 fn note_key(id: Int, part: Int) -> Int
@@ -68,13 +68,13 @@ fn note_key(id: Int, part: Int) -> Int
 fn pattern_key(id: Int, arm: Int, n: Int) -> Int
   desc Klucz n-tej zmiennej z gałęzi `match`, którego pierwszy podmiot ma numer id.
 
-fn placed(shape: TypeExpr, place: String) -> PlacedType
+fn placed(shape: TypeExpr, place: String) -> lower.state.PlacedType
   desc Typ z miejscem, w którym jest zapisany.
 
-fn alts(t: PlacedType) -> List<PlacedType>
+fn alts(t: lower.state.PlacedType) -> List<lower.state.PlacedType>
   desc Człony unii, każdy ze swoim miejscem. Typ, który nie jest unią, to jeden człon.
 
-fn type_args(t: PlacedType) -> List<PlacedType>
+fn type_args(t: lower.state.PlacedType) -> List<lower.state.PlacedType>
   desc Typy w nawiasach ostrych, np. element listy.
 
 fn wide(high: Int, low: Int) -> Operand

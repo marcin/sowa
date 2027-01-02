@@ -1034,7 +1034,7 @@ impl<'a> Ck<'a> {
             "doc" | "why" => self.doc_target(&d.text, &f.path, d.line),
             "desc" => {
                 for name in brace_refs(&d.text) {
-                    if !self.symbol_exists(&dirs::full(f, &name)) && !self.symbol_exists(&name) {
+                    if ![&dirs::full(f, &name), &name, &dirs::short(&name)].iter().any(|n| self.symbol_exists(n)) {
                         self.err(&f.path, d.line, t!("desc refers to {{{}}}, which does not exist", "desc odwołuje się do {{{}}}, którego nie ma", name));
                     }
                 }

@@ -19,7 +19,7 @@ pub const ONLY: &[(&str, &str)] = &[
   _a = gus.post("/", "")
   order(gus, ksef)
   _b = db.transaction(tx => save(tx))
-  _c = db.transaction(tx => tax.keep(1, tx))
+  _c = db.transaction(tx => tax.rate.keep(1, tx))
   _d = ksef.post("/", "") // błąd: ksef.post: zasobu ksef można używać tylko w ksef (only w sowa.toml), a to moduł main; wywołaj funkcję stamtąd i przekaż jej ksef
   helper(1, ksef)
 

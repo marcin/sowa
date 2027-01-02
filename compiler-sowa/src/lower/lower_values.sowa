@@ -1,100 +1,100 @@
 desc Wartości: wywołania pomocników, przepisywanie, liczniki referencji, zamiana na Dyn i z powrotem.
 
-fn helper(c: Ctx, name: String) -> Target
+fn helper(c: lower.state.Ctx, name: String) -> Target
   desc Funkcja runtime. −1: nie ma takiej; zgłosi to call.
 
-fn call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+fn call(c: lower.state.Ctx, s: lower.state.Low, name: String, args: List<Operand>) -> lower.state.Low
   desc Wywołanie, które nie może się nie udać, bez wyniku.
 
-fn call_r(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+fn call_r(c: lower.state.Ctx, s: lower.state.Low, name: String, args: List<Operand>) -> lower.state.Low
   desc Wywołanie, które nie może się nie udać. Wynik jest w last_reg.
 
-fn try_call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+fn try_call(c: lower.state.Ctx, s: lower.state.Low, name: String, args: List<Operand>) -> lower.state.Low
   desc Wywołanie z możliwym błędem. Wynik jest w last_reg.
 
-fn call_b(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+fn call_b(c: lower.state.Ctx, s: lower.state.Low, name: String, args: List<Operand>) -> lower.state.Low
   desc Wywołanie z wynikiem Bool, z którego ważny jest tylko najniższy bit. Wynik jest w last_reg.
 
-fn addr_of(s: Low, m: Memory) -> Operand
+fn addr_of(s: lower.state.Low, m: Memory) -> Operand
   desc Adres, który w rejestrze umieści `addr`. Czytaj go tuż przed nim.
 
-fn addr(s: Low, m: Memory) -> Low
+fn addr(s: lower.state.Low, m: Memory) -> lower.state.Low
   desc Umieszcza adres pamięci w rejestrze, który podał `addr_of`.
 
-fn reg_of(s: Low, o: Operand) -> Int
+fn reg_of(s: lower.state.Low, o: Operand) -> Int
   desc Rejestr, do którego trafi liczba po `reg`. Czytaj go tuż przed nim.
 
-fn reg(s: Low, o: Operand) -> Low
+fn reg(s: lower.state.Low, o: Operand) -> lower.state.Low
   desc Umieszcza liczbę w rejestrze, który podał `reg_of`.
 
-fn copy(s: Low, to: Memory, from: Memory, n: Int) -> Low
+fn copy(s: lower.state.Low, to: Memory, from: Memory, n: Int) -> lower.state.Low
   desc Przepisuje n bajtów bez zmiany liczników.
 
-fn zero(s: Low, a: At, k: Kind) -> Low
+fn zero(s: lower.state.Low, a: lower.state.At, k: lower.state.Kind) -> lower.state.Low
   desc Pusta wartość: jej zwolnienie nic nie robi.
 
-fn held_at(a: At) -> Held
+fn held_at(a: lower.state.At) -> Held
   desc Miejsce wartości do zwolnienia. Wartość musi leżeć w pamięci albo w rejestrze.
 
-fn owned(c: Ctx, s: Low, k: Kind, a: At) -> MadeVal
+fn owned(c: lower.state.Ctx, s: lower.state.Low, k: lower.state.Kind, a: lower.state.At) -> lower.state.MadeVal
   desc Wartość, której właścicielem jest teraz to wyrażenie.
 
-fn temp(s: Low, k: Kind) -> Low
+fn temp(s: lower.state.Low, k: lower.state.Kind) -> lower.state.Low
   desc Miejsce w ramce na wartość tymczasową tego rodzaju. Które, mówi last_place.
 
-fn load(s: Low, m: Memory, k: Kind) -> MadeVal
+fn load(s: lower.state.Low, m: Memory, k: lower.state.Kind) -> lower.state.MadeVal
   desc Wartość z pamięci; licznik się nie zmienia.
 
-fn store(s: Low, a: At, k: Kind, m: Memory) -> Low
+fn store(s: lower.state.Low, a: lower.state.At, k: lower.state.Kind, m: Memory) -> lower.state.Low
   desc Zapis do pamięci bez zmiany licznika.
 
-fn inc(c: Ctx, s: Low, a: At, k: Kind) -> Low
+fn inc(c: lower.state.Ctx, s: lower.state.Low, a: lower.state.At, k: lower.state.Kind) -> lower.state.Low
   desc Zwiększa licznik wartości, której bity zostały już skopiowane.
 
-fn own(c: Ctx, s: Low, v: Val) -> MadeAt
+fn own(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeAt
   desc Oddaje wartość na własność: nikt inny jej już nie zwolni.
 
-fn own_val(c: Ctx, s: Low, v: Val) -> MadeVal
+fn own_val(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc Jak own, ale wartość trzyma dalej to wyrażenie.
 
-fn pin(c: Ctx, s: Low, v: Val) -> MadeVal
+fn pin(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc Wartość ma przetrwać zmianę zmiennej, z której pochodzi.
 
-fn done(s: Low, v: Val) -> Low
+fn done(s: lower.state.Low, v: lower.state.Val) -> lower.state.Low
   desc Koniec użycia wartości, którą tylko czytano.
 
-fn mem(s: Low, v: Val) -> MadeMemory
+fn mem(s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeMemory
   desc Miejsce w pamięci z tą wartością.
 
-fn mem_at(s: Low, a: At, k: Kind) -> MadeMemory
+fn mem_at(s: lower.state.Low, a: lower.state.At, k: lower.state.Kind) -> lower.state.MadeMemory
   desc Jak mem, dla samego miejsca i rodzaju.
 
-fn sure(s: Low, v: Val) -> MadeVal
+fn sure(s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc Float gotowy do zapisania: skończony i bez −0.
 
-fn opnd(v: Val) -> Operand
+fn opnd(v: lower.state.Val) -> Operand
   desc Liczba albo wskaźnik. Nie dla Float, Dyn ani String.
 
-fn float_reg(v: Val) -> Int
+fn float_reg(v: lower.state.Val) -> Int
   desc Rejestr wartości Float.
 
-fn to_dyn(c: Ctx, s: Low, v: Val) -> MadeVal
+fn to_dyn(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeVal
   desc Wartość jako Dyn. Zostaje własnością tego, kto ją miał.
 
-fn coerce(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+fn coerce(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val, k: lower.state.Kind) -> lower.state.MadeVal
   desc Ta sama wartość jako inny rodzaj.
 
-fn arm_of(s: Low, p: Int) -> Low
+fn arm_of(s: lower.state.Low, p: Int) -> lower.state.Low
   desc Numer opisu członu, który leży w bloku unii pod adresem p. Wynik jest w last_reg.
 
-fn one_val(c: Ctx, s: Low, name: String) -> MadeVal
+fn one_val(c: lower.state.Ctx, s: lower.state.Low, name: String) -> lower.state.MadeVal
   desc Wariant bez pól: adres wspólnego bloku.
 
-fn copy_zero(s: Low, m: Memory) -> Low
+fn copy_zero(s: lower.state.Low, m: Memory) -> lower.state.Low
   desc Dwa słowa zer.
 
-fn boolean(c: Ctx, s: Low, v: Val) -> MadeOperand
+fn boolean(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val) -> lower.state.MadeOperand
   desc Wartość jako Bool.
 
-fn array(c: Ctx, s: Low, vs: List<Val>) -> MadeOperand
+fn array(c: lower.state.Ctx, s: lower.state.Low, vs: List<lower.state.Val>) -> lower.state.MadeOperand
   desc Wartości jedna za drugą w pamięci, jako Dyn, i adres pierwszej. Zabiera te wartości.

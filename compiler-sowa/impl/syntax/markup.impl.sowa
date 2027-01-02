@@ -50,13 +50,13 @@ fn places(parts: List<HtmlPart>) -> Places
 fn unfinished(r: Reader) -> Text
   match r.at
     Comment => return no_end(Text(en: "comment <!--", pl: "komentarz <!--"))
-    InCode => return no_end(names.both("<" + r.tag + ">"))
+    InCode => return no_end(names.text.both("<" + r.tag + ">"))
     Opened =>
       start = no_end(Text(en: "character <", pl: "znak <"))
       return Text(en: start.en + "; write a plain < as &lt;", pl: start.pl + "; zwykły znak < to &lt;")
     Skipped => return no_end(Text(en: "tag <!", pl: "znacznik <!"))
-    TagName => return no_end(names.both("tag <" + r.word))
-    _ => return no_end(names.both("tag <" + r.tag))
+    TagName => return no_end(names.text.both("tag <" + r.word))
+    _ => return no_end(names.text.both("tag <" + r.tag))
 
 fn no_end(what: Text) -> Text
   return Text(
@@ -215,7 +215,7 @@ fn value(r: Reader) -> Inserted | Refused
           en: "a value in <style>; put it in the attribute style='...' or class='...'",
           pl: "wartość w <style>; daj ją do atrybutu style='...' albo class='...'",
         ))
-      return in_program(names.both("<" + r.tag + ">"))
+      return in_program(names.text.both("<" + r.tag + ">"))
     Opened => return Refused(message: Text(
       en: "a value in a tag name; the name must be written as text, and a plain < as &lt;",
       pl: "wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;",
@@ -236,7 +236,7 @@ fn in_name() -> Refused
 fn in_quotes(r: Reader, q: InQuotes) -> Inserted | Refused
   name = r.word
   if starts_with(name, "on") || starts_with(name, "hx-on")
-    return in_program(names.both(name))
+    return in_program(names.text.both(name))
   if name == "srcdoc"
     return Refused(message: Text(
       en: "a value in srcdoc, which is a separate page; give it its own address in src",

@@ -2,9 +2,9 @@
 // strony działania. `var sum = 0`, do której trafia kwota, trzyma kwotę od początku. Widać to dopiero
 // dalej w kodzie, więc przebieg powtarza się, aż przestanie przybywać takich zmiennych.
 fn money_literals(env: names.Env, caps: List<Param>, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
-  real = reals_of(env, caps)
+  real = checking.reals.reals_of(env, caps)
   var before = -1
-  var pass = LiteralPass(active: true, found: no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
+  var pass = checking.state.LiteralPass(active: true, found: no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
   while len(pass.grown) != before
     before = len(pass.grown)
     pass = next_pass(env, caps, real, files, docs, pass.grown)
@@ -14,52 +14,52 @@ fn no_literals() -> Literals
   return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map(), kept: empty_map())
 
 fn scenery(env: names.Env, project: load.Project) -> List<Param>
-  match names.find_fn(env, "main")
-    names.FnEntry found => return found.decl.params
+  match names.env.find_fn(env, "main")
+    names.env.FnEntry found => return found.decl.params
     NoKey => _ = env
   var out = []
-  for e in load.section(project.toml, "resources.test")
-    match load.toml_text(e.value, "type")
-      String kind => out = out + [Param(name: e.key, shape: names.named(kind), line: e.line)]
+  for e in load.toml.section(project.toml, "resources.test")
+    match load.toml.toml_text(e.value, "type")
+      String kind => out = out + [Param(name: e.key, shape: names.text.named(kind), line: e.line)]
       NoKey => out = out
   return out
 
 // Sprawdza tylko kod, w którym może stać Float albo Money.
 fn next_pass(
-  env: names.Env, caps: List<Param>, real: Reals, files: List<SourceFile>, docs: List<List<Stmt>>,
+  env: names.Env, caps: List<Param>, real: checking.Reals, files: List<SourceFile>, docs: List<List<Stmt>>,
   grown: Map<Int, TypeExpr>
-) -> LiteralPass
-  var s = new_state(env, LiteralPass(active: true, found: no_literals(), grown: grown, wanted: empty_map(), item: false))
+) -> checking.state.LiteralPass
+  var s = checking.state.new_state(env, checking.state.LiteralPass(active: true, found: no_literals(), grown: grown, wanted: empty_map(), item: false))
   for file in files
     for t in file.tests
-      if real_test(real, t.steps)
-        s = check_steps(in_params(s, caps), t.steps)
+      if checking.reals.real_test(real, t.steps)
+        s = checking.steps.check_steps(checking.state.in_params(s, caps), t.steps)
     for item in file.items
       match item
         TypeDecl t =>
-          if real_type(real, t)
-            s = check_decl_conds(in_params(s, []), t)
+          if checking.reals.real_type(real, t)
+            s = checking.steps.check_decl_conds(checking.state.in_params(s, []), t)
         FnDecl d =>
-          if real_fn(real, d)
+          if checking.reals.real_fn(real, d)
             s = pass_fn(s, d, caps)
   for steps in docs
-    if real_test(real, steps)
-      s = check_steps(in_params(s, caps), steps)
+    if checking.reals.real_test(real, steps)
+      s = checking.steps.check_steps(checking.state.in_params(s, caps), steps)
   return s.literals
 
-fn pass_fn(s: State, d: FnDecl, caps: List<Param>) -> State
-  var out = in_params(s, []) with owner: d.name, result: d.result
+fn pass_fn(s: checking.State, d: FnDecl, caps: List<Param>) -> checking.State
+  var out = checking.state.in_params(s, []) with owner: d.name, result: d.result
   for p in d.params
-    out = declare(check_conds(out, p.shape), p.name, false, p.line, p.shape)
+    out = checking.state.declare(checking.steps.check_conds(out, p.shape), p.name, false, p.line, p.shape)
   match d.result
-    TypeExpr r => out = check_conds(out, r)
+    TypeExpr r => out = checking.steps.check_conds(out, r)
     NoType => out = out
   match d.body
-    Body b => out = check_steps(out, b.steps)
+    Body b => out = checking.steps.check_steps(out, b.steps)
     NoBody => out = out
-  out = in_params(out, caps + d.params) with owner: "", result: NoType
+  out = checking.state.in_params(out, caps + d.params) with owner: "", result: NoType
   for p in d.properties
-    out = check_expr(out, p.test)
+    out = checking.steps.check_expr(out, p.test)
   for x in d.examples
-    out = check_steps(in_params(out, caps), x.steps)
+    out = checking.steps.check_steps(checking.state.in_params(out, caps), x.steps)
   return out

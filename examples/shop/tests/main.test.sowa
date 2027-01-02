@@ -1,4 +1,4 @@
-fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+fn sell(code: String, quantity: Quantity) -> String | catalog.product.Unknown | stock.level.TooFew
   example sell("kubek", 8) == "Kubek, 25.00 zł x 8 = 200.00 zł, zostało: 0"
 
 test Klient kupuje dwa kubki

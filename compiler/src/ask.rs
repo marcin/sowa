@@ -646,10 +646,9 @@ pub fn attach(root: &Path, files: &mut [SourceFile], tests: &mut Vec<SourceFile>
 // Funkcja ze specyfikacji i jej plik.
 fn spec_fns<'a>(files: &'a mut [SourceFile], name: &'a str) -> impl Iterator<Item = (String, &'a mut FnDecl)> {
     files.iter_mut().filter(|f| !f.is_impl).flat_map(move |f| {
-        let dir = crate::dirs::of(f).map(|d| format!("{}.", d)).unwrap_or_default();
-        let path = f.path.clone();
+        let (path, module) = (f.path.clone(), SourceFile::new(&f.path, &f.module, false));
         f.items.iter_mut().filter_map(move |it| match it {
-            Item::Fn(d) if format!("{}{}", dir, d.name) == name => Some((path.clone(), d)),
+            Item::Fn(d) if crate::dirs::full(&module, &d.name) == name => Some((path.clone(), d)),
             _ => None,
         })
     })

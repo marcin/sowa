@@ -1,5 +1,5 @@
-fn check_tests(s: State, project: load.Project) -> State
-  caps = scenery(s.env, project)
+fn check_tests(s: checking.State, project: load.Project) -> checking.State
+  caps = checking.literals.scenery(s.env, project)
   var out = s
   for file in project.tests
     out = out with path: file.path
@@ -11,83 +11,83 @@ fn check_tests(s: State, project: load.Project) -> State
     for t in file.tests
       match get(lines, t.name)
         Int old =>
-          out = err(out, t.line, Text(
+          out = checking.state.err(out, t.line, Text(
             en: "a test with this description is already in line " + to_string(old) + "; descriptions tell tests apart in reports",
             pl: "test o tym opisie stoi już w linii " + to_string(old) + "; opisy odróżniają testy w raportach",
           ))
         NoKey => out = out
       lines = put(lines, t.name, t.line)
-      out = check_steps(in_params(out, caps), t.steps)
+      out = checking.steps.check_steps(checking.state.in_params(out, caps), t.steps)
   return check_whole_program(out, project)
 
-fn check_tested(s: State, project: load.Project, file: SourceFile, d: FnDecl, caps: List<Param>) -> State
+fn check_tested(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl, caps: List<Param>) -> checking.State
   var out = check_test_fn(s, project, file, d)
   for x in d.examples
-    out = check_steps(in_params(out, caps), x.steps)
+    out = checking.steps.check_steps(checking.state.in_params(out, caps), x.steps)
   return check_proofs(out, d)
 
-fn check_proofs(s: State, decl: FnDecl) -> State
+fn check_proofs(s: checking.State, decl: FnDecl) -> checking.State
   var out = s
   for p in decl.properties
     if p.proof
-      out = check_expr(in_params(out, decl.params), p.test)
-      out = want_bool(in_params(out, decl.params), p.test, Text(en: "the proof", pl: "twierdzenie"), p.line)
+      out = checking.steps.check_expr(checking.state.in_params(out, decl.params), p.test)
+      out = checking.calls.want_bool(checking.state.in_params(out, decl.params), p.test, Text(en: "the proof", pl: "twierdzenie"), p.line)
   return out
 
 // `fn` w tests/ to ta sama sygnatura co w src/, a pod nią same testy.
-fn check_test_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
-  match names.find_fn(s.env, d.name)
-    names.FnEntry f =>
+fn check_test_fn(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl) -> checking.State
+  match names.env.find_fn(s.env, d.name)
+    names.env.FnEntry f =>
       if f.file.is_lib
-        return err(s, d.line, Text(
+        return checking.state.err(s, d.line, Text(
           en: d.name + " is from a library; its tests belong to the library",
           pl: d.name + " jest z biblioteki; jej testy należą do biblioteki",
         ))
       match f.spec
-        names.FnSource spec => return check_test_spec(s, project, file, d, spec)
-        names.NoFn =>
+        names.env.FnSource spec => return check_test_spec(s, project, file, d, spec)
+        names.env.NoFn =>
           if f.file.is_test
-            return err(s, d.line, Text(
+            return checking.state.err(s, d.line, Text(
               en: d.name + " is in " + f.file.path + ", so its tests belong there",
               pl: d.name + " stoi w " + f.file.path + ", więc jej testy należą właśnie tam",
             ))
-          return err(s, d.line, Text(
+          return checking.state.err(s, d.line, Text(
             en: d.name + " is private in " + project.impl_dir + "/" + f.file.module + ".impl.sowa, so its tests belong there",
             pl: d.name + " jest prywatna w " + project.impl_dir + "/" + f.file.module + ".impl.sowa, więc jej testy należą właśnie tam",
           ))
-    NoKey => return err(s, d.line, Text(
+    NoKey => return checking.state.err(s, d.line, Text(
       en: "there is no function " + d.name + " in " + project.src_dir + "/",
       pl: "w " + project.src_dir + "/ nie ma funkcji " + d.name,
     ))
 
-fn check_test_spec(s: State, project: load.Project, file: SourceFile, d: FnDecl, spec: names.FnSource) -> State
+fn check_test_spec(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl, spec: names.env.FnSource) -> checking.State
   var out = s
   home = "/" + spec.file.module
-  want = names.signature(spec.decl)
-  have = names.signature(d)
+  want = names.text.signature(spec.decl)
+  have = names.text.signature(d)
   if spec.file.module != file.module
-    out = err(out, d.line, Text(
+    out = checking.state.err(out, d.line, Text(
       en: d.name + " is in " + spec.file.path + ", so its tests belong in " + project.tests_dir + home + ".test.sowa",
       pl: d.name + " jest w " + spec.file.path + ", więc jej testy należą do " + project.tests_dir + home + ".test.sowa",
     ))
   else if want != have
-    out = err(out, d.line, Text(
+    out = checking.state.err(out, d.line, Text(
       en: "signature differs from the spec (" + spec.file.path + ":" + to_string(spec.decl.line) + "):\n  " + project.src_dir + ": " + want + "\n  " + project.tests_dir + ": " + have,
       pl: "sygnatura różni się od specyfikacji (" + spec.file.path + ":" + to_string(spec.decl.line) + "):\n  " + project.src_dir + ": " + want + "\n  " + project.tests_dir + ": " + have,
     ))
   if d.body is Body
-    out = err(out, d.line, Text(
+    out = checking.state.err(out, d.line, Text(
       en: "the body of " + d.name + " belongs in " + project.impl_dir + home + ".impl.sowa; this file is only for tests",
       pl: "ciało " + d.name + " należy do " + project.impl_dir + home + ".impl.sowa; tu są same testy",
     ))
   if len(d.directives) > 0
     x = at(d.directives, 0)
-    out = err(out, x.line, Text(
+    out = checking.state.err(out, x.line, Text(
       en: "`" + x.kind + "` belongs in " + spec.file.path + "; this file is only for tests",
       pl: "`" + x.kind + "` należy do " + spec.file.path + "; tu są same testy",
     ))
   if len(d.examples) + len(d.properties) == 0
-    out = err(out, d.line, Text(
+    out = checking.state.err(out, d.line, Text(
       en: "there is no test under " + d.name + ": add `example` or `property`",
       pl: "pod " + d.name + " nie ma żadnego testu: dopisz `example` albo `property`",
     ))
@@ -96,27 +96,27 @@ fn check_test_spec(s: State, project: load.Project, file: SourceFile, d: FnDecl,
 // ---------- run_main ----------
 
 // run_main potrzebuje main i zasobu testowego dla każdego parametru main.
-fn check_whole_program(s: State, project: load.Project) -> State
+fn check_whole_program(s: checking.State, project: load.Project) -> checking.State
   calls = main_calls(s.env, project)
   if len(calls) == 0
     return s
   place = at(calls, 0)
   var out = s with path: place.file
-  main_fn = names.find_fn(s.env, "main") as names.FnEntry or return err(out, place.line, Text(
+  main_fn = names.env.find_fn(s.env, "main") as names.env.FnEntry or return checking.state.err(out, place.line, Text(
     en: "run_main runs the function main, and this project does not have it",
     pl: "run_main uruchamia funkcję main, a ten projekt jej nie ma",
   ))
   given = resource_names(project, "resources.test")
   for x in main_fn.decl.params
-    if cap_of(x.shape) == "Server"
-      return err(out, place.line, Text(
+    if checking.shapes.cap_of(x.shape) == "Server"
+      return checking.state.err(out, place.line, Text(
         en: "run_main will not run main with a server (" + x.name + ": Server), because a server never ends; test the function that handles the request",
         pl: "run_main nie uruchomi main z serwerem (" + x.name + ": Server), bo serwer działa bez końca; testuj funkcję, która obsługuje żądanie",
       ))
     if not contains(given, x.name)
-      out = err(out, place.line, Text(
-        en: "run_main runs main, and main takes " + x.name + ": " + names.type_text(x.shape) + ", which is not in [resources.test] in sowa.toml",
-        pl: "run_main uruchamia main, a main dostaje " + x.name + ": " + names.type_text(x.shape) + ", którego nie ma w [resources.test] w sowa.toml",
+      out = checking.state.err(out, place.line, Text(
+        en: "run_main runs main, and main takes " + x.name + ": " + names.text.type_text(x.shape) + ", which is not in [resources.test] in sowa.toml",
+        pl: "run_main uruchamia main, a main dostaje " + x.name + ": " + names.text.type_text(x.shape) + ", którego nie ma w [resources.test] w sowa.toml",
       ))
   return out
 
@@ -127,8 +127,8 @@ fn main_calls(env: names.Env, project: load.Project) -> List<Diag>
   for f in env.fn_list
     for x in [f.spec, f.imp]
       match x
-        names.FnSource source => out = fn_main_calls(out, source.file.path, source.decl)
-        names.NoFn => out = out
+        names.env.FnSource source => out = fn_main_calls(out, source.file.path, source.decl)
+        names.env.NoFn => out = out
   for file in project.tests
     for item in file.items
       match item
@@ -139,8 +139,8 @@ fn main_calls(env: names.Env, project: load.Project) -> List<Diag>
   for doc in project.docs
     for b in doc.blocks
       match b.steps
-        load.DocBody body => out = add_main_calls(out, project.docs_dir + "/" + doc.rel, body.steps)
-        load.DocError => out = out
+        load.project.DocBody body => out = add_main_calls(out, project.docs_dir + "/" + doc.rel, body.steps)
+        load.project.DocError => out = out
   return out
 
 fn fn_main_calls(found: List<Diag>, file: String, d: FnDecl) -> List<Diag>
@@ -152,7 +152,7 @@ fn fn_main_calls(found: List<Diag>, file: String, d: FnDecl) -> List<Diag>
   return out
 
 fn add_main_calls(found: List<Diag>, file: String, steps: List<Stmt>) -> List<Diag>
-  return found + calls_in(steps).filter(c => c.name == "run_main").map(c => diag(file, c.line, names.no_text()))
+  return found + checking.walk.calls_in(steps).filter(c => c.name == "run_main").map(c => checking.state.diag(file, c.line, names.text.no_text()))
 
 fn resource_names(project: load.Project, section: String) -> List<String>
-  return load.section(project.toml, section).map(e => e.key)
+  return load.toml.section(project.toml, section).map(e => e.key)

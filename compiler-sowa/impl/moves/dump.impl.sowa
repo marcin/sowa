@@ -7,7 +7,7 @@ type Walk
 type Scoped
   param: String
   body: LambdaBody
-  seen: Names
+  seen: moves.moves.Names
 
 fn dump(env: names.Env) -> String
   var parts = []
@@ -20,24 +20,24 @@ fn dump(env: names.Env) -> String
 fn fn_text(decl: FnDecl, steps: List<Stmt>) -> String
   scope = with_names(bound(steps), decl.params.map(p => p.name))
   w = walk_steps(Walk(exprs: [], lambdas: []), steps, scope)
-  var known = body_moves(steps, empty_map())
+  var known = moves.moves.body_moves(steps, empty_map())
   var lines = ["fn " + decl.name, " body" + marks(w.exprs, known, empty_map())]
   lines = lines + variables(steps, w.exprs, scope, known)
   var i = 0
   for l in w.lambdas
-    alone = lambda_moves(l.body, empty_map(), known)
-    next = lambda_moves(l.body, drop_key(l.seen, l.param), known)
+    alone = moves.moves.lambda_moves(l.body, empty_map(), known)
+    next = moves.moves.lambda_moves(l.body, drop_key(l.seen, l.param), known)
     lines = lines + [" lambda " + to_string(i) + " alone" + marks(w.exprs, alone, known), " lambda " + to_string(i) + marks(w.exprs, next, known)]
     known = next
     i = i + 1
   if i > 0
     lines = lines + variables(steps, w.exprs, scope, known)
-  lines = lines + [" assigned" + joined(sorted(assigned(steps)))]
+  lines = lines + [" assigned" + joined(sorted(moves.moves.assigned(steps)))]
   for p in decl.params
-    lines = lines + [" type" + joined(sorted(type_names(p.shape)))]
+    lines = lines + [" type" + joined(sorted(moves.moves.type_names(p.shape)))]
   match decl.result
     NoType => _ = decl
-    TypeExpr t => lines = lines + [" type" + joined(sorted(type_names(t)))]
+    TypeExpr t => lines = lines + [" type" + joined(sorted(moves.moves.type_names(t)))]
   i = 0
   for e in w.exprs
     lines = lines + part(i, e, known)
@@ -47,11 +47,11 @@ fn fn_text(decl: FnDecl, steps: List<Stmt>) -> String
 fn joined(xs: List<String>) -> String
   return join(xs.map(x => " " + x), "")
 
-fn sorted(xs: Names) -> List<String>
+fn sorted(xs: moves.moves.Names) -> List<String>
   return sort_by(keys(xs), x => x)
 
 // Wyrażenia, które są w a, a nie ma ich w b: numer, linia i m (moved), t (takes) albo v (takes_value).
-fn marks(es: List<Expr>, a: Moves, b: Moves) -> String
+fn marks(es: List<Expr>, a: moves.Moves, b: moves.Moves) -> String
   var found = []
   var i = 0
   for e in es
@@ -69,32 +69,32 @@ fn if_new(now: Bool, before: Bool, flag: String) -> String
     return flag
   return ""
 
-fn variables(steps: List<Stmt>, es: List<Expr>, scope: Names, known: Moves) -> List<String>
+fn variables(steps: List<Stmt>, es: List<Expr>, scope: moves.moves.Names, known: moves.Moves) -> List<String>
   var lines = []
   for n in sorted(scope)
-    kept = keep_one(steps, n, known)
-    lines = lines + [" " + n + " taken " + to_string(taken_any(steps, n, known)) + " split " + to_string(split_kept(steps, n, known))
-      + " lent" + lent_text(lent_to(steps, n, known)) + " keep" + marks(es, known, kept)]
+    kept = moves.moves.keep_one(steps, n, known)
+    lines = lines + [" " + n + " taken " + to_string(moves.moves.taken_any(steps, n, known)) + " split " + to_string(moves.moves.split_kept(steps, n, known))
+      + " lent" + lent_text(moves.moves.lent_to(steps, n, known)) + " keep" + marks(es, known, kept)]
   var places = empty_map()
   var i = 0
   for e in es
     places = put(places, e.id, i)
     i = i + 1
-  refs = ref_lets(steps, known).map(id => to_string(get(places, id)))
+  refs = moves.moves.ref_lets(steps, known).map(id => to_string(get(places, id)))
   return lines + [" refs" + joined(refs)]
 
-fn lent_text(l: MaybeLent) -> String
+fn lent_text(l: moves.moves.MaybeLent) -> String
   match l
-    Kept => return " no"
-    Lent x => return joined(x.args.map(a => a.call + "/" + to_string(len(a.args)) + "/" + to_string(a.index)))
+    moves.moves.Kept => return " no"
+    moves.moves.Lent x => return joined(x.args.map(a => a.call + "/" + to_string(len(a.args)) + "/" + to_string(a.index)))
 
-fn part(i: Int, e: Expr, known: Moves) -> List<String>
+fn part(i: Int, e: Expr, known: moves.Moves) -> List<String>
   match e.kind
     Call c =>
       xs = c.args.map(a => a.value)
-      orders = " args" + numbers(args_order(xs)) + " call" + numbers(call_order(c.name, xs))
+      orders = " args" + numbers(moves.moves.args_order(xs)) + " call" + numbers(moves.moves.call_order(c.name, xs))
       return [" " + to_string(i) + orders, names_text(i, e, known)]
-    Binary b => return [" " + to_string(i) + " right_first " + to_string(right_first(b.left, b.right)), names_text(i, e, known)]
+    Binary b => return [" " + to_string(i) + " right_first " + to_string(moves.moves.right_first(b.left, b.right)), names_text(i, e, known)]
     WithFields _ => return [names_text(i, e, known)]
     Lambda _ => return [names_text(i, e, known)]
     AsType _ => return [names_text(i, e, known)]
@@ -104,20 +104,20 @@ fn part(i: Int, e: Expr, known: Moves) -> List<String>
 fn numbers(xs: List<Int>) -> String
   return joined(xs.map(x => to_string(x)))
 
-fn names_text(i: Int, e: Expr, known: Moves) -> String
-  found = sorted(expr_names(e))
-  taken = found.filter(n => taken_in(e, n, known))
+fn names_text(i: Int, e: Expr, known: moves.Moves) -> String
+  found = sorted(moves.moves.expr_names(e))
+  taken = found.filter(n => moves.moves.taken_in(e, n, known))
   return " " + to_string(i) + " names" + joined(found) + " taken" + joined(taken)
 
-fn with_names(known: Names, added: List<String>) -> Names
+fn with_names(known: moves.moves.Names, added: List<String>) -> moves.moves.Names
   var all = known
   for n in added
     all = put(all, n, true)
   return all
 
 // Nazwy, które blok wprowadza sam: zmienne, element for i wartość gałęzi match.
-fn bound(steps: List<Stmt>) -> Names
-  return with_names(assigned(steps), binders(steps))
+fn bound(steps: List<Stmt>) -> moves.moves.Names
+  return with_names(moves.moves.assigned(steps), binders(steps))
 
 fn binders(steps: List<Stmt>) -> List<String>
   var found = []
@@ -149,13 +149,13 @@ fn pattern_names(patterns: List<Pattern>) -> List<String>
       _ => _ = p
   return found
 
-fn walk_steps(start: Walk, steps: List<Stmt>, scope: Names) -> Walk
+fn walk_steps(start: Walk, steps: List<Stmt>, scope: moves.moves.Names) -> Walk
   var w = start
   for s in steps
     w = walk_step(w, s, scope)
   return w
 
-fn walk_step(w: Walk, s: Stmt, scope: Names) -> Walk
+fn walk_step(w: Walk, s: Stmt, scope: moves.moves.Names) -> Walk
   match s
     SetStmt x => return walk(w, x.value, scope)
     ReturnStmt x => return walk_maybe(w, x.value, scope)
@@ -173,24 +173,24 @@ fn walk_step(w: Walk, s: Stmt, scope: Names) -> Walk
         arms = walk_steps(arms, a.body, scope)
       return arms
 
-fn walk_maybe(w: Walk, e: MaybeExpr, scope: Names) -> Walk
+fn walk_maybe(w: Walk, e: MaybeExpr, scope: moves.moves.Names) -> Walk
   match e
     Expr x => return walk(w, x, scope)
     NoExpr => return w
 
-fn walk_all(start: Walk, es: List<Expr>, scope: Names) -> Walk
+fn walk_all(start: Walk, es: List<Expr>, scope: moves.moves.Names) -> Walk
   var w = start
   for e in es
     w = walk(w, e, scope)
   return w
 
-fn walk_types(start: Walk, ts: List<TypeExpr>, scope: Names) -> Walk
+fn walk_types(start: Walk, ts: List<TypeExpr>, scope: moves.moves.Names) -> Walk
   var w = start
   for t in ts
     w = walk_type(w, t, scope)
   return w
 
-fn walk_type(start: Walk, t: TypeExpr, scope: Names) -> Walk
+fn walk_type(start: Walk, t: TypeExpr, scope: moves.moves.Names) -> Walk
   match t
     UnionType u => return walk_types(start, u.alts, scope)
     NamedType n =>
@@ -202,7 +202,7 @@ fn walk_type(start: Walk, t: TypeExpr, scope: Names) -> Walk
         Fields f => return walk_types(w, f.list.map(x => x.shape), scope)
         NoFields => return w
 
-fn walk(start: Walk, e: Expr, scope: Names) -> Walk
+fn walk(start: Walk, e: Expr, scope: moves.moves.Names) -> Walk
   w = start with exprs: start.exprs + [e]
   match e.kind
     HtmlLit h =>

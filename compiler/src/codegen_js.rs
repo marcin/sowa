@@ -88,8 +88,8 @@ fn v(name: &str) -> String {
     format!("v_{name}")
 }
 
-// Funkcja z katalogu jest w obiekcie o jego nazwie: `sales.total` to `sales = { total: … }`, a `sales.old.total`
-// to `sales = { old: { total: … } }`.
+// Funkcja z katalogu jest w obiekcie o jego nazwie, a w nim w obiekcie o nazwie pliku: `sales.orders.total`
+// to `sales = { orders: { total: … } }`.
 fn by_dir(fns: Vec<(&str, String)>) -> BTreeMap<&str, String> {
     let (mut out, mut dirs) = (BTreeMap::new(), BTreeMap::<_, Vec<_>>::new());
     for (name, value) in fns {

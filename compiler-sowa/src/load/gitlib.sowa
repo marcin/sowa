@@ -13,9 +13,9 @@ type GitLibrary
 
 type GitError = BadLibrary(message: Text)
 
-fn is_git(entry: TomlEntry) -> Bool
+fn is_git(entry: load.toml.TomlEntry) -> Bool
 
-fn git_library(entry: TomlEntry) -> GitLibrary | GitError
+fn git_library(entry: load.toml.TomlEntry) -> GitLibrary | GitError
   desc Sprawdzony wpis z [libraries].
 
 fn is_branch(lib: GitLibrary) -> Bool
@@ -29,7 +29,7 @@ fn git_text(lib: GitLibrary) -> String
   example git_text(GitLibrary(url: "https://a.pl/x", version: "1.0.0", commit: "91e0", hash: "sha384-1")) == "git = \"https://a.pl/x\", version = \"1.0.0\", commit = \"91e0\", hash = \"sha384-1\""
   example git_text(GitLibrary(url: "https://a.pl/x", version: "main", commit: "", hash: "")) == "git = \"https://a.pl/x\", branch = \"main\""
 
-fn git_place(entry: TomlEntry) -> String
+fn git_place(entry: load.toml.TomlEntry) -> String
   desc Katalog na źródła biblioteki. Wersja w nazwie: po zmianie gałęzi stare i nowe źródła leżą obok siebie.
 
 fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<String> | GitError

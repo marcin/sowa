@@ -1,13 +1,13 @@
 desc Opisy: `desc`, `doc` i `why`, ich kolejność i długość, i odnośniki w docs/.
 
-fn check_docs(s: State, project: load.Project) -> State
+fn check_docs(s: checking.State, project: load.Project) -> checking.State
 
-fn check_directives(s: State, project: load.Project, file: SourceFile, given: List<Directive>, order: List<OrderLine>) -> State
+fn check_directives(s: checking.State, project: load.Project, file: SourceFile, given: List<Directive>, order: List<OrderLine>) -> checking.State
 
-fn check_directive(s: State, project: load.Project, file: SourceFile, d: Directive) -> State
+fn check_directive(s: checking.State, project: load.Project, file: SourceFile, d: Directive) -> checking.State
   desc Czy to, do czego odsyła, istnieje.
 
-fn check_sizes(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
+fn check_sizes(s: checking.State, project: load.Project, file: SourceFile, d: FnDecl) -> checking.State
 
 fn brace_refs(text: String) -> List<String>
   desc Nazwy w klamrach poza kodem w odwróconych apostrofach.

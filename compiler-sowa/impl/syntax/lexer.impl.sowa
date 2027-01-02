@@ -71,9 +71,9 @@ fn step(s: Lexer) -> Lexer | Diag
     return lex_error(s, Text(en: "tab: Sowa uses spaces", pl: "tabulator: Sowa używa spacji"))
   if c == "/" && cell(s.cells, s.pos + 1) == "/"
     return s with pos: line_end(s.cells, s.pos)
-  if is_letter(c) || c == "_"
+  if syntax.characters.is_letter(c) || c == "_"
     return word(s)
-  if is_digit(c)
+  if syntax.characters.is_digit(c)
     return number(s)
   if c == "\""
     text = try quoted(s, s.pos + 1)
@@ -195,7 +195,7 @@ fn word(s: Lexer) -> Lexer | Diag
   var pos = s.pos
   var text = ""
   var c = cell(s.cells, pos)
-  while c != "" && (c == "_" || is_letter_or_digit(c))
+  while c != "" && (c == "_" || syntax.characters.is_letter_or_digit(c))
     text = text + c
     pos = pos + 1
     c = cell(s.cells, pos)
@@ -212,16 +212,16 @@ fn number(s: Lexer) -> Lexer | Diag
   whole = text_between(cells, s.pos, end)
   next = cell(cells, end + 1)
   fraction = cell(cells, end) == "."
-  if fraction && (next == "" || not (next == "_" || is_letter_or_digit(next)))
+  if fraction && (next == "" || not (next == "_" || syntax.characters.is_letter_or_digit(next)))
     return lex_error(s, Text(
       en: "there must be a digit after the dot: " + whole + ".0",
       pl: "po kropce musi być cyfra: " + whole + ".0",
     ))
-  decimal = fraction && is_digit(next)
+  decimal = fraction && syntax.characters.is_digit(next)
   if decimal
     end = skip_digits(cells, end + 1)
   after = cell(cells, end)
-  if after == "_" || (after != "" && is_letter(after))
+  if after == "_" || (after != "" && syntax.characters.is_letter(after))
     return lex_error(s, Text(
       en: "numbers are written in decimal, e.g. 255 or 0.001; there is no 0x, 1e3 or 1_000",
       pl: "liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000",
@@ -259,7 +259,7 @@ fn sign_hint(c: String) -> Text
     "^" => return Text(en: "; bitwise xor is bit_xor(a, b)", pl: "; xor bitowy to bit_xor(a, b)")
     "~" => return Text(en: "; bit_xor(x, mask) negates bits", pl: "; negację bitów robi bit_xor(x, maska)")
     "!" => return Text(en: "; negation is `not`", pl: "; przeczenie to `not`")
-    _ => return names.no_text()
+    _ => return names.text.no_text()
 
 fn close(s: Lexer, c: String) -> Lexer | Diag
   inner = close_line(s)
@@ -478,13 +478,13 @@ fn skip_spaces(cells: List<String>, start: Int) -> Int
 // Odstępy w obrębie linii.
 fn skip_white(cells: List<String>, start: Int) -> Int
   var pos = start
-  while pos < len(cells) && cell(cells, pos) != "\n" && is_white(cell(cells, pos))
+  while pos < len(cells) && cell(cells, pos) != "\n" && syntax.characters.is_white(cell(cells, pos))
     pos = pos + 1
   return pos
 
 fn skip_digits(cells: List<String>, start: Int) -> Int
   var pos = start
-  while pos < len(cells) && is_digit(at(cells, pos))
+  while pos < len(cells) && syntax.characters.is_digit(at(cells, pos))
     pos = pos + 1
   return pos
 
@@ -496,13 +496,13 @@ fn line_end(cells: List<String>, start: Int) -> Int
 
 fn trimmed(cells: List<String>, from: Int, to: Int) -> String
   var start = from
-  while start < to && is_white(at(cells, start))
+  while start < to && syntax.characters.is_white(at(cells, start))
     start = start + 1
   return text_between(cells, start, trimmed_end(cells, start, to))
 
 fn trimmed_end(cells: List<String>, from: Int, to: Int) -> Int
   var end = to
-  while end > from && is_white(at(cells, end - 1))
+  while end > from && syntax.characters.is_white(at(cells, end - 1))
     end = end - 1
   return end
 

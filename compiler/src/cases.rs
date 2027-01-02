@@ -173,10 +173,7 @@ pub fn texts(f: &SourceFile, lines: &[String]) -> Vec<Text> {
     let mut out = vec![];
     for it in &f.items {
         let Item::Fn(d) = it else { continue };
-        let owner = match crate::dirs::of(f) {
-            Some(dir) if !d.name.contains('.') => format!("{}.{}", dir, d.name),
-            _ => d.name.clone(),
-        };
+        let owner = if d.name.contains('.') { d.name.clone() } else { crate::dirs::full(f, &d.name) };
         for x in &d.examples {
             let shown = example_text(lines, x);
             let text = if x.multiline { join(x.line, x.nlines) } else { shown.clone() };

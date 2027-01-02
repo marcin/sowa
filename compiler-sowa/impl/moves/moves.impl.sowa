@@ -461,7 +461,7 @@ fn add_list(items: List<Placed>, around: Around, found: List<Read>) -> List<Read
 
 // Zwykła funkcja. Funkcja o nazwie z wielkiej litery buduje rekord.
 fn add_call(call: Call, place: Place, around: Around, found: List<Read>) -> List<Read>
-  record = place.returned && syntax.starts_upper(call.name)
+  record = place.returned && syntax.characters.starts_upper(call.name)
   var items = []
   var i = 0
   for a in call.args

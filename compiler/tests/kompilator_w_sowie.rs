@@ -789,7 +789,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.fakes.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
                 ),
                 ("src/orders/total.sowa", "fn total() -> Int\n"),
                 ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
@@ -799,9 +799,9 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ),
                 (
                     "tests/main.test.sowa",
-                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.fakes.start() == 1\n",
                 ),
-                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return orders.total.total()\n\ntest Katalog\n  start() == 1\n"),
             ],
         ),
         (
@@ -878,7 +878,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "fn one(db: Tcp)\n"),
                 ("lib/src/deep/two.sowa", "fn two(db: Tcp)\n"),
-                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two(db)\n"),
+                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two.two(db)\n"),
                 ("lib/impl/deep/two.impl.sowa", "fn two(db: Tcp)\n  db.close()\n"),
             ],
         ),

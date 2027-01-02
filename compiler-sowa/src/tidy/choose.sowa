@@ -3,4 +3,4 @@ desc
   więcej niż kilka zbędnych działań. Tak zamieniamy tylko działania na liczbach całkowitych, bez pamięci
   i wołań.
 
-fn choose(w: Work) -> Work
+fn choose(w: tidy.Work) -> tidy.Work

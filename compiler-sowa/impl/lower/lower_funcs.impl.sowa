@@ -1,5 +1,5 @@
 // lower.rs:1735
-fn lend(c: Ctx, s: Low) -> MadeSigs
+fn lend(c: lower.state.Ctx, s: lower.state.Low) -> lower.state.MadeSigs
   asks = c.sigs.map(x => sig_asks(c, x, s.moved))
   var lent = c.sigs.map(x => x.params.map(_k => true))
   var changed = true
@@ -16,48 +16,48 @@ fn lend(c: Ctx, s: Low) -> MadeSigs
     var n = 0
     for p in x.decl.params
       if at(flags, n)
-        known = moves.keep_one(x.body, p.name, known)
+        known = moves.moves.keep_one(x.body, p.name, known)
       n = n + 1
     i = i + 1
-  return MadeSigs(state: (s with moved: known), value: sigs)
+  return lower.state.MadeSigs(state: (s with moved: known), value: sigs)
 
 // Parametr może być pożyczony, gdy pożyczają go wszystkie te miejsca.
-fn sig_asks(c: Ctx, x: Sig, known: moves.Moves) -> List<Ask>
-  set = moves.assigned(x.body)
+fn sig_asks(c: lower.state.Ctx, x: lower.state.Sig, known: moves.Moves) -> List<lower.state.Ask>
+  set = moves.moves.assigned(x.body)
   var out = []
   var i = 0
   for p in x.decl.params
-    if has_key(set, p.name) || moves.split_kept(x.body, p.name, known)
-      out = out + [NeverLent]
+    if has_key(set, p.name) || moves.moves.split_kept(x.body, p.name, known)
+      out = out + [lower.state.NeverLent]
     else
-      out = out + [param_ask(c, moves.lent_to(x.body, p.name, known), at(x.params, i))]
+      out = out + [param_ask(c, moves.moves.lent_to(x.body, p.name, known), at(x.params, i))]
     i = i + 1
   return out
 
-fn param_ask(c: Ctx, to: moves.MaybeLent, k: Kind) -> Ask
+fn param_ask(c: lower.state.Ctx, to: moves.moves.MaybeLent, k: lower.state.Kind) -> lower.state.Ask
   match to
-    moves.Kept => return NeverLent
-    moves.Lent l =>
+    moves.moves.Kept => return lower.state.NeverLent
+    moves.moves.Lent l =>
       var out = []
       for a in l.args
         match lent_place(c, a, k)
-          LentPlace p => out = out + [p]
-          NeverLent => return NeverLent
-      return LentTo(places: out)
+          lower.state.LentPlace p => out = out + [p]
+          lower.state.NeverLent => return lower.state.NeverLent
+      return lower.state.LentTo(places: out)
 
-fn lent_place(c: Ctx, a: moves.LentArg, k: Kind) -> LentPlace | NeverLent
+fn lent_place(c: lower.state.Ctx, a: moves.moves.LentArg, k: lower.state.Kind) -> lower.state.LentPlace | lower.state.NeverLent
   match get(c.sig_ids, a.call)
-    NoKey => return NeverLent
+    NoKey => return lower.state.NeverLent
     Int fn_at =>
       f = at(c.sigs, fn_at)
       i = param_index(f, a.args, a.index)
       if i < 0 || i >= len(f.params)
-        return NeverLent
+        return lower.state.NeverLent
       if at(f.params, i) != k
-        return NeverLent
-      return LentPlace(sig: fn_at, param: i)
+        return lower.state.NeverLent
+      return lower.state.LentPlace(sig: fn_at, param: i)
 
-fn param_index(f: Sig, args: List<Arg>, index: Int) -> Int
+fn param_index(f: lower.state.Sig, args: List<Arg>, index: Int) -> Int
   match at(args, index).name
     Named n =>
       var i = 0
@@ -75,12 +75,12 @@ fn param_index(f: Sig, args: List<Arg>, index: Int) -> Int
         i = i + 1
       return before
 
-fn lent_again(asks: List<List<Ask>>, lent: List<List<Bool>>) -> List<List<Bool>>
+fn lent_again(asks: List<List<lower.state.Ask>>, lent: List<List<Bool>>) -> List<List<Bool>>
   return asks.map(xs => xs.map(a => ask_holds(a, lent)))
 
-fn ask_holds(a: Ask, lent: List<List<Bool>>) -> Bool
+fn ask_holds(a: lower.state.Ask, lent: List<List<Bool>>) -> Bool
   match a
-    LentTo t =>
+    lower.state.LentTo t =>
       for p in t.places
         if not at(at(lent, p.sig), p.param)
           return false
@@ -88,13 +88,13 @@ fn ask_holds(a: Ask, lent: List<List<Bool>>) -> Bool
     _ => return false
 
 // lower.rs:1777
-fn program(env: names.Env, helpers: List<String>) -> Setup
-  var s = new_low(empty_map())
-  var c = Ctx(env: env, sig_ids: empty_map(), sigs: [], helps: help_ids(helpers))
+fn program(env: names.Env, helpers: List<String>) -> lower.state.Setup
+  var s = lower.base.new_low(empty_map())
+  var c = lower.state.Ctx(env: env, sig_ids: empty_map(), sigs: [], helps: help_ids(helpers))
   for f in env.fn_list
     match f.body
       Body b =>
-        s = s with moved: moves.body_moves(b.steps, s.moved)
+        s = s with moved: moves.moves.body_moves(b.steps, s.moved)
         m = new_sig(c, s, f.decl, b.steps, code_file(f))
         sig = m.value
         s = m.state
@@ -103,13 +103,13 @@ fn program(env: names.Env, helpers: List<String>) -> Setup
       NoBody => _ = f
   l = lend(c, s)
   sigs = l.value
-  return Setup(state: l.state, ctx: (c with sigs: sigs))
+  return lower.state.Setup(state: l.state, ctx: (c with sigs: sigs))
 
 // Plik z kodem funkcji: ten z impl/, gdy jest.
-fn code_file(f: names.FnEntry) -> String
+fn code_file(f: names.env.FnEntry) -> String
   match f.imp
-    names.FnSource i => return i.file.path
-    names.NoFn => return f.file.path
+    names.env.FnSource i => return i.file.path
+    names.env.NoFn => return f.file.path
 
 fn help_ids(list: List<String>) -> Map<String, Int>
   var out = empty_map()
@@ -119,32 +119,32 @@ fn help_ids(list: List<String>) -> Map<String, Int>
     i = i + 1
   return out
 
-fn new_sig(c: Ctx, s: Low, d: FnDecl, steps: List<Stmt>, file: String) -> MadeSig
+fn new_sig(c: lower.state.Ctx, s: lower.state.Low, d: FnDecl, steps: List<Stmt>, file: String) -> lower.state.MadeSig
   id = s.func_count
   var g = s with func_count: id + 1
   var params = []
   for p in d.params
-    m = kind_of(c, g, p.shape)
+    m = lower.lower_kinds.kind_of(c, g, p.shape)
     k = m.value
     g = m.state
     params = params + [k]
-  var out = KDyn as Kind
+  var out = lower.state.KDyn as lower.state.Kind
   match d.result
     NoType => _ = id
     TypeExpr shape =>
-      if facts.always_returns(steps)
-        m = kind_of(c, g, shape)
+      if facts.facts.always_returns(steps)
+        m = lower.lower_kinds.kind_of(c, g, shape)
         out = m.value
         g = m.state
-  return MadeSig(state: g, value: Sig(id: id, decl: d, body: steps, file: file, params: params, lent: [], ret: out))
+  return lower.state.MadeSig(state: g, value: lower.state.Sig(id: id, decl: d, body: steps, file: file, params: params, lent: [], ret: out))
 
-fn sig_of(c: Ctx, name: String) -> MaybeSig
+fn sig_of(c: lower.state.Ctx, name: String) -> lower.state.MaybeSig
   match get(c.sig_ids, name)
     Int i => return at(c.sigs, i)
-    NoKey => return NoSig
+    NoKey => return lower.state.NoSig
 
 // lower.rs:1798
-fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
+fn fix(c: lower.state.Ctx, s: lower.state.Low, j: lower.state.Job) -> lower.state.MadeDescs
   var g = s with tys: empty_map(), guessed: false
   var dyns = -1
   while true
@@ -158,7 +158,7 @@ fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
       // Dlatego takie zmienne ustala się od nowa, dopóki ubywa KDyn.
       n = len(dyn_keys(g))
       if not g.guessed || n == 0 || dyns >= 0 && n >= dyns
-        return MadeDescs(state: g, value: out)
+        return lower.state.MadeDescs(state: g, value: out)
       dyns = n
       for key in dyn_keys(g)
         g = g with tys: drop_key(g.tys, key)
@@ -169,10 +169,10 @@ fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
       g = g with func_at: drop_key(g.func_at, id)
       id = id + 1
     g = g with type_count: types
-  return MadeDescs(state: g, value: [])
+  return lower.state.MadeDescs(state: g, value: [])
 
-fn dyn_keys(s: Low) -> List<Int>
-  return keys(s.tys).filter(key => has_kind(s.kinds, get(s.tys, key) as Kind or KNever, KDyn))
+fn dyn_keys(s: lower.state.Low) -> List<Int>
+  return keys(s.tys).filter(key => lower.lower_kinds.has_kind(s.kinds, get(s.tys, key) as lower.state.Kind or lower.state.KNever, lower.state.KDyn))
 
 fn kept_ids(ids: Map<String, Int>, below: Int) -> Map<String, Int>
   var out = ids
@@ -184,19 +184,19 @@ fn kept_ids(ids: Map<String, Int>, below: Int) -> Map<String, Int>
       NoKey => _ = place
   return out
 
-fn try_job(c: Ctx, s: Low, j: Job) -> MadeDescs
-  g = open_scope(s with scopes: no_scopes())
+fn try_job(c: lower.state.Ctx, s: lower.state.Low, j: lower.state.Job) -> lower.state.MadeDescs
+  g = lower.lower_vars.open_scope(s with scopes: lower.base.no_scopes())
   match j
-    FunJob x => return MadeDescs(state: function(c, (g with gen: new_gen(x.name)), x.name), value: [])
-    AnyJob x => return MadeDescs(state: function_any(c, (g with gen: new_gen(x.name)), x.name, x.dyns), value: [])
-    EntryJob x => return MadeDescs(state: entry_body(c, (g with gen: new_gen(x.name)), x.name, x.given), value: [])
-    TypeJob x => return def(c, g, x.name, x.body)
+    lower.state.FunJob x => return lower.state.MadeDescs(state: function(c, (g with gen: lower.func.new_gen(x.name)), x.name), value: [])
+    lower.state.AnyJob x => return lower.state.MadeDescs(state: function_any(c, (g with gen: lower.func.new_gen(x.name)), x.name, x.dyns), value: [])
+    lower.state.EntryJob x => return lower.state.MadeDescs(state: lower.program.entry_body(c, (g with gen: lower.func.new_gen(x.name)), x.name, x.given), value: [])
+    lower.state.TypeJob x => return lower.program.def(c, g, x.name, x.body)
 
 // lower.rs:1822
-fn abi(out: Kind, params: List<Kind>) -> Abi
-  floats = len(params.filter(k => k is KFloat))
+fn abi(out: lower.state.Kind, params: List<lower.state.Kind>) -> lower.state.Abi
+  floats = len(params.filter(k => k is lower.state.KFloat))
   var i = 0
-  if is_wide(out)
+  if lower.lower_kinds.is_wide(out)
     i = 1
   var cap = 8
   if i + len(params) - floats > 8 || floats > 8
@@ -205,105 +205,105 @@ fn abi(out: Kind, params: List<Kind>) -> Abi
   var more = 0
   var places = []
   for k in params
-    if k is KFloat && f < 8
+    if k is lower.state.KFloat && f < 8
       f = f + 1
       places = places + [-1]
-    else if k is not KFloat && i < cap
+    else if k is not lower.state.KFloat && i < cap
       i = i + 1
       places = places + [-1]
     else
       places = places + [more]
       more = more + 8
-  return Abi(places: places, more: more)
+  return lower.state.Abi(places: places, more: more)
 
-fn slot_size(k: Kind) -> Size
-  if k is KFloat
+fn slot_size(k: lower.state.Kind) -> Size
+  if k is lower.state.KFloat
     return SizeD
   return SizeX
 
 // Rejestry parametrów na wejściu do funkcji.
 // lower.rs:1843
-fn enter(s: Low, out: Kind, params: List<Kind>) -> MadeEnter
+fn enter(s: lower.state.Low, out: lower.state.Kind, params: List<lower.state.Kind>) -> lower.state.MadeEnter
   a = abi(out, params)
-  first = next_reg(s)
+  first = lower.func.next_reg(s)
   var g = s
-  var to = AtMemory(at: RegAt(reg: first, offset: 0)) as At
-  if is_wide(out)
-    g = add_param(new_int(g), first)
+  var to = lower.state.AtMemory(at: RegAt(reg: first, offset: 0)) as lower.state.At
+  if lower.lower_kinds.is_wide(out)
+    g = lower.func.add_param(lower.func.new_int(g), first)
   else
-    m = fresh(g, out)
+    m = lower.lower_vars.fresh(g, out)
     to = m.value
     g = m.state
   var regs = []
   var i = 0
   for k in params
-    r = next_reg(g)
-    if k is KFloat
-      g = new_float(g)
+    r = lower.func.next_reg(g)
+    if k is lower.state.KFloat
+      g = lower.func.new_float(g)
     else
-      g = new_int(g)
+      g = lower.func.new_int(g)
     if at(a.places, i) < 0
-      g = add_param(g, r)
+      g = lower.func.add_param(g, r)
     regs = regs + [r]
     i = i + 1
   if a.more > 0
-    p = next_reg(g)
-    g = add_param(new_int(g), p)
+    p = lower.func.next_reg(g)
+    g = lower.func.add_param(lower.func.new_int(g), p)
     i = 0
     for k in params
       if at(a.places, i) >= 0
-        g = ins(g, Load(size: slot_size(k), d: at(regs, i), at: RegAt(reg: p, offset: at(a.places, i))))
+        g = lower.func.ins(g, Load(size: slot_size(k), d: at(regs, i), at: RegAt(reg: p, offset: at(a.places, i))))
       i = i + 1
   var ats = []
   i = 0
   for k in params
     ats = ats + [param_at(k, at(regs, i))]
     i = i + 1
-  return MadeEnter(state: g, out: to, params: ats)
+  return lower.state.MadeEnter(state: g, out: to, params: ats)
 
-fn param_at(k: Kind, r: Int) -> At
-  if k is KFloat
-    return AtFloat(reg: r)
-  if is_wide(k)
-    return AtMemory(at: RegAt(reg: r, offset: 0))
-  return AtOperand(value: InReg(reg: r))
+fn param_at(k: lower.state.Kind, r: Int) -> lower.state.At
+  if k is lower.state.KFloat
+    return lower.state.AtFloat(reg: r)
+  if lower.lower_kinds.is_wide(k)
+    return lower.state.AtMemory(at: RegAt(reg: r, offset: 0))
+  return lower.state.AtOperand(value: InReg(reg: r))
 
-fn at_reg(a: At) -> MaybeReg
+fn at_reg(a: lower.state.At) -> MaybeReg
   match a
-    AtFloat f => return Reg(reg: f.reg)
-    AtOperand o =>
+    lower.state.AtFloat f => return Reg(reg: f.reg)
+    lower.state.AtOperand o =>
       match o.value
         InReg r => return Reg(reg: r.reg)
         _ => return NoReg
     _ => return NoReg
 
 // lower.rs:1885 (job)
-fn run_job(c: Ctx, s: Low, j: Job) -> Low
+fn run_job(c: lower.state.Ctx, s: lower.state.Low, j: lower.state.Job) -> lower.state.Low
   var name = ""
   var id = -1
   match j
-    FunJob x => name = x.name
-    AnyJob x =>
+    lower.state.FunJob x => name = x.name
+    lower.state.AnyJob x =>
       name = x.name
       id = x.id
-    _ => return bug(s, "job bez funkcji programu")
+    _ => return lower.base.bug(s, "job bez funkcji programu")
   match sig_of(c, name)
-    NoSig => return bug(s, "nie ma funkcji " + name)
-    Sig x =>
+    lower.state.NoSig => return lower.base.bug(s, "nie ma funkcji " + name)
+    lower.state.Sig x =>
       if id < 0
         id = x.id
       return keep_gen(fix(c, (s with file: x.file), j).state, id)
 
-fn keep_gen(s: Low, id: Int) -> Low
-  f = gen_func(s.gen)
-  return keep_func((s with gen: new_gen("")), id, f)
+fn keep_gen(s: lower.state.Low, id: Int) -> lower.state.Low
+  f = lower.func.gen_func(s.gen)
+  return lower.base.keep_func((s with gen: lower.func.new_gen("")), id, f)
 
 // Funkcja z częścią argumentów Dyn: sprawdza ich typy i woła właściwą.
 // lower.rs:1903
-fn function_any(c: Ctx, s: Low, name: String, dyns: List<Bool>) -> Low
+fn function_any(c: lower.state.Ctx, s: lower.state.Low, name: String, dyns: List<Bool>) -> lower.state.Low
   match sig_of(c, name)
-    NoSig => return bug(s, "nie ma funkcji " + name)
-    Sig x =>
+    lower.state.NoSig => return lower.base.bug(s, "nie ma funkcji " + name)
+    lower.state.Sig x =>
       given = loose(x.params, dyns)
       e = enter(s, x.ret, given)
       out = e.out
@@ -311,68 +311,68 @@ fn function_any(c: Ctx, s: Low, name: String, dyns: List<Bool>) -> Low
       var g = e.state
       var i = 0
       for p in x.decl.params
-        g = add_var(c, g, p.name, 0 - i - 1, at(given, i), at(ats, i))
+        g = lower.lower_vars.add_var(c, g, p.name, 0 - i - 1, at(given, i), at(ats, i))
         i = i + 1
       all = scope_vars(g)
-      g = g with scopes: scopes_of([])
+      g = g with scopes: lower.lower_vars.scopes_of([])
       var vs = []
       var known = []
       i = 0
       for p in x.decl.params
-        w = wh(g, name + ": parameter " + p.name)
+        w = lower.lower_types.wh(g, name + ": parameter " + p.name)
         place = w.value
         var_ = at(all, i)
-        g = w.state with scopes: scopes_of(known + [var_])
-        t = take_var(c, g, i)
+        g = w.state with scopes: lower.lower_vars.scopes_of(known + [var_])
+        t = lower.lower_vars.take_var(c, g, i)
         var v = t.value
         g = t.state
         if at(dyns, i)
-          m = conform(c, g, v, placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), place, at(x.params, i))
+          m = lower.lower_types.conform(c, g, v, lower.base.placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), place, at(x.params, i))
           v = m.value
           g = m.state
         // Następne typy czytają już sprawdzoną wartość.
         known = known + [var_ with kind: v.kind, at: v.at, tok: 0]
-        g = g with scopes: scopes_of(known)
+        g = g with scopes: lower.lower_vars.scopes_of(known)
         vs = vs + [v]
         i = i + 1
-      r = call_sig(c, want(g, x), x.id, x.ret, x.params, x.lent, vs)
+      r = call_sig(c, lower.program.want(g, x), x.id, x.ret, x.params, x.lent, vs)
       back = r.value
-      o = own(c, r.state, back)
+      o = lower.lower_values.own(c, r.state, back)
       from = o.value
-      return ret(forget_to(put_at(o.state, from, x.ret, out), 0), at_reg(out))
+      return lower.func.ret(lower.func.forget_to(lower.lower_vars.put_at(o.state, from, x.ret, out), 0), at_reg(out))
 
-fn loose(params: List<Kind>, dyns: List<Bool>) -> List<Kind>
+fn loose(params: List<lower.state.Kind>, dyns: List<Bool>) -> List<lower.state.Kind>
   var out = []
   var i = 0
   for k in params
     if at(dyns, i)
-      out = out + [KDyn]
+      out = out + [lower.state.KDyn]
     else
       out = out + [k]
     i = i + 1
   return out
 
-fn scope_vars(s: Low) -> List<Var>
+fn scope_vars(s: lower.state.Low) -> List<lower.state.Var>
   var out = []
   var i = 0
   while i < s.scopes.count
-    out = out + [var_at(s, i)]
+    out = out + [lower.lower_vars.var_at(s, i)]
     i = i + 1
   return out
 
 // lower.rs:1932
-fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<Bool>, vs: List<Val>) -> MadeVal
+fn call_sig(c: lower.state.Ctx, s: lower.state.Low, id: Int, back: lower.state.Kind, params: List<lower.state.Kind>, lent: List<Bool>, vs: List<lower.state.Val>) -> lower.state.MadeVal
   a = abi(back, params)
   var g = s
   var args = [] as List<Operand>
-  var out = AtNone as At
-  if is_wide(back)
-    g = temp(g, back)
-    m = last_place(g)
-    o = addr_of(g, m)
-    g = addr(g, m)
+  var out = lower.state.AtNone as lower.state.At
+  if lower.lower_kinds.is_wide(back)
+    g = lower.lower_values.temp(g, back)
+    m = lower.func.last_place(g)
+    o = lower.lower_values.addr_of(g, m)
+    g = lower.lower_values.addr(g, m)
     args = [o]
-    out = AtMemory(at: m)
+    out = lower.state.AtMemory(at: m)
   // Najpierw przygotowanie, na końcu przekazanie własności: błąd w środku zwolni wszystko.
   var ready = []
   var i = 0
@@ -384,8 +384,8 @@ fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<
     i = i + 1
   var extra = RegAt(reg: 0, offset: 0) as Memory
   if a.more > 0
-    g = temp_place(g, a.more)
-    extra = last_place(g)
+    g = lower.func.temp_place(g, a.more)
+    extra = lower.func.last_place(g)
   var later = []
   i = 0
   for v in ready
@@ -396,62 +396,62 @@ fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<
     if at(lent, i)
       later = [v] + later
     else if v.tok != 0
-      g = let_go(g, v.tok)
+      g = lower.func.let_go(g, v.tok)
     off = at(a.places, i)
     if off < 0
       args = args + [o]
     else
-      g = ins(g, Store(size: slot_size(k), value: o, at: past(extra, off)))
+      g = lower.func.ins(g, Store(size: slot_size(k), value: o, at: lower.base.past(extra, off)))
     i = i + 1
   if a.more > 0
-    o = addr_of(g, extra)
-    g = addr(g, extra)
+    o = lower.lower_values.addr_of(g, extra)
+    g = lower.lower_values.addr(g, extra)
     args = args + [o]
-  r = next_reg(g)
+  r = lower.func.next_reg(g)
   var result = NoReg as MaybeReg
-  if not is_wide(back)
+  if not lower.lower_kinds.is_wide(back)
     result = Reg(reg: r)
     out = param_at(back, r)
-    if back is KFloat
-      g = new_float(g)
+    if back is lower.state.KFloat
+      g = lower.func.new_float(g)
     else
-      g = new_int(g)
-  clean = clean_id(g)
-  g = ins(risk(g), CallFn(target: FnTarget(id: id), args: args, result: result, clean: CleanAt(id: clean)))
-  w = owned(c, g, back, out)
+      g = lower.func.new_int(g)
+  clean = lower.func.clean_id(g)
+  g = lower.func.ins(lower.func.risk(g), CallFn(target: FnTarget(id: id), args: args, result: result, clean: CleanAt(id: clean)))
+  w = lower.lower_values.owned(c, g, back, out)
   v = w.value
   g = w.state
   for x in later
-    g = done(g, x)
-  return MadeVal(state: g, value: v)
+    g = lower.lower_values.done(g, x)
+  return lower.state.MadeVal(state: g, value: v)
 
-fn call_ready(c: Ctx, s: Low, v: Val, k: Kind, lent: Bool) -> MadeVal
-  m = coerce(c, s, v, k)
+fn call_ready(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Val, k: lower.state.Kind, lent: Bool) -> lower.state.MadeVal
+  m = lower.lower_values.coerce(c, s, v, k)
   x = m.value
-  w = sure(m.state, x)
-  if lent || is_scalar(k)
+  w = lower.lower_values.sure(m.state, x)
+  if lent || lower.lower_kinds.is_scalar(k)
     return w
   y = w.value
-  return own_val(c, w.state, y)
+  return lower.lower_values.own_val(c, w.state, y)
 
-fn arg_operand(s: Low, v: Val, k: Kind) -> MadeOperand
+fn arg_operand(s: lower.state.Low, v: lower.state.Val, k: lower.state.Kind) -> lower.state.MadeOperand
   match v.at
-    AtFloat f => return MadeOperand(state: s, value: InReg(reg: f.reg))
+    lower.state.AtFloat f => return lower.state.MadeOperand(state: s, value: InReg(reg: f.reg))
     _ => _ = k
-  if is_wide(k)
-    m = mem(s, v)
+  if lower.lower_kinds.is_wide(k)
+    m = lower.lower_values.mem(s, v)
     from = m.value
-    o = addr_of(m.state, from)
-    return MadeOperand(state: addr(m.state, from), value: o)
+    o = lower.lower_values.addr_of(m.state, from)
+    return lower.state.MadeOperand(state: lower.lower_values.addr(m.state, from), value: o)
   match v.at
-    AtOperand o => return MadeOperand(state: s, value: o.value)
-    _ => return MadeOperand(state: s, value: Imm(value: 0))
+    lower.state.AtOperand o => return lower.state.MadeOperand(state: s, value: o.value)
+    _ => return lower.state.MadeOperand(state: s, value: Imm(value: 0))
 
 // lower.rs:2003
-fn function(c: Ctx, s: Low, name: String) -> Low
+fn function(c: lower.state.Ctx, s: lower.state.Low, name: String) -> lower.state.Low
   match sig_of(c, name)
-    NoSig => return bug(s, "nie ma funkcji " + name)
-    Sig x =>
+    lower.state.NoSig => return lower.base.bug(s, "nie ma funkcji " + name)
+    lower.state.Sig x =>
       e = enter(s, x.ret, x.params)
       out = e.out
       ats = e.params
@@ -462,46 +462,46 @@ fn function(c: Ctx, s: Low, name: String) -> Low
       seen = k.value
       return function_body(c, k.state, x, out, low, seen)
 
-fn function_vars(c: Ctx, s: Low, x: Sig, ats: List<At>) -> Low
+fn function_vars(c: lower.state.Ctx, s: lower.state.Low, x: lower.state.Sig, ats: List<lower.state.At>) -> lower.state.Low
   var g = s
   var i = 0
   for p in x.decl.params
     k = at(x.params, i)
     key = 0 - i - 1
-    g = note(g, key, k).state
+    g = lower.lower_vars.note(g, key, k).state
     if at(x.lent, i)
-      g = borrow_var(g, p.name, key, k, at(ats, i))
+      g = lower.lower_vars.borrow_var(g, p.name, key, k, at(ats, i))
     else
-      g = add_var(c, g, p.name, key, k, at(ats, i))
+      g = lower.lower_vars.add_var(c, g, p.name, key, k, at(ats, i))
     i = i + 1
   return g
 
-fn check_params(c: Ctx, s: Low, x: Sig) -> MadeToks
+fn check_params(c: lower.state.Ctx, s: lower.state.Low, x: lower.state.Sig) -> lower.state.MadeToks
   var g = s
   var toks = []
   var i = 0
   for p in x.decl.params
-    t = placed(p.shape, "p" + to_string(x.id) + "." + to_string(i))
-    m = trusted(c, g, t, at(x.params, i))
+    t = lower.base.placed(p.shape, "p" + to_string(x.id) + "." + to_string(i))
+    m = lower.lower_kinds.trusted(c, g, t, at(x.params, i))
     known = m.value
     g = m.state
     if not known
-      w = wh(g, x.decl.name + ": parameter " + p.name)
+      w = lower.lower_types.wh(g, x.decl.name + ": parameter " + p.name)
       place = w.value
       g = w.state
       // Typ parametru widzi tylko wcześniejsze parametry.
       all = scope_vars(g)
       now = at(all, i)
-      g = g with scopes: scopes_of(first_vars(all, i))
+      g = g with scopes: lower.lower_vars.scopes_of(first_vars(all, i))
       r = check_var(c, g, t, now, place)
       tok = r.value
-      g = r.state with scopes: scopes_of(all)
+      g = r.state with scopes: lower.lower_vars.scopes_of(all)
       if tok != 0
         toks = toks + [tok]
     i = i + 1
-  return MadeToks(state: g, toks: toks)
+  return lower.state.MadeToks(state: g, toks: toks)
 
-fn first_vars(list: List<Var>, n: Int) -> List<Var>
+fn first_vars(list: List<lower.state.Var>, n: Int) -> List<lower.state.Var>
   var out = []
   for v in list
     if len(out) < n
@@ -509,17 +509,17 @@ fn first_vars(list: List<Var>, n: Int) -> List<Var>
   return out
 
 // Warunek wyniku czyta parametry z wejścia. Kopia jest potrzebna, gdy ciało je zmienia.
-fn seen_params(c: Ctx, s: Low, x: Sig) -> MadeVars
+fn seen_params(c: lower.state.Ctx, s: lower.state.Low, x: lower.state.Sig) -> lower.state.MadeVars
   match x.decl.result
-    NoType => return MadeVars(state: s, value: [])
+    NoType => return lower.state.MadeVars(state: s, value: [])
     shape =>
-      used = moves.type_names(shape)
+      used = moves.moves.type_names(shape)
       var g = s
       var seen = []
       var i = 0
       for p in x.decl.params
         if has_key(used, p.name)
-          v = var_at(g, i)
+          v = lower.lower_vars.var_at(g, i)
           if at(x.lent, i)
             seen = seen + [v]
           else
@@ -528,114 +528,114 @@ fn seen_params(c: Ctx, s: Low, x: Sig) -> MadeVars
             g = m.state
             seen = seen + [to]
         i = i + 1
-      return MadeVars(state: g, value: seen)
+      return lower.state.MadeVars(state: g, value: seen)
 
-fn copy_param(c: Ctx, s: Low, v: Var, i: Int) -> MadeVar
-  x = read_var(s, i)
-  o = own(c, s, x)
+fn copy_param(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Var, i: Int) -> lower.state.MadeVar
+  x = lower.lower_vars.read_var(s, i)
+  o = lower.lower_values.own(c, s, x)
   from = o.value
-  f = fresh(o.state, v.kind)
+  f = lower.lower_vars.fresh(o.state, v.kind)
   to = f.value
-  g = add_var(c, open_scope(put_at(f.state, from, v.kind, to)), v.name, v.key, v.kind, to)
-  out = var_at(g, g.scopes.count - 1)
-  return MadeVar(state: forget_scope(g), value: out)
+  g = lower.lower_vars.add_var(c, lower.lower_vars.open_scope(lower.lower_vars.put_at(f.state, from, v.kind, to)), v.name, v.key, v.kind, to)
+  out = lower.lower_vars.var_at(g, g.scopes.count - 1)
+  return lower.state.MadeVar(state: lower.lower_vars.forget_scope(g), value: out)
 
-fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var>) -> Low
-  exit = next_label(s)
-  var g = labels(s, 1)
-  var check = NoCheck as MaybeCheck
+fn function_body(c: lower.state.Ctx, s: lower.state.Low, x: lower.state.Sig, out: lower.state.At, low: List<Int>, seen: List<lower.state.Var>) -> lower.state.Low
+  exit = lower.func.next_label(s)
+  var g = lower.func.labels(s, 1)
+  var check = lower.state.NoCheck as lower.state.MaybeCheck
   match x.decl.result
     NoType => _ = exit
     TypeExpr shape =>
-      w = wh(g, x.decl.name + ": result")
+      w = lower.lower_types.wh(g, x.decl.name + ": result")
       place = w.value
       g = w.state
-      check = CheckType(shape: placed(shape, "r" + to_string(x.id)), wh: place)
+      check = lower.state.CheckType(shape: lower.base.placed(shape, "r" + to_string(x.id)), wh: place)
   var keep = low
   for v in seen
     if v.tok != 0
       keep = keep + [v.tok]
   for tok in keep
-    g = to_bottom(g, tok)
-  g = g with ret: RetTo(kind: x.ret, at: out, exit: exit, keep: len(keep), check: check, seen: seen, got: KNever, key: 0, lambda: false)
-  for id in moves.ref_lets(x.body, g.moved)
+    g = lower.func.to_bottom(g, tok)
+  g = g with ret: lower.state.RetTo(kind: x.ret, at: out, exit: exit, keep: len(keep), check: check, seen: seen, got: lower.state.KNever, key: 0, lambda: false)
+  for id in moves.moves.ref_lets(x.body, g.moved)
     g = g with views: put(g.views, id, true)
-  end = next_label(g)
-  g = stmts(c, open_scope(labels(g, 1)), x.body)
-  if is_open(g)
+  end = lower.func.next_label(g)
+  g = lower.flow.stmts(c, lower.lower_vars.open_scope(lower.func.labels(g, 1)), x.body)
+  if lower.func.is_open(g)
     // Unit bez sprawdzania typu.
-    g = return_value(c, (g with ret: (g.ret with check: NoCheck, exit: end)), unit_val())
-  g = close_scope(g)
+    g = lower.lower_types.return_value(c, (g with ret: (g.ret with check: lower.state.NoCheck, exit: end)), lower.base.unit_val())
+  g = lower.lower_vars.close_scope(g)
   var i = g.scopes.count
   while i > 0
     i = i - 1
-    tok = var_at(g, i).tok
+    tok = lower.lower_vars.var_at(g, i).tok
     if tok != 0
-      g = let_go(g, tok)
-  g = start(g, exit)
+      g = lower.func.let_go(g, tok)
+  g = lower.func.start(g, exit)
   match check
-    NoCheck => _ = exit
-    CheckType t =>
-      if is_open(g)
-        m = trusted(c, g, t.shape, x.ret)
+    lower.state.NoCheck => _ = exit
+    lower.state.CheckType t =>
+      if lower.func.is_open(g)
+        m = lower.lower_kinds.trusted(c, g, t.shape, x.ret)
         known = m.value
         g = m.state
         if not known
-          g = check_at(c, (g with scopes: scopes_of(seen)), t.shape, x.ret, out, t.wh)
-  g = start(jmp(g, end), end)
-  return forget_to(ret(drop_down_to((g with scopes: no_scopes()), 0, empty_map()), at_reg(out)), 0)
+          g = check_at(c, (g with scopes: lower.lower_vars.scopes_of(seen)), t.shape, x.ret, out, t.wh)
+  g = lower.func.start(lower.func.jmp(g, end), end)
+  return lower.func.forget_to(lower.func.ret(lower.func.drop_down_to((g with scopes: lower.base.no_scopes()), 0, empty_map()), at_reg(out)), 0)
 
 // lower.rs:2069
-fn check_at(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, wh: Int) -> Low
-  ok = next_label(s)
-  var g = quick(c, labels(s, 1), t, k, a, ok)
-  if is_open(g)
-    w = owned(c, g, k, a)
+fn check_at(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, k: lower.state.Kind, a: lower.state.At, wh: Int) -> lower.state.Low
+  ok = lower.func.next_label(s)
+  var g = lower.lower_types.quick(c, lower.func.labels(s, 1), t, k, a, ok)
+  if lower.func.is_open(g)
+    w = lower.lower_values.owned(c, g, k, a)
     v = w.value
-    m = conform(c, w.state, v, t, wh, k)
+    m = lower.lower_types.conform(c, w.state, v, t, wh, k)
     x = m.value
-    o = own(c, m.state, x)
+    o = lower.lower_values.own(c, m.state, x)
     from = o.value
-    g = jmp(put_at(o.state, from, k, a), ok)
-  return start(g, ok)
+    g = lower.func.jmp(lower.lower_vars.put_at(o.state, from, k, a), ok)
+  return lower.func.start(g, ok)
 
 // Sprawdza parametr. Sprawdzenie może zamienić Int na Money albo Float. Wynik: numer trzymanej wartości albo 0.
 // lower.rs:2082
-fn check_var(c: Ctx, s: Low, t: PlacedType, v: Var, wh: Int) -> MadeInt
+fn check_var(c: lower.state.Ctx, s: lower.state.Low, t: lower.state.PlacedType, v: lower.state.Var, wh: Int) -> lower.state.MadeInt
   k = v.kind
   var g = s
-  var mine = AtNone as At
+  var mine = lower.state.AtNone as lower.state.At
   var tok = 0
-  if v.tok == 0 && not is_scalar(k)
+  if v.tok == 0 && not lower.lower_kinds.is_scalar(k)
     // Pożyczony parametr: nowa wartość potrzebuje własnego miejsca.
-    f = fresh(g, k)
+    f = lower.lower_vars.fresh(g, k)
     mine = f.value
-    r = rep(c, zero(f.state, mine, k), k)
+    r = lower.lower_kinds.rep(c, lower.lower_values.zero(f.state, mine, k), k)
     number = r.value
-    g = hold(r.state, held_at(mine), number)
-    tok = last_tok(g)
-  ok = next_label(g)
-  g = quick(c, labels(g, 1), t, k, v.at, ok)
-  if is_open(g)
-    m = conform(c, g, new_val(k, v.at, 0), t, wh, k)
+    g = lower.func.hold(r.state, lower.lower_values.held_at(mine), number)
+    tok = lower.func.last_tok(g)
+  ok = lower.func.next_label(g)
+  g = lower.lower_types.quick(c, lower.func.labels(g, 1), t, k, v.at, ok)
+  if lower.func.is_open(g)
+    m = lower.lower_types.conform(c, g, lower.base.new_val(k, v.at, 0), t, wh, k)
     x = m.value
-    o = own(c, m.state, x)
+    o = lower.lower_values.own(c, m.state, x)
     from = o.value
-    g = jmp(checked_to(c, o.state, v, from, mine), ok)
-  return MadeInt(state: start(g, ok), value: tok)
+    g = lower.func.jmp(checked_to(c, o.state, v, from, mine), ok)
+  return lower.state.MadeInt(state: lower.func.start(g, ok), value: tok)
 
-fn checked_to(c: Ctx, s: Low, v: Var, from: At, mine: At) -> Low
+fn checked_to(c: lower.state.Ctx, s: lower.state.Low, v: lower.state.Var, from: lower.state.At, mine: lower.state.At) -> lower.state.Low
   k = v.kind
   match mine, v.at
-    AtNone, _ =>
+    lower.state.AtNone, _ =>
       var g = s
       if v.tok != 0
-        r = rep(c, g, k)
+        r = lower.lower_kinds.rep(c, g, k)
         number = r.value
-        g = drop_what(r.state, held_at(v.at), number)
-      return put_at(g, from, k, v.at)
-    AtMemory m, AtMemory to =>
+        g = lower.func.drop_what(r.state, lower.lower_values.held_at(v.at), number)
+      return lower.lower_vars.put_at(g, from, k, v.at)
+    lower.state.AtMemory m, lower.state.AtMemory to =>
       match to.at
-        RegAt p => return ins(put_at(s, from, k, mine), AddressOf(d: p.reg, at: m.at))
-        _ => return put_at(put_at(s, from, k, mine), mine, k, v.at)
-    _, _ => return put_at(put_at(s, from, k, mine), mine, k, v.at)
+        RegAt p => return lower.func.ins(lower.lower_vars.put_at(s, from, k, mine), AddressOf(d: p.reg, at: m.at))
+        _ => return lower.lower_vars.put_at(lower.lower_vars.put_at(s, from, k, mine), mine, k, v.at)
+    _, _ => return lower.lower_vars.put_at(lower.lower_vars.put_at(s, from, k, mine), mine, k, v.at)
