@@ -12,6 +12,21 @@ extern crate alloc as alloc_crate;
 pub use alloc_crate::{borrow, boxed, collections, fmt, format, rc, slice, str, string, vec};
 pub use core::{any, cell, char, cmp, hash, hint, iter, mem, ops, ptr};
 
+// Instrukcje procesora. Pytanie, czy procesor je ma, rozstrzyga się przy kompilacji: każdy Mac z ARM ma SHA-256,
+// a na Intelu zostaje zwykły kod.
+pub mod arch {
+    pub use crate::is_aarch64_feature_detected;
+    pub use core::arch::*;
+}
+#[macro_export]
+macro_rules! is_aarch64_feature_detected {
+    ($x:tt) => { cfg!(target_feature = $x) };
+}
+#[macro_export]
+macro_rules! is_x86_feature_detected {
+    ($x:tt) => { cfg!(target_feature = $x) };
+}
+
 pub mod alloc {
     pub use crate::System;
     pub use alloc_crate::alloc::*;
@@ -189,6 +204,7 @@ macro_rules! local {
     };
 }
 pub mod sync {
+    pub use core::sync::atomic;
     pub struct OnceLock<T>(core::cell::OnceCell<T>);
     unsafe impl<T> Sync for OnceLock<T> {}
     impl<T> OnceLock<T> {
