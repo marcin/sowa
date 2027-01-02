@@ -431,7 +431,7 @@ Wbudowane typy uprawnień:
 | `Db` | czytać, zapisywać i usuwać w bazie | adres bazy |
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
 | `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, domyślnie `127.0.0.1:7777` |
-| `Clock` | odczytać bieżącą datę i [czas](#czas), zaczekać | – |
+| `Clock` | odczytać bieżącą datę i [czas](#czas), zmierzyć, ile coś trwało, zaczekać | – |
 | `Random` | losować liczby, elementy listy i [klucze](#losowanie) | – |
 | `Log` | pisać do logów | – |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
@@ -456,6 +456,18 @@ fn start_session(user: String, db: Db, clock: Clock)
 ```
 
 Oba mają typ `DateTime`, który nie pamięta strefy. Kompilator nie zauważy więc, że program porównuje jeden z drugim. Godzinę w podanej strefie liczy biblioteka [`time`](https://github.com/sowalang/time): `time.to_local(clock.utc(), warsaw)`.
+
+**Ile coś trwało, mierzy `clock.elapsed_ms()`.** To liczba milisekund od startu programu, typu `Float`, bo ma też ułamki:
+
+```
+fn build_report(orders: List<Order>, terminal: Terminal, clock: Clock)
+  start = clock.elapsed_ms()
+  report = summarize(orders)
+  took = clock.elapsed_ms() - start
+  terminal.write(report + "\nPoliczone w " + to_string(round(took, 1)) + " ms\n")
+```
+
+`DateTime` się do tego nie nadaje: ma dokładność jednej sekundy, a zegar komputera ktoś może w trakcie przestawić. `clock.elapsed_ms()` tylko rośnie. Każdy program liczy od własnego startu, więc tej liczby nie zapisuj w bazie.
 
 #### Losowanie
 
@@ -1076,7 +1088,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.statu
 | Typ | W `[resources.test]` |
 |---|---|
 | `Db`, `DbRead` | `url = "memory"`: pusta baza w pamięci |
-| `Clock` | `now = "..."`: stały czas, taki sam z `clock.now()` i `clock.utc()`. `clock.sleep` nie czeka, tylko przesuwa zegar |
+| `Clock` | `now = "..."`: stały czas, taki sam z `clock.now()` i `clock.utc()`. `clock.elapsed_ms()` zaczyna od zera. `clock.sleep` nie czeka, tylko przesuwa oba |
 | `Random` | `seed = 1`: te same liczby i klucze przy każdym uruchomieniu |
 | `Log` | zawsze w pamięci |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |

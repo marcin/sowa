@@ -100,7 +100,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
 pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
-    ("Clock", &["now", "utc", "today", "sleep"]),
+    ("Clock", &["now", "utc", "today", "elapsed_ms", "sleep"]),
     ("Http", &["get", "post", "put", "patch", "delete"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice", "token"]),
@@ -113,8 +113,9 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 44] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 45] = [
     ("Clock", "utc", &[], &["DateTime"]),
+    ("Clock", "elapsed_ms", &[], &["Float"]),
     ("Clock", "sleep", &["ms"], &[]),
     ("Random", "token", &[], &["String"]),
     ("Terminal", "args", &[], &["List<String>"]),
