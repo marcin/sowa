@@ -53,6 +53,27 @@ Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd 
 
 Pomiary są z 30 grudnia 2026 (gra i pliki CSV z 31 grudnia), z Apple M3 Ultra i Blooda 0.0.26. Wszystko o konwerterze Markdowna jest z 2 stycznia 2027, z Sowy 0.3.4 i Blooda 0.0.30. Na Bloodzie 0.0.30 filtr po liczbie i statystyki na 560 MB oraz liczba wierszy z cudzysłowami trwają tyle samo co na 0.0.26.
 
+## Serwer obok innych frameworków
+
+Odpowiedzi na sekundę. Każdy serwer ma 4 rdzenie i odpowiada pustą treścią:
+
+| Serwer | `GET /`, 64 poł. | `GET /`, 512 poł. | `POST /user`, 64 poł. | `POST /user`, 512 poł. |
+|---|---|---|---|---|
+| Elysia 1.4 (Bun 1.5) | 590 tys. | 690 tys. | 580 tys. | 690 tys. |
+| Hyper, 4 procesy po jednym wątku | 570 tys. | 610 tys. | 570 tys. | 630 tys. |
+| **Sowa, 4 procesy** | **560 tys.** | **630 tys.** | **550 tys.** | **620 tys.** |
+| Axum, 4 procesy po jednym wątku | 520 tys. | 580 tys. | 520 tys. | 570 tys. |
+| Fastify 5.12 (Node 24) | 270 tys. | 320 tys. | 270 tys. | 290 tys. |
+| Hyper 1.13 (Rust) | 260 tys. | 360 tys. | 270 tys. | 370 tys. |
+| Axum 0.8 (Rust) | 240 tys. | 310 tys. | 230 tys. | 320 tys. |
+| **Sowa, jeden proces** | **160 tys.** | **190 tys.** | **150 tys.** | **190 tys.** |
+
+- **Sowa odpowiada mniej więcej tak szybko jak Hyper i Axum podzielone na tyle samo procesów**, a wolniej niż Elysia. Cztery procesy ustawia [`processes = 4`](design.md#kilka-procesów-serwera) w `sowa.toml`.
+- **Zwykły Axum i Hyper wypadają tu gorzej, niż powinny.** To jeden proces z kilkoma wątkami, a ten układ jest tu ok. 2 razy wolniejszy od tego samego programu podzielonego na procesy. Najpewniej dlatego, że w maszynie wirtualnej na Macu budzenie wątków jest drogie. W rankingu [web-frameworks](https://github.com/the-benchmarker/web-frameworks), mierzonym na zwykłym Linuksie, Axum jest prawie 3 razy szybszy od Fastify, a tutaj są podobnie szybkie. Nie wynika więc z tej tabeli, że Sowa jest od nich szybsza, ani które miejsce miałaby w rankingu.
+- **Programy innych frameworków są z tego rankingu**, z ich ustawieniami. Tylko wiersze „4 procesy po jednym wątku” to nasza zmiana: ten sam program uruchomiony cztery razy na jednym porcie.
+- **Pomiar jest z 2 stycznia 2027**, w układzie jak w rankingu: Linux w Dockerze na Apple M3 Ultra, serwer na 4 rdzeniach, a klient `zrk` na 12 innych. W tabeli jest środkowy wynik z 3 prób po 2 sekundy. Ten sam serwer daje w kolejnych próbach wyniki różne najwyżej o 15%.
+- **To tylko koszt samego serwera.** Program, który pyta bazę, zależy głównie od bazy ([pomiar z SQLite](#sowa-i-blood)).
+
 ## Sowa i Rust pisany ręcznie
 
 Program w Sowie kompiluje się do Rusta. Kompilator zna typy w kompilacji. Wartość czytaną ostatni raz przenosi zamiast ją klonować, więc `map` i `with` zmieniają listę i rekord w miejscu, jak w Koka, Lean i Roc.
