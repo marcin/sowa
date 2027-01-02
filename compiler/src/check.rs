@@ -2293,8 +2293,9 @@ impl<'a> Ck<'a> {
     }
 
     // Komunikat o polu, którego nie ma żadna z możliwości typu obj. Gdy ma je choć jedna, o resztę dba
-    // program: checker nie śledzi, co już sprawdziło `is`.
-    fn no_field(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<String> {
+    // program: checker nie śledzi, co już sprawdziło `is`. read: to odczyt `obj.name`, a nie `with`, więc
+    // ktoś mógł chcieć wywołać funkcję.
+    fn no_field(&self, obj: &Expr, name: &str, read: bool, sc: &mut Scopes) -> Option<String> {
         let t = self.ty(obj, sc)?;
         let mut all: Vec<String> = vec![];
         for x in self.flat(&t) {
@@ -2304,9 +2305,9 @@ impl<'a> Ck<'a> {
             return None;
         }
         let kind = self.base(&t, 0).unwrap_or_default();
-        let hint = if builtin_fn(name).is_some() || self.env.fns.contains_key(name) {
+        let hint = if read && (builtin_fn(name).is_some() || self.env.fns.contains_key(name)) {
             t!("; it is a function: {}({})", "; to funkcja: {}({})", name, obj)
-        } else if ["length", "size", "count"].contains(&name) && ["String", "List", "Map", "Bytes"].contains(&kind.as_str()) {
+        } else if read && ["length", "size", "count"].contains(&name) && ["String", "List", "Map", "Bytes"].contains(&kind.as_str()) {
             t!("; len({}) gives the length", "; długość daje len({})", obj)
         } else if !all.is_empty() {
             t!("; it has: {}", "; dostępne: {}", all.join(", "))
@@ -2418,7 +2419,7 @@ impl<'a> Ck<'a> {
                 }
                 self.want_args(name, args, sc);
                 self.constructor(name, args, e.line, f);
-                if self.is_record(name) && !self.env.fns.contains_key(name) {
+                if !self.env.fns.contains_key(name) {
                     let given: Vec<(&str, &Expr)> =
                         args.iter().filter_map(|a| a.name.as_deref().map(|n| (n, &a.value))).collect();
                     self.field_types(name, &given, e.line, sc, f);
@@ -2505,7 +2506,7 @@ impl<'a> Ck<'a> {
                         t!("{} ({}) has no field {}", "{} ({}) nie ma pola {}", obj, c, name)
                     };
                     self.err(&f.path, e.line, m);
-                } else if let Some(m) = self.no_field(obj, name, sc) {
+                } else if let Some(m) = self.no_field(obj, name, true, sc) {
                     self.err(&f.path, e.line, m);
                 }
             }
@@ -2597,9 +2598,14 @@ impl<'a> Ck<'a> {
                         self.want(v, &ft, sc);
                     }
                 }
-                if let Some(r) = self.kind(x, sc).filter(|r| self.is_record(r)) {
+                for (n, _) in fields {
+                    if let Some(m) = self.no_field(x, n, false, sc) {
+                        self.err(&f.path, e.line, m);
+                    }
+                }
+                if let Some([TypeExpr::Name { name, .. }]) = t.map(|t| self.flat(&t)).as_deref() {
                     let given: Vec<(&str, &Expr)> = fields.iter().map(|(n, v)| (n.as_str(), v)).collect();
-                    self.field_types(&r, &given, e.line, sc, f);
+                    self.field_types(name, &given, e.line, sc, f);
                 }
             }
             ExprKind::Lambda { .. } => self.lambda("", e, None, sc, f, d),
@@ -3038,17 +3044,12 @@ impl<'a> Ck<'a> {
         self.ty(e, sc).and_then(|t| self.base(&t, 0))
     }
 
-    // Pola rekordu r w `r with pole: wartość` i w `R(pole: wartość)`: pole musi istnieć, a wartość
-    // o znanej podstawie typu musi pasować do pola. Int pasuje też do Money.
+    // Pola rekordu albo wariantu r w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej
+    // podstawie typu musi pasować do pola. Int pasuje też do Money. O polu, którego nie ma, mówią
+    // constructor i no_field.
     fn field_types(&mut self, r: &str, given: &[(&str, &Expr)], line: usize, sc: &mut Scopes, f: &SourceFile) {
-        if !self.is_record(r) {
-            return;
-        }
         for (n, v) in given {
-            let Some(ty) = self.record_field(r, n) else {
-                self.err(&f.path, line, t!("{} has no field {}", "{} nie ma pola {}", r, n));
-                continue;
-            };
+            let Some(ty) = self.field_ty(&named(r), n) else { continue };
             if self.unhandled(v, Some(&ty), &t!("field {}.{}", "pole {}.{}", r, n), line, sc, f) {
                 continue;
             }

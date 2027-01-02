@@ -9,15 +9,15 @@ type Clash = Fits | Differs(want: String, have: String)
 fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
   desc Człony typu zapisanego po `=`. Pusta lista: to rekord, wariant albo nazwa wbudowana.
 
-fn fields_of(env: names.Env, name: String) -> MaybeFields
-  desc Pola rekordu z programu.
-
 fn is_record(env: names.Env, name: String) -> Bool
 
 fn flat(env: names.Env, shape: TypeExpr) -> List<TypeExpr>
   desc Alternatywy typu za aliasami i zawężeniami: typ prosty, List, Map, rekord albo wariant.
 
 fn has_name(shapes: List<TypeExpr>, name: String) -> Bool
+
+fn name_of(shape: TypeExpr) -> String
+  desc Nazwa typu, rekordu albo wariantu; unia nie ma nazwy, więc daje pusty tekst.
 
 fn base(env: names.Env, shape: TypeExpr) -> String
   desc

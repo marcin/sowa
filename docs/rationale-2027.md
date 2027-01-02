@@ -274,9 +274,27 @@ Lambda w zmiennej, na liście, w `==` i w `match` działa, więc zostaje dozwolo
 - **Lambda tylko wprost w wywołaniu, nigdy w zmiennej.** Reguła byłaby krótsza, ale `f = x => x * 2` i `xs.map(f)` czyta się dobrze i działa.
 - **Tekst `(function)` z `to_string`.** Nikt go nie potrzebuje, a na stronie albo w pliku wygląda jak dane.
 
+## Pole wariantu pilnuje swojego typu (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#warianty).
+
+### Problem
+
+`sowa check` porównywało typy pól tylko w rekordach. `Paid(amount: "a")` przy `Paid(amount: Int)` przechodziło więc przez `check` i `build`, a program przerywał się dopiero w tym miejscu. Tak samo `Paid(amount: parse_int(s))` z nieobsłużonym błędem i `paid with amount: "a"`. Z wariantów składają się wyniki i błędy funkcji, więc pomyłka wychodziła na jaw najczęściej w rzadko używanej gałęzi.
+
+### Decyzja
+
+Wariant ma te same reguły co rekord, w konstruktorze i w `with`. Czytelnik nie musi pamiętać, że jedne pola są sprawdzane, a inne nie.
+
+`with` z polem, którego typ nie ma, jest błędem także na wariancie i na typie z kilkoma wariantami, gdy nie ma go żaden z nich. To ta sama reguła co przy odczycie pola.
+
+### Odrzucone
+
+- **Błąd w `with`, gdy pola nie ma choć jeden wariant.** `if x is Paid` i `return x with amount: 3` jest poprawne, a `sowa check` nie śledzi, co już sprawdziło `is`.
+
 ### Czego to nie obejmuje
 
-- **Pola wariantu.** `Paid(amount: x => x)` nadal przechodzi, bo `sowa check` w ogóle nie sprawdza typów pól w wariantach, także przy `Paid(amount: "a")`.
+- **Typ pola w `with` na typie z kilkoma wariantami.** Przy `x: Free | Paid(amount: Int)` linia `x with amount: "a"` nadal przechodzi i przerywa program. Po `x as Paid` i w gałęzi `Paid p` typ jest już sprawdzany.
 
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 
