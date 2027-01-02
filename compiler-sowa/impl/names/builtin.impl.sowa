@@ -125,7 +125,7 @@ fn cap_methods(cap: String) -> List<String>
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]
     "Files" => return ["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
-    "Window" => return ["is_open", "show", "set_title", "pressed", "held", "touched", "fingers", "size"]
+    "Window" => return ["is_open", "show", "set_title", "pressed", "held", "touched", "fingers", "size", "language"]
     "Speaker" => return ["play"]
     "Threads" => return ["map"]
     "Tcp" =>
@@ -171,6 +171,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Window", "touched" => return IoMethod(params: [], result: ["List<Int>"])
     "Window", "fingers" => return IoMethod(params: [], result: ["List<Int>"])
     "Window", "size" => return IoMethod(params: [], result: ["WindowSize"])
+    "Window", "language" => return IoMethod(params: [], result: ["String"])
     "Speaker", "play" => return IoMethod(params: ["samples"], result: [])
     "Tcp", "url" => return IoMethod(params: [], result: ["String"])
     "Tcp", "needs_tls" => return IoMethod(params: [], result: ["Bool"])

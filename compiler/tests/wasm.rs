@@ -181,7 +181,7 @@ fn okno_dzwiek_i_pliki_na_stronie() {
     for point in window.fingers()
       terminal.write("palec " + to_string(point) + "\n")
   size = window.size()
-  terminal.write("rozmiar " + to_string(size.width) + "x" + to_string(size.height) + "\n")
+  terminal.write("rozmiar " + to_string(size.width) + "x" + to_string(size.height) + " " + window.language() + "\n")
 
 fn saved(result: FileSaved | FileError) -> String
   match result
@@ -214,7 +214,7 @@ fn saved(result: FileSaved | FileError) -> String
                 a+ż|left+a+ż\n\
                 |a+ż\n\
                 space|a+ż\n\
-                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 100x50\n\
+                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 100x50 pl\n\
                 kod 0\n\
                 dźwięk 46305 0,0.5,-1\n\
                 dźwięk 46308 0.999969482421875\n\

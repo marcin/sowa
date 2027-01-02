@@ -31,9 +31,9 @@ fn w_testach_petla_przechodzi_raz() {
     frames = frames + 1
     terminal.write(join(window.pressed() + window.held(), ",") + to_string(frames + len(window.touched() + window.fingers())))
   size = window.size()
-  terminal.write(" koniec " + to_string(size.width) + "x" + to_string(size.height))
+  terminal.write(" koniec " + to_string(size.width) + "x" + to_string(size.height) + " " + window.language())
 "#;
-    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec 1280x720\"\n";
+    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec 1280x720 en\"\n";
     let dir = project_with("okno-testy", TOML, body, tests);
     assert_eq!(check(&dir), (Some(0), vec![]));
     for args in [&["test"][..], &["test", "--release"]] {
