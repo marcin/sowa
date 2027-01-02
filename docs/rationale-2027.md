@@ -1015,7 +1015,6 @@ Programy trzymają w bazie telefony, tokeny do cudzych usług i klucze API. Kto 
 - **Zmiana klucza.** Program sam musi wiedzieć, którym kluczem zaszyfrował daną wartość.
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć. Szyfrowanie sprawdziły [pomiary](#szyfrowanie-2027-01-02), ale nowa wersja kompilatora może to zmienić.
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. `crypto` 0.3.0 znów wymaga nowych wydań, a doszedł do nich `sojob`. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
@@ -1200,7 +1199,6 @@ To nie wraca do odrzuconej [najnowszej pasującej wersji](rationale.md#bibliotek
 ### Koszty
 
 - Gdy autor pomyli numer, `sowa update` weźmie zmianę, która psuje program. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
-- W 0.x każda nowa funkcja zwiększa środkową liczbę, więc `sowa update` podnosi wtedy tylko do poprawek.
 
 ## Biblioteka `sojob` (2027-01-02)
 

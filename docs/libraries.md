@@ -196,7 +196,7 @@ slownie/
 ### Od 0.1.0 do 1.0.0
 
 - **Nowa biblioteka zaczyna od 0.1.0.** Wersja 0.x jest próbna: funkcje i typy mogą się jeszcze zmienić. README mówi o tym na początku.
-- **W 0.x** poprawka zwiększa ostatnią liczbę (0.1.1), a zmiana tego, co biblioteka obiecuje aplikacjom, środkową (0.2.0), także wtedy, gdy psuje aplikacje.
+- **W 0.x** poprawka i nowa funkcja zwiększają ostatnią liczbę (0.1.1), a zmiana, która może zepsuć aplikacje, środkową (0.2.0). Biblioteki, które jej używają, potrzebują więc nowego wydania tylko po zmianie środkowej.
 - **O 1.0.0 decyduje człowiek.** Agent wydaje 1.0.0 tylko na jego wyraźną prośbę. Tak samo 2.0.0 i każdą następną zmianę pierwszej liczby. Gdy uważa, że już czas, pisze to w opisie PR. Same przechodzące testy nie wystarczą, bo 1.0.0 znaczy, że biblioteka sprawdziła się w prawdziwych programach, a jej funkcje się nie zmienią.
 - **Od 1.0.0** zmiana, która psuje aplikacje, wymaga nowej pierwszej liczby. Agent jej nie wydaje, tylko opisuje ją w PR i czeka na decyzję.
 
@@ -220,7 +220,7 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 | Po 1.0.1 | Po 0.1.1 | Kiedy | Przykłady |
 |---|---|---|---|
 | 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zapisane [dane w bazie](approval.md#dane-w-bazie), które nie pasują do nowego typu i których nic nie zamienia; zmieniony `example` albo [taki, który już nie przechodzi](#przykłady-ze-starej-wersji); inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
-| 1.1.0 | 0.2.0 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
+| 1.1.0 | 0.1.2 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
 | 1.0.2 | 0.1.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
 
 - **Liczy się tylko to, co widzi aplikacja**, czyli `src/<nazwa>.sowa`. Zmiana w innych plikach `src/`, w `impl/` i w `tests/` to najwyżej trzecia liczba. Wyjątkiem są dane, które biblioteka zapisała w bazie aplikacji: liczą się także wtedy, gdy ich typ jest w `impl/`.
