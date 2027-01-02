@@ -116,7 +116,7 @@ type Route = InvoiceList | NewInvoice | CreateInvoice
 type KsefError = KsefRejected(reason: String) | KsefUnavailable
 ```
 
-Wartość tworzy się jak rekord, z nazwanymi polami: `ShowInvoice(number: "FV/2026/0042")`. Każde pole musi dostać wartość swojego typu, tak samo w `with`. Wariant bez danych to sama nazwa: `Issued`. Długą listę wariantów łamie się przed `|`.
+Wartość tworzy się jak rekord, z nazwanymi polami: `ShowInvoice(number: "FV/2026/0042")`. Każde pole musi dostać wartość swojego typu, tak samo w `with`. Gdy zmienna może być jednym z kilku wariantów, wartość w `with` musi pasować do tego pola w którymś z nich. Wariant bez danych to sama nazwa: `Issued`. Długą listę wariantów łamie się przed `|`.
 
 W `match` gałąź wariantu nadaje nazwę całej wartości, a pola czyta się przez kropkę:
 

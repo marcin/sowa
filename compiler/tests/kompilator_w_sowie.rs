@@ -217,7 +217,7 @@ mod bootstrap {
         let variants_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*variants_wrong)];
         let stored_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_right)];
         let stored_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("pola-wariantow-dobre", &variants_right), ("http-dobre", super::http::GOOD)]) {
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("rekord-dobre", &lost_right), ("pola-wariantow-dobre", &variants_right), ("literaly-wariantow", super::variants::LITERALS), ("http-dobre", super::http::GOOD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);

@@ -1,5 +1,6 @@
 // Typy i nazwy pól w konstruktorze i w `with`, tak samo w wariancie jak w rekordzie. Linia z błędem kończy się
-// komentarzem `// błąd: fragment & fragment`. Korzystają z tego bledy.rs i kompilator_w_sowie.rs.
+// komentarzem `// błąd: fragment & fragment`. Korzystają z tego bledy.rs, kwoty.rs i kompilator_w_sowie.rs.
+#![allow(dead_code)]
 
 pub const WRONG: &str = r#"type Box
   n: Int
@@ -7,6 +8,7 @@ type Only = Alone(n: Int)
 type Tree = Leaf | Node(left: Tree, value: Int, right: Tree)
 type Payment = Free | Paid(amount: Int) | Named(name: String, sizes: List<Int>) | Mixed(v: Int | String)
 type Price = Price1(cost: Money, rates: List<Float>)
+type Slot = Whole(n: Int, xs: List<Int>) | Label(n: String) | Priced(n: Int, cost: Money)
 
 fn in_constructor() -> List<Payment>
   return [
@@ -51,6 +53,17 @@ fn copied(b: Box, o: Only, x: Payment) -> Box
   match x
     Named y => return b with n: len(to_string(y with len: 1)) // błąd: Named nie ma pola len; dostępne: name, sizes
     _ => return b
+
+// Wartość, która nie pasuje do pola w żadnym z wariantów.
+fn in_any(x: Slot, y: Only | Slot, z: Only | Alone, s: String) -> Slot
+  x1 = x with cost: "a" // błąd: pole Priced.cost ma typ Money, a dostaje String
+  x2 = x with n: true // błąd: pole Slot.n ma typ Int | String, a dostaje Bool
+  x3 = x with n: parse_int(s) // błąd: pole Slot.n dostaje Int | NotANumber
+  x4 = x with n: k => k // błąd: pole Slot.n ma typ Int | String, a dostaje lambda
+  y1 = y with n: [1] // błąd: pole (Only | Slot).n ma typ Int | String, a dostaje List<Int>
+  y2 = y with xs: ["a"] // błąd: pole Whole.xs ma typ List<Int>, a dostaje List<String>
+  z1 = z with n: "a" // błąd: pole Alone.n ma typ Int, a dostaje String
+  return x with cost: true, n: 2.5 // błąd: pole Priced.cost ma typ Money, a dostaje Bool & pole Slot.n ma typ Int | String, a dostaje Float
 "#;
 
 pub const RIGHT: &str = r#"type Short = String(len(value) < 9)
@@ -91,3 +104,58 @@ fn same_name(x: Pair) -> Pair
     return x with v: "a"
   return x with v: 2
 "#;
+
+// Literał w `with`, gdy x ma kilka wariantów: bierze typ pola, a gdy warianty mają tam różne listy liczb, zostaje
+// sobą.
+pub const LITERALS: &[(&str, &str)] = &[
+    ("sowa.toml", "[project]\nname = \"warianty\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n"),
+    ("src/main.sowa", "fn main(terminal: Terminal)\n"),
+    (
+        "impl/main.impl.sowa",
+        r#"type Slot = Whole(n: Int, xs: List<Int>, v: Int) | Real(n: Float, xs: List<Float>, v: Float) | Cash(n: Money, xs: List<Money>, cost: Money, costs: List<Money>) | Label(cost: String, costs: Int)
+
+fn main(terminal: Terminal)
+  whole = Whole(n: 1, xs: [], v: 1)
+  real = Real(n: 1, xs: [], v: 1)
+  cash = Cash(n: 1, xs: [], cost: 1, costs: [])
+  terminal.write(join([number(whole), number(real), number(cash), half(real)].map(x => to_string(x)), "\n") + "\n")
+  terminal.write(join([list(whole), list(real), halves(real)].map(x => to_string(x)), "\n") + "\n")
+  terminal.write(join([cost(cash), costs(cash), whole_costs(cash)].map(x => to_string(x)), "\n") + "\n")
+
+fn number(x: Slot) -> Slot
+  return x with n: 2
+
+fn half(x: Slot) -> Slot
+  return x with v: 2.5
+
+fn list(x: Slot) -> Slot
+  return x with xs: [1, 2]
+
+fn halves(x: Slot) -> Slot
+  return x with xs: [2.5]
+
+fn cost(x: Slot) -> Slot
+  return x with cost: 2.5
+
+fn costs(x: Slot) -> Slot
+  return x with costs: [1, 2.5]
+
+// Bez Float i Money w całej funkcji: kwoty widać tylko po polu wariantu.
+fn whole_costs(x: Slot) -> Slot
+  return x with costs: [1, 2]
+"#,
+    ),
+];
+
+pub const LITERALS_OUT: &str = "\
+Whole(n: 2, xs: [], v: 1)
+Real(n: 2, xs: [], v: 1)
+Cash(n: 2.00, xs: [], cost: 1.00, costs: [])
+Real(n: 1, xs: [], v: 2.5)
+Whole(n: 1, xs: [1, 2], v: 1)
+Real(n: 1, xs: [1, 2], v: 1)
+Real(n: 1, xs: [2.5], v: 1)
+Cash(n: 1.00, xs: [], cost: 2.50, costs: [])
+Cash(n: 1.00, xs: [], cost: 1.00, costs: [1.00, 2.50])
+Cash(n: 1.00, xs: [], cost: 1.00, costs: [1.00, 2.00])
+";

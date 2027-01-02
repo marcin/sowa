@@ -22,10 +22,10 @@ fn check_function(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
 
 fn check_constructor(s: State, name: String, args: List<Arg>, line: Int) -> State
 
-fn check_fields(s: State, owner: String, given: List<WithField>, line: Int) -> State
+fn check_field(s: State, name: String, want: TypeExpr, value: Expr, line: Int) -> State
   desc
-    Pola rekordu albo wariantu w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej podstawie
-    typu musi do pola pasować. Pole, którego nie ma, pomija: zgłasza je już sprawdzenie nazw.
+    Pole name typu want w `x with pole: wartość` i w `R(pole: wartość)`: wartość o znanej podstawie typu musi
+    do niego pasować.
 
 fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
   desc

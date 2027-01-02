@@ -3,6 +3,9 @@ desc Rachunek na typach: podstawa, elementy, pola i zgodność. Odpowiada pomocn
 type MaybeEntry = NoEntry | Entry(key: TypeExpr, value: TypeExpr)
   desc Typ klucza i wartości słownika.
 
+type MaybePlace = NoPlace | Place(name: String, shape: TypeExpr, literals: Bool)
+  desc Pole w `x with pole: wartość`: nazwa do komunikatu, typ i czy literał może ten typ przyjąć.
+
 type Clash = Fits | Differs(want: String, have: String)
   desc Pierwsza niezgodność podstaw typów.
 
@@ -41,6 +44,11 @@ fn entry_in(env: names.Env, shape: MaybeType) -> MaybeEntry
 
 fn field_type(env: names.Env, shape: TypeExpr, name: String) -> MaybeType
   desc Typ pola rekordu albo wariantu z danymi.
+
+fn with_place(env: names.Env, owner: MaybeType, name: String) -> MaybePlace
+  desc
+    Pole w `x with name: wartość`, gdy x ma typ owner. Gdy ma je kilka możliwości typu, wartość może pasować
+    do którejkolwiek: checker nie śledzi, co już sprawdziło `is`.
 
 fn blend(env: names.Env, real: TypeExpr, int: TypeExpr) -> Bool
   desc
