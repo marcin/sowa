@@ -583,7 +583,7 @@ fn picture(x: Int) -> List<Int>
 - **Klawisze zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy ani zamknięcia okna.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
-- **Działa na macOS i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
+- **Działa na macOS, na Linuksie (X11, a na Waylandzie przez XWayland) i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
 
 Całe programy z oknem to [examples/tetris](../examples/tetris/) i [doom](https://github.com/sowalang/doom).
 

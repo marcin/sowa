@@ -94,7 +94,7 @@ fn zly_obraz_to_blad_programu() {
         let input = i.to_string();
         let mut all = vec![sowa(&dir, &["run"], input.as_bytes())];
         all.extend(exes.iter().map(|e| run(std::process::Command::new(e), input.as_bytes())));
-        let want = if cfg!(target_os = "macos") { format!("window.show: {}", want) } else { "Window działa na razie tylko na macOS i w przeglądarce".into() };
+        let want = format!("window.show: {}", want);
         for out in all {
             assert_eq!(bare(&out.stderr), format!("błąd programu: {}\n", want), "show({})", args);
             assert_eq!(out.code, Some(1), "show({})", args);
@@ -110,11 +110,7 @@ fn okno_dziala_w_kazdym_trybie() {
     let mut all: Vec<Out> = RUNS.iter().map(|args| sowa(&dir, args, b"")).collect();
     all.extend(build(&dir).iter().map(|e| run(std::process::Command::new(e), b"")));
     for out in all {
-        if cfg!(target_os = "macos") {
-            assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), "po".into(), ""));
-        } else {
-            assert_eq!(bare(&out.stderr), "błąd programu: Window działa na razie tylko na macOS i w przeglądarce\n");
-        }
+        assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), "po".into(), ""));
     }
     fs::remove_dir_all(dir).unwrap();
 }
