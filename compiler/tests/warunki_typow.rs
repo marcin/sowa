@@ -37,6 +37,9 @@ fn code(c: Code) -> String
 
 fn between(low: Int, high: Int(value >= low)) -> Int
   return high - low
+
+fn naturals(xs: List<Int(value >= 0)>(len(value) > 0)) -> Int
+  return len(xs)
 ";
 
 fn check(name: &str, program: &str) {
@@ -163,6 +166,10 @@ fn grows(xs: List<Int>) -> Int
     a = discount(1, i)  // uwaga: a nie wiadomo, czy i pasuje
     i = i + 1
   return i
+
+fn wider(xs: List<Int(value >= -1)>(len(value) > 0), ys: List<Int(value >= 0)>) -> Int
+  a = naturals(xs)  // uwaga: naturals ma parametr xs: List<Int(value >= 0)>(len(value) > 0), a nie wiadomo, czy xs pasuje
+  return naturals(ys)  // uwaga: a nie wiadomo, czy ys pasuje
 ",
     );
 }
@@ -226,6 +233,10 @@ fn all_big(xs: List<Int>) -> Int
 
 fn drawn(random: Random) -> Money
   return discount(1, random.int(1, 100)) + discount(1, random.int(max: 7, min: 3))
+
+// Każdy element pasuje do szerszego warunku, a długość jest ta sama.
+fn narrower(n: Int, xs: List<Int(value >= 0 && value < n)>(len(value) > 0), ys: List<Int(value > 5)>(len(value) > 1)) -> Int
+  return naturals(xs) + naturals(ys)
 
 // Do tego miejsca program nie dochodzi.
 fn never(n: Int(value > 0)) -> Money
