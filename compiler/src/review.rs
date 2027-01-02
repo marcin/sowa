@@ -18,7 +18,7 @@ use crate::gitlib;
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{ask, docslock, graph, library, plural, results, rustlib, stored, uses};
+use crate::{ask, docslock, graph, library, plural, results, rustlib, short, stored, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -205,13 +205,23 @@ impl<'a> Side<'a> {
         }
     }
 
+    // Linie pliku z testami, z pełnymi nazwami zamiast krótkich. Opis bloku `test` to zwykły tekst, więc zostaje.
+    fn spelled(&self, f: &SourceFile) -> Vec<String> {
+        let lines = self.lines(&f.path);
+        if self.env.short.is_empty() && self.p.public.is_empty() {
+            return lines;
+        }
+        let title = |i: usize| f.tests.iter().any(|t| t.line == i + 1);
+        lines.iter().enumerate().map(|(i, l)| if title(i) { l.clone() } else { short::spelled(self.p, self.env, f, l) }).collect()
+    }
+
     fn example_text(&self, f: &SourceFile, ex: &Example) -> String {
-        cases::example_text(&self.lines(&f.path), ex)
+        cases::example_text(&self.spelled(f), ex)
     }
 
     // Testy z tests/ razem ze ścieżką pliku.
     fn case_texts(&self) -> Vec<(&'a str, cases::Text)> {
-        let of = |f: &'a SourceFile| cases::texts(f, &self.lines(&f.path)).into_iter().map(move |t| (f.path.as_str(), t));
+        let of = |f: &'a SourceFile| cases::texts(f, &self.spelled(f)).into_iter().map(move |t| (f.path.as_str(), t));
         self.p.tests.iter().chain(self.p.files.iter().filter(|f| f.is_test)).flat_map(of).collect()
     }
 

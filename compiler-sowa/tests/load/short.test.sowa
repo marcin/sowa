@@ -1,0 +1,42 @@
+fn write_app(types: String, body: String, files: Files) -> FileSaved | FileError
+  desc Program app z typami Client i Kind w src/crm/client.sowa i z biblioteką ui, której typ Form leży w katalogu forms.
+  try files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nui = { path = \"lib\" }\n")
+  try files.write("app/src/main.sowa", types + "\nfn main(terminal: Terminal)\n")
+  try files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(" + body + "))\n")
+  try files.write("app/src/crm/client.sowa", "type Client\n  name: String\n\ntype Kind = Person(age: Int) | Company\n")
+  try files.write("app/lib/sowa.toml", "[project]\nname = \"ui\"\n")
+  try files.write("app/lib/src/ui.sowa", "type Form = forms.input.Form\n\nfn size(form: Form) -> Int\n")
+  try files.write("app/lib/impl/ui.impl.sowa", "fn size(form: Form) -> Int\n  return len(form.name)\n")
+  return files.write("app/lib/src/forms/input.sowa", "type Form\n  name: String\n")
+
+test Krótką nazwą tworzy się wartość typu z katalogu, wariantu i typu z biblioteki
+  types = "type Client = crm.Client\ntype Person = crm.client.Person\ntype Form = ui.Form\n"
+  write_app(types, "[len(Client(name: \"a\").name), Person(age: 3).age, ui.size(Form(name: \"b\"))]", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == ""
+
+test Typ z katalogu biblioteki ma w komunikacie nazwę z jej publicznego pliku
+  write_app("type Form = ui.Form\n", "ui.size(Form(title: \"b\"))", files) is FileSaved
+  contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "ui.Form: brak pól name")
+  not contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "forms.input")
+
+test Cel krótkiej nazwy, którego nie ma
+  write_app("type Client = crm.Clinet\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: w src/crm nie ma typu Clinet (są: Client); zmienna nie może nazywać się jak katalog\n"
+  write_app("type Form = ui.forms.input.Form\n", "1", files) is FileSaved
+  run_main(args: ["check", "app", "--lang", "pl"]).errors == "błąd: src/main.sowa:1: biblioteka ui nie ma typu forms.input.Form (ma: Form)\n"
+
+test Krótkie nazwy w kółko nie mają typu
+  write_app("type One = crm.other.Two\n", "1", files) is FileSaved
+  files.write("app/src/crm/other.sowa", "type Two = crm.more.Three\n") is FileSaved
+  files.write("app/src/crm/more.sowa", "type Three = crm.other.Two\n") is FileSaved
+  contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "nieznany typ crm.other.Two")
+
+test Ta sama krótka nazwa dwa razy
+  write_app("type Client = crm.Client\ntype Client = ui.Form\n", "1", files) is FileSaved
+  contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "src/main.sowa:2: typ Client jest już zdefiniowany w src/main.sowa")
+
+test Typu z katalogu bez krótkiej nazwy biblioteka nie odda
+  write_app("", "1", files) is FileSaved
+  files.write("app/lib/src/ui.sowa", "fn size(form: forms.input.Form) -> Int\n") is FileSaved
+  files.write("app/lib/impl/ui.impl.sowa", "fn size(form: forms.input.Form) -> Int\n  return len(form.name)\n") is FileSaved
+  contains(run_main(args: ["check", "app", "--lang", "pl"]).errors, "dopisz w src/ui.sowa: type Form = forms.input.Form")

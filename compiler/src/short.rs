@@ -112,6 +112,35 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     diags
 }
 
+// Linia kodu z pełnymi nazwami zamiast krótkich. Po niej sowa review porównuje testy w kilku liniach, bo zamiana
+// soweb.Form na Form niczego w teście nie zmienia. Tekstów w cudzysłowie nie rusza.
+pub fn spelled(p: &Project, env: &Env, f: &SourceFile, line: &str) -> String {
+    let full = |word: &str| -> Option<String> {
+        if !word.rsplit('.').next()?.starts_with(char::is_uppercase) {
+            return None;
+        }
+        let found = env.short.get(&crate::dirs::full(f, word)).or_else(|| env.short.get(word));
+        found.and_then(|(t, _)| t.target()).or_else(|| p.public.get(&crate::dirs::short(word)).map(|n| n.as_str())).map(str::to_string)
+    };
+    let in_word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let (mut out, mut rest, mut quoted) = (String::new(), line, false);
+    while let Some(c) = rest.chars().next() {
+        let n = match c {
+            '\\' if quoted => rest.chars().take(2).map(char::len_utf8).sum(),
+            _ if !quoted && in_word(c) => rest.find(|c| !in_word(c)).unwrap_or(rest.len()),
+            _ => c.len_utf8(),
+        };
+        quoted ^= c == '"';
+        let (word, tail) = rest.split_at(n);
+        match full(word).filter(|_| !quoted) {
+            Some(name) => out.push_str(&name),
+            None => out.push_str(word),
+        }
+        rest = tail;
+    }
+    out
+}
+
 // Typy i warianty z katalogów biblioteki, które mają nazwę w jej publicznym pliku: forms.Form → Form. Gdy mają dwie,
 // zostaje pierwsza.
 fn published(p: &Project, env: &Env, all: &BTreeMap<String, String>) -> BTreeMap<String, String> {

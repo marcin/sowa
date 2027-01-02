@@ -1198,13 +1198,32 @@ fn sell(code: String, quantity: Quantity) -> String | catalog.product.Unknown | 
 
 - **Bez przedrostka** jest tylko to, co leży w tym samym pliku albo wprost w `src/`. Wprost w `src/` trzyma się typy wspólne, np. `Quantity` w `src/types.sowa`. Do innego pliku, także w tym samym katalogu, pisze się całą nazwę od `src/`.
 - **Typ o nazwie pliku jej nie powtarza.** `Line` z `sales/line.sowa` to `sales.Line`, a `InvoiceLine` z `billing/invoice_line.sowa` to `billing.InvoiceLine`. Tak samo jest z wariantem. Zapis `sales.line.Line` też działa i znaczy to samo, ale komunikaty i `sowa review` pokazują krótszy. Funkcje zawsze mają nazwę pliku.
-- Dwa pliki w katalogu mogą mieć te same nazwy (`catalog.product.describe` i `sales.line.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
+- Dwa pliki w katalogu mogą mieć te same nazwy (`catalog.product.describe` i `sales.line.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo. Wyjątek to [krótka nazwa](#krótka-nazwa-typu) typu z tego katalogu, bo to ten sam typ.
 - Katalogów w katalogach może być dowolnie dużo, ale nazwa rośnie z każdym, więc zwykle wystarcza jeden poziom albo dwa.
 - Nazwa katalogu i pliku w katalogu składa się z małych liter a-z, cyfr i `_`. Tak jak katalog wprost w `src/` nie może nazywać się zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda. Nazwa pliku i dalszego katalogu niczego nie zajmuje.
 - Do własnego typu wpisuje się cały typ z innego pliku w katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają katalog i plik.
 - Tak samo pisze się w `docs/`: `{sales.discount.percent}` i `sales.discount.percent(49) == 5` w bloku `sowa`. Test `tests/sales/line.test.sowa` widzi nazwy z `sales/line.sowa` bez przedrostka, tak jak `impl/sales/line.impl.sowa`.
 
 Mały program nie potrzebuje katalogów: pliki wprost w `src/` widzą się nawzajem bez przedrostków. Przykład z katalogami: [shop](../examples/shop/).
+
+### Krótka nazwa typu
+
+Typ z katalogu albo z biblioteki, którego program używa często, może dostać krótką nazwę. To jedna linia w `src/`:
+
+```
+// src/types.sowa
+type Product = catalog.Product
+type LocalPath = soweb.LocalPath
+type Redirect = soweb.Redirect
+```
+
+- **To ten sam typ pod drugą nazwą.** `Product` i `catalog.Product` można mieszać, a `Product(code: …, name: …, price: …)` tworzy wartość tak samo jak `catalog.Product(…)`.
+- **Działa też dla wariantu:** po trzeciej linii można pisać `Redirect(to: …)`, także w `match`. Jedna linia to jedna nazwa, więc typ nie przynosi krótkich nazw swoich wariantów.
+- **Obowiązuje jak każdy typ z tego pliku:** wprost w `src/` w całym programie, a w katalogu w tym pliku.
+- **Nazwa nie może być zajęta.** Drugi typ albo wariant o tej nazwie to błąd kompilacji, więc krótka nazwa zawsze znaczy jedno. Nową nazwę z biblioteki dopisuje człowiek albo agent, a nie jej nowa wersja.
+- **Komunikaty i `sowa review` pokazują pełną nazwę,** np. `catalog.Product`.
+- Po prawej stronie stoi nazwa z kropką, bez warunku. `type Id = Int` albo `type Price = Money(value > 0)` to jak dotąd zwykły typ, a nie krótka nazwa.
+- Funkcje krótkich nazw nie mają: `catalog.product.find(code)` zawsze mówi, gdzie szukać.
 
 ### Biblioteki
 
@@ -1230,6 +1249,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
 - `sowa update` podnosi wszystkie biblioteki z gita do najnowszych wersji zgodnych według numeru. Nowszą niezgodną tylko wypisuje, a niczego z bibliotek nie uruchamia ([libraries.md](libraries.md#nowsze-wersje)).
 - W czasie pracy wpis może wskazywać gałąź: `iban = { git = "https://github.com/sowalang/iban", branch = "main" }`. Dopisuje go `sowa add ADRES --branch main`, a to samo polecenie jeszcze raz pobiera nowszy kod i nie zmienia wpisu. `sowa check`, `test` i `run` ostrzegają, a `sowa build` i `sowa check --ci` to błąd. W bibliotece taki wpis jest błędem zawsze ([libraries.md](libraries.md#niewydany-kod-z-gałęzi)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
+- Typ z katalogu biblioteka oddaje przez [krótką nazwę](#krótka-nazwa-typu) w tym pliku. Po `type Form = forms.input.Form` w `src/soweb.sowa` aplikacja pisze `soweb.Form` i nie wie, gdzie ten typ leży. Tak samo nazywają go komunikaty i `sowa review`, więc można go potem przenieść do innego pliku bez zmiany w aplikacjach.
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.

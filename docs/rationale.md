@@ -932,7 +932,21 @@ Jak robią to inni: w Go liczy się sam katalog i pliku nie widać. W Rails, Eli
 - **Skracanie także funkcji (`sales.discount(x)` z `sales/discount.sowa`):** `sales.discount` byłoby naraz funkcją i plikiem, więc `sales.discount.percent(x)` wyglądałoby jak pole wyniku.
 - **Nazwy z sąsiednich plików w katalogu bez przedrostka:** krócej, ale nowa funkcja w jednym pliku psułaby drugi, a w dużym dziale znów nie byłoby widać, gdzie szukać.
 
-Koszty: wywołania są dłuższe (`billing.reports.sales.total(x)`), a skrótu nie ma. Podział pliku w katalogu zmienia nazwy w całym programie.
+Koszty: wywołania są dłuższe (`billing.reports.sales.total(x)`), a skrót mają tylko typy ([niżej](#krótka-nazwa-typu-2027-01-02)). Podział pliku w katalogu zmienia nazwy w całym programie.
+
+### Krótka nazwa typu (2027-01-02)
+
+W aplikacji webowej ten sam typ stoi w wielu miejscach: `type Response = … | Redirect(to: soweb.LocalPath, …)`. Przedrostek za każdym razem mówi to samo. Linia `type LocalPath = soweb.LocalPath` była już w języku, ale działała tylko w sygnaturach: `LocalPath(…)` i `match` chciały pełnej nazwy, a typ z własnego katalogu nie mógł mieć krótkiej nazwy wcale. Teraz to druga nazwa tego samego typu ([design.md](design.md#krótka-nazwa-typu)). Nie ma nowej składni, a skąd jest typ, mówi jedno miejsce w `src/`, które człowiek i tak czyta.
+
+Ta sama linia w publicznym pliku biblioteki mówi, co ona oddaje ze swoich katalogów. Rust robi tak przez `pub use`, Gleam przez `import m.{type T}`, Elixir przez `alias`, a C# przez `global using X = …`. Odrzucone:
+
+- **Lista w `sowa.toml`:** czytający kod musiałby wiedzieć, że ma zajrzeć do innego pliku, a własnych katalogów w ogóle tam nie ma.
+- **Główne typy, które biblioteka ogłasza bez przedrostka:** nowa wersja biblioteki mogłaby zająć nazwę z aplikacji i ją zepsuć, a w aplikacji nie byłoby widać, skąd jest `Response`.
+- **Warianty razem z typem (`type Kind = soweb.Kind` daje też `Line`):** nowy wariant w bibliotece wprowadzałby nową nazwę do aplikacji, a `Line` nie dałoby się znaleźć w `src/`. Jedna linia to jedna nazwa.
+- **Cały publiczny katalog biblioteki (`src/soweb/`):** z zewnątrz nazwy byłyby dłuższe (`soweb.forms.Form`), a układ plików stałby się częścią umowy z aplikacjami.
+- **Krótkie nazwy funkcji:** przy `find(code)` nie byłoby widać, gdzie szukać. Typ rozpoznaje się po samej nazwie, a funkcję po tym, skąd jest.
+
+Koszty: `Product` i `catalog.Product` to dwa zapisy jednego typu. Dlatego komunikaty zawsze podają pełną nazwę, a `sowa review` nie liczy zamiany jednej na drugą jako zmiany w teście.
 
 ## Typy nie mają metod (2027-01-02)
 
