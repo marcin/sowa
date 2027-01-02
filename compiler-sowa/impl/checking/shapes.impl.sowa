@@ -6,6 +6,7 @@ fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
         RecordBody => return []
     NoKey => return []
 
+// Pola rekordu z programu.
 fn fields_of(env: names.Env, name: String) -> MaybeFields
   match names.find_type(env, name)
     names.TypeEntry t =>
@@ -49,7 +50,6 @@ fn has_name(shapes: List<TypeExpr>, name: String) -> Bool
       return true
   return false
 
-// Unia nie ma nazwy.
 fn name_of(shape: TypeExpr) -> String
   match shape
     NamedType t => return t.name
